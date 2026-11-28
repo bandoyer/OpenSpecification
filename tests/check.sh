@@ -81,3 +81,6 @@ for test in "$root"/.agents/skills/verify-specification/tests/*.sh; do
   echo "=== ${test#"$root"/}"
   "$test"
 done
+
+echo "=== .agents/skills/formal-builder-chains/scripts/check regressions"
+"$root/.agents/skills/formal-builder-chains/scripts/check" regressions

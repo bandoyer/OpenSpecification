@@ -65,6 +65,10 @@ Run through skillflow's `bin/sandbox` inside a skillflow run.
   ```bash
   .agents/skills/formal-builder-chains/scripts/check linear
   ```
+- **Shared regression suite (full & linear TLC, `/statechart` renders, CLI invalid-mode check, single-call `GroupBy` entry, persistent grouping stage, and 12 sensitivity mutations — also run by `tests/check.sh`):**
+  ```bash
+  .agents/skills/formal-builder-chains/scripts/check regressions [--out DIR]
+  ```
 
 **Always read every TLA+ result with the `/statechart` skill**, pointing it at `spec/BuilderChains.tla`, `spec/BuilderChains.cfg` (or `spec/LinearChains.cfg`), and `spec/BuilderChains.view.mjs`. `/statechart` prints each broken invariant's shortest path in plain words and draws the statechart when the model fits its state budget.
 
