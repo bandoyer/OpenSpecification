@@ -92,15 +92,35 @@ A page or page size out of range is clamped, not refused:
 
 `Pagination.Create(totalItems, filter, settings)` applies the same rules, for a query you count and page yourself.
 
-## Projections
+## Projections, `Distinct`, and `GroupBy`
 
-Both methods have an overload for a specification with a `Select`, which returns a page of the projected values. The count is one per entity.
+Both `PagedListAsync` and `ToPagedListAsync` have an overload for `ISpecification<T, TResult>`, which returns a `PagedResult<TResult>` whose `Pagination.TotalItems` matches the rows the pages hold:
 
-With a `SelectMany`, the EF Core provider counts the flattened results, since those are what the pages hold. The EF6 provider can't page a `SelectMany` specification: EF6 refuses `Skip` on rows that aren't ordered, and a specification can order only the entities, not the rows `SelectMany` flattens out of them. So on EF6 both methods throw `NotSupportedException` for a `SelectMany` specification, before any query. Use a `Select` instead.
+- **Entity `Distinct()` (`ISpecification<T>`)**: counts and pages the deduplicated entities. Supported on both EF Core and EF6 (add `OrderBy` for EF6).
+- **`Select`**: counts one result per matching entity. Supported on both EF Core and EF6.
+- **`SelectMany`**: EF Core counts and pages the flattened results. EF6 throws `NotSupportedException` before any query, on every page, because EF6 requires `OrderBy` before `Skip` and a specification cannot order flattened rows.
+- **`Distinct()` projections (`Select` or `SelectMany` with `Distinct()`)**: EF Core counts and pages the deduplicated projected values. EF6 throws `NotSupportedException` before any query, on every page, because EF6 cannot `Skip` distinct projected rows without ordering them.
+- **`GroupBy()`**: counts the surviving groups (after `Where`, `Search`, and `Having`), or the distinct projected group results on EF Core when post-group `Distinct()` is enabled.
+  - **EF Core**: supports paging ordered, unordered, and post-group `Distinct()` grouped specifications.
+  - **EF6**: supports paging **ordered, non-`Distinct`** grouped specifications on page 1 and page 2+. Unordered grouped specifications (including `OrderBy(..., false)`) and grouped specifications with post-group `Distinct()` throw `NotSupportedException` before any query, on every page (including page 1), rather than serving page 1 and failing on page 2.
+
+| Specification shape | `TotalItems` counts | EF Core | EF6 |
+|---|---|---|---|
+| Entity (`Where`/`Search`, optional `Distinct()`) | Matching (or distinct) entities | Supported | Supported (requires `OrderBy` past page 1) |
+| `Select` | Matching entities | Supported | Supported |
+| `SelectMany` | Flattened rows | Supported | `NotSupportedException` (fail fast) |
+| `Select` / `SelectMany` + `Distinct()` | Distinct projected values | Supported* | `NotSupportedException` (fail fast) |
+| Ordered `GroupBy()` | Surviving groups | Supported | Supported |
+| Unordered `GroupBy()` | Surviving groups | Supported | `NotSupportedException` (fail fast) |
+| `GroupBy()` + post-group `Distinct()` | Distinct projected group values | Supported* | `NotSupportedException` (fail fast) |
+
+\* **EF Core 10.0.14 positional-record caveat**: EF Core 10.0.14 throws `InvalidOperationException` on `.Select(new PositionalRecord(...)).Distinct().CountAsync()` ([issue #94](https://github.com/bandoyer/OpenSpecification/issues/94)). When paging a `Distinct()` projection or post-group `Distinct()` specification on EF Core 10, project to scalars, anonymous types, or member-initialized records/DTOs (`new SummaryDto { ... }`) instead of positional records.
+
+See [Distinct](../features/distinct.md) and [GroupBy](../features/groupby.md) for full details and provider caveats.
 
 ## What a paged query leaves out
 
-- The count evaluates the criteria only, such as `Where` and `Search`, as `CountAsync` does. The page query applies the rest of the specification too, such as `Include`, `OrderBy` and `AsNoTracking`.
+- The count evaluates the criteria only, such as `Where`, `Search`, and entity-level `Distinct()`, as `CountAsync` does (and `GroupBy`/`Having`/projection `Distinct` where applicable on `ISpecification<T, TResult>`). The page query applies the rest of the specification too, such as `Include`, `OrderBy`, and `AsNoTracking`.
 - `PostProcessingAction` is ignored, so the page agrees with the count. See [PostProcessingAction](../features/postprocessingaction.md).
-- A specification with its own `Skip` or `Take` throws `ArgumentException`, since the filter sets the page.
+- A specification with its own `Skip` (`> 0`) or `Take` (`>= 0`) — including group-level `Skip` or `Take` on a `GroupBy` specification — throws `ArgumentException`, since the filter sets the page.
 - The count and the page are two queries. A row added or removed between them shows in the page but not in the count.

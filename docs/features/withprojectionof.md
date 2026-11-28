@@ -8,7 +8,7 @@ parent: Features
 
 # WithProjectionOf Feature
 
-The `WithProjectionOf` extension method allows you to create a new specification by reusing an existing specification's filtering, ordering, and other query logic, but apply a projection from a different specification (e.g., a different `Select` or `SelectMany` clause). It returns a new combined specification while the input specifications remain unchanged. 
+The `WithProjectionOf` extension method allows you to create a new specification by reusing an existing specification's filtering, ordering, and other query logic, but apply a projection from a different specification (a `Select`, `SelectMany`, or `GroupBy` projection, along with its `PostProcessingAction` and `Distinct` setting). It returns a new combined specification while the input specifications remain unchanged. 
 
 This is useful in various scenarios:
 - You want to project to a different shapes of data (DTOs, VMs, etc.) from the same base query logic, without duplicating the logic.
@@ -143,8 +143,34 @@ var newSpec1 = customerSpec1.WithProjectionOf(customerDtoSpec);
 var newSpec2 = customerSpec2.WithProjectionOf(customerDtoSpec);
 ```
 
+## Using `WithProjectionOf` with `Distinct` and `GroupBy`
+
+`source.WithProjectionOf(projectionSpec)` copies the following projection state from `projectionSpec` onto a clone of `source`:
+
+- `Selector` and `SelectorMany`
+- `PostProcessingAction`
+- `IsDistinct` (replaces `source`'s `IsDistinct`)
+- `GroupBy` plan (cloned, including key selector, `Having`, group `OrderBy`/`ThenBy`, group `Skip`/`Take`, and grouped `Select`)
+
+Because the `GroupBy` plan and criteria collections are cloned, mutating either original specification afterwards does not affect the combined specification:
+
+```csharp
+var activeCustomers = new ActiveCustomersSpec();
+var groupByCity = new CustomersByCitySummarySpec();
+
+var combined = activeCustomers.WithProjectionOf(groupByCity);
+var summaries = await repository.ListAsync(combined);
+```
+
+Watch out for fail-fast rules when combining specifications:
+
+- If `projectionSpec` uses `Distinct()` (on `Select` or `SelectMany`) and `source` defines an active entity `OrderBy`, evaluating the combined specification throws `NotSupportedException`.
+- If `projectionSpec` uses `GroupBy(...)` and `source` defines an active entity `OrderBy`, `Skip`, or `Take`, evaluating the combined specification throws `NotSupportedException`.
+
 ---
 
 **See also:**
 - [Projection Specification](../usage/create-specifications.md#projection-specification)
 - [Select Feature](./select.md)
+- [Distinct Feature](./distinct.md)
+- [GroupBy Feature](./groupby.md)
