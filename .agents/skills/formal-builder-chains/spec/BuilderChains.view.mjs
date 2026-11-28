@@ -1,10 +1,12 @@
-export const title = "Specification Builder Chain State (per-builder IsChainDiscarded)";
+export const title = "Specification Builder Chain State (entity and grouped per-builder IsChainDiscarded)";
 
 const handles = (v) => [
   [v.incState, v.incFlag],
   [v.incBranchState, v.incBranchFlag],
   [v.ordState, v.ordFlag],
   [v.ordBranchState, v.ordBranchFlag],
+  [v.grpOrdState, v.grpOrdFlag],
+  [v.grpOrdBranchState, v.grpOrdBranchFlag],
 ];
 
 export const state = (v) => {
@@ -33,24 +35,36 @@ export const step = (action, from, to) => {
   switch (action) {
     case "IncludeTrue":
     case "OrderByTrue":
+    case "GroupOrderByTrue":
+    case "SiblingGroupOrderByTrue":
     case "LinearIncludeTrue":
     case "LinearOrderByTrue":
+    case "LinearGroupOrderByTrue":
       return "start chain (true)";
     case "IncludeFalse":
     case "OrderByFalse":
+    case "GroupOrderByFalse":
+    case "SiblingGroupOrderByFalse":
     case "LinearIncludeFalse":
     case "LinearOrderByFalse":
+    case "LinearGroupOrderByFalse":
       return "start chain (false)";
     case "IncludeTrueFromOrder":
     case "OrderByTrueFromInclude":
+    case "GroupOrderByTrueFromInclude":
+    case "GroupOrderByTrueFromOrder":
       return "handoff to new chain (true)";
     case "IncludeFalseFromOrder":
     case "OrderByFalseFromInclude":
+    case "GroupOrderByFalseFromInclude":
+    case "GroupOrderByFalseFromOrder":
       return "handoff to new chain (false)";
     case "ThenIncludeTrue":
     case "ThenByTrue":
+    case "GroupThenByTrue":
     case "ContinueIncBranchTrue":
     case "ContinueOrdBranchTrue":
+    case "ContinueGrpOrdBranchTrue":
       return to.orphanEmitted && !from.orphanEmitted
         ? "continue chain (true) [orphan!]"
         : to.activeDropped && !from.activeDropped
@@ -58,6 +72,7 @@ export const step = (action, from, to) => {
           : "continue chain (true)";
     case "BranchThenIncludeTrue":
     case "BranchThenByTrue":
+    case "BranchGroupThenByTrue":
       return to.orphanEmitted && !from.orphanEmitted
         ? "branch handle (true) [orphan!]"
         : to.activeDropped && !from.activeDropped
@@ -65,12 +80,20 @@ export const step = (action, from, to) => {
           : "branch handle (true)";
     case "ThenIncludeFalse":
     case "ThenByFalse":
+    case "GroupThenByFalse":
     case "ContinueIncBranchFalse":
     case "ContinueOrdBranchFalse":
+    case "ContinueGrpOrdBranchFalse":
       return "continue chain (false)";
     case "BranchThenIncludeFalse":
     case "BranchThenByFalse":
+    case "BranchGroupThenByFalse":
       return "branch handle (false)";
+    case "GroupHavingFromOrdered":
+    case "GroupHavingFromBranch":
+    case "GroupHavingKeepOrdered":
+    case "LinearGroupHaving":
+      return "Having (strip ordered stage)";
     case "EnableCacheTrue":
       return "EnableCache(true)";
     case "EnableCacheFalse":
