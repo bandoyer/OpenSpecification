@@ -15,7 +15,8 @@
 \* branched entity OrderBy, primary grouped OrderBy, and branched/sibling grouped
 \* OrderBy) has a ground-truth chain status ("none", "active", "discarded") and an
 \* immutable per-builder IsChainDiscarded boolean stored on that builder instance
-\* (not in [ThreadStatic]).
+\* (not in [ThreadStatic]). Entering the grouped stage via GroupBy is a separate
+\* single-call transition (hasGroupBy) before any grouped OrderBy/ThenBy call.
 \*
 \* Two independent handles on one specification behave identically to handles on
 \* separate Specification<T> instances, because no discard state is shared statically.
@@ -31,6 +32,7 @@ VARIABLES
     ordFlag,           \* Primary SpecificationBuilder.IsChainDiscarded
     ordBranchState,    \* Ground truth of branched entity OrderBy handle (var b = ord.ThenBy(...))
     ordBranchFlag,     \* Branched SpecificationBuilder.IsChainDiscarded
+    hasGroupBy,        \* TRUE once GroupBy has created the GroupedSpecificationBuilder stage
     grpOrdState,       \* Ground truth of primary grouped OrderBy handle: "none" | "active" | "discarded"
     grpOrdFlag,        \* Primary OrderedGroupedSpecificationBuilder.IsChainDiscarded
     grpOrdBranchState, \* Ground truth of branched/sibling grouped OrderBy handle
@@ -40,7 +42,7 @@ VARIABLES
 
 vars == <<incState, incFlag, incBranchState, incBranchFlag,
           ordState, ordFlag, ordBranchState, ordBranchFlag,
-          grpOrdState, grpOrdFlag, grpOrdBranchState, grpOrdBranchFlag,
+          hasGroupBy, grpOrdState, grpOrdFlag, grpOrdBranchState, grpOrdBranchFlag,
           orphanEmitted, activeDropped>>
 
 Init ==
@@ -52,6 +54,7 @@ Init ==
     /\ ordFlag = FALSE
     /\ ordBranchState = "none"
     /\ ordBranchFlag = FALSE
+    /\ hasGroupBy = FALSE
     /\ grpOrdState = "none"
     /\ grpOrdFlag = FALSE
     /\ grpOrdBranchState = "none"
@@ -65,7 +68,7 @@ IncludeTrue ==
     /\ incState' = "active"
     /\ incFlag' = FALSE
     /\ UNCHANGED <<incBranchState, incBranchFlag, ordState, ordFlag,
-                   ordBranchState, ordBranchFlag, grpOrdState, grpOrdFlag,
+                   ordBranchState, ordBranchFlag, hasGroupBy, grpOrdState, grpOrdFlag,
                    grpOrdBranchState, grpOrdBranchFlag, orphanEmitted, activeDropped>>
 
 \* Query.Include(expr, condition: false) — Builder_Include.cs:102-109, 139-146
@@ -74,7 +77,7 @@ IncludeFalse ==
     /\ incState' = "discarded"
     /\ incFlag' = TRUE
     /\ UNCHANGED <<incBranchState, incBranchFlag, ordState, ordFlag,
-                   ordBranchState, ordBranchFlag, grpOrdState, grpOrdFlag,
+                   ordBranchState, ordBranchFlag, hasGroupBy, grpOrdState, grpOrdFlag,
                    grpOrdBranchState, grpOrdBranchFlag, orphanEmitted, activeDropped>>
 
 \* Fluent handoff: ord.Include(expr, condition: true) — Builder_Include.cs:102-109, 139-146
@@ -84,7 +87,7 @@ IncludeTrueFromOrder ==
     /\ incState' = "active"
     /\ incFlag' = FALSE
     /\ UNCHANGED <<incBranchState, incBranchFlag, ordState, ordFlag,
-                   ordBranchState, ordBranchFlag, grpOrdState, grpOrdFlag,
+                   ordBranchState, ordBranchFlag, hasGroupBy, grpOrdState, grpOrdFlag,
                    grpOrdBranchState, grpOrdBranchFlag, orphanEmitted, activeDropped>>
 
 \* Fluent handoff: ord.Include(expr, condition: false) — Builder_Include.cs:102-109, 139-146
@@ -93,7 +96,7 @@ IncludeFalseFromOrder ==
     /\ incState' = "discarded"
     /\ incFlag' = TRUE
     /\ UNCHANGED <<incBranchState, incBranchFlag, ordState, ordFlag,
-                   ordBranchState, ordBranchFlag, grpOrdState, grpOrdFlag,
+                   ordBranchState, ordBranchFlag, hasGroupBy, grpOrdState, grpOrdFlag,
                    grpOrdBranchState, grpOrdBranchFlag, orphanEmitted, activeDropped>>
 
 \* inc = inc.ThenInclude(expr, condition: true) — Builder_Include.cs:182-190, 224-232, 268-276, 310-318
@@ -106,7 +109,7 @@ ThenIncludeTrue ==
        /\ activeDropped' = (activeDropped \/ (incState = "active" /\ ~emitted))
     /\ UNCHANGED <<incState, incBranchState, incBranchFlag,
                    ordState, ordFlag, ordBranchState, ordBranchFlag,
-                   grpOrdState, grpOrdFlag, grpOrdBranchState, grpOrdBranchFlag>>
+                   hasGroupBy, grpOrdState, grpOrdFlag, grpOrdBranchState, grpOrdBranchFlag>>
 
 \* inc = inc.ThenInclude(expr, condition: false) — Builder_Include.cs:182-190, 224-232, 268-276, 310-318
 ThenIncludeFalse ==
@@ -114,7 +117,7 @@ ThenIncludeFalse ==
     /\ incState' = "discarded"
     /\ incFlag' = TRUE
     /\ UNCHANGED <<incBranchState, incBranchFlag, ordState, ordFlag,
-                   ordBranchState, ordBranchFlag, grpOrdState, grpOrdFlag,
+                   ordBranchState, ordBranchFlag, hasGroupBy, grpOrdState, grpOrdFlag,
                    grpOrdBranchState, grpOrdBranchFlag, orphanEmitted, activeDropped>>
 
 \* Branch from saved handle: incBranch = inc.ThenInclude(expr, condition: true)
@@ -128,7 +131,7 @@ BranchThenIncludeTrue ==
        /\ orphanEmitted' = (orphanEmitted \/ (incState = "discarded" /\ emitted))
        /\ activeDropped' = (activeDropped \/ (incState = "active" /\ ~emitted))
     /\ UNCHANGED <<incState, incFlag, ordState, ordFlag, ordBranchState, ordBranchFlag,
-                   grpOrdState, grpOrdFlag, grpOrdBranchState, grpOrdBranchFlag>>
+                   hasGroupBy, grpOrdState, grpOrdFlag, grpOrdBranchState, grpOrdBranchFlag>>
 
 \* Branch from saved handle: incBranch = inc.ThenInclude(expr, condition: false)
 \* Allocates a new discarded IncludableSpecificationBuilder; inc remains unchanged.
@@ -137,7 +140,7 @@ BranchThenIncludeFalse ==
     /\ incBranchState' = "discarded"
     /\ incBranchFlag' = TRUE
     /\ UNCHANGED <<incState, incFlag, ordState, ordFlag,
-                   ordBranchState, ordBranchFlag, grpOrdState, grpOrdFlag,
+                   ordBranchState, ordBranchFlag, hasGroupBy, grpOrdState, grpOrdFlag,
                    grpOrdBranchState, grpOrdBranchFlag, orphanEmitted, activeDropped>>
 
 \* incBranch = incBranch.ThenInclude(expr, condition: true)
@@ -150,7 +153,7 @@ ContinueIncBranchTrue ==
        /\ activeDropped' = (activeDropped \/ (incBranchState = "active" /\ ~emitted))
     /\ UNCHANGED <<incState, incFlag, incBranchState,
                    ordState, ordFlag, ordBranchState, ordBranchFlag,
-                   grpOrdState, grpOrdFlag, grpOrdBranchState, grpOrdBranchFlag>>
+                   hasGroupBy, grpOrdState, grpOrdFlag, grpOrdBranchState, grpOrdBranchFlag>>
 
 \* incBranch = incBranch.ThenInclude(expr, condition: false)
 ContinueIncBranchFalse ==
@@ -158,7 +161,7 @@ ContinueIncBranchFalse ==
     /\ incBranchState' = "discarded"
     /\ incBranchFlag' = TRUE
     /\ UNCHANGED <<incState, incFlag, ordState, ordFlag,
-                   ordBranchState, ordBranchFlag, grpOrdState, grpOrdFlag,
+                   ordBranchState, ordBranchFlag, hasGroupBy, grpOrdState, grpOrdFlag,
                    grpOrdBranchState, grpOrdBranchFlag, orphanEmitted, activeDropped>>
 
 \* Query.OrderBy / OrderByDescending(expr, condition: true) — Builder_Order.cs:227-234, 245-252
@@ -166,7 +169,7 @@ OrderByTrue ==
     /\ ordState' = "active"
     /\ ordFlag' = FALSE
     /\ UNCHANGED <<incState, incFlag, incBranchState, incBranchFlag,
-                   ordBranchState, ordBranchFlag, grpOrdState, grpOrdFlag,
+                   ordBranchState, ordBranchFlag, hasGroupBy, grpOrdState, grpOrdFlag,
                    grpOrdBranchState, grpOrdBranchFlag, orphanEmitted, activeDropped>>
 
 \* Query.OrderBy / OrderByDescending(expr, condition: false) — Builder_Order.cs:236, 254
@@ -174,7 +177,7 @@ OrderByFalse ==
     /\ ordState' = "discarded"
     /\ ordFlag' = TRUE
     /\ UNCHANGED <<incState, incFlag, incBranchState, incBranchFlag,
-                   ordBranchState, ordBranchFlag, grpOrdState, grpOrdFlag,
+                   ordBranchState, ordBranchFlag, hasGroupBy, grpOrdState, grpOrdFlag,
                    grpOrdBranchState, grpOrdBranchFlag, orphanEmitted, activeDropped>>
 
 \* Fluent handoff: inc.OrderBy(expr, condition: true) — Builder_Order.cs:227-234, 245-252
@@ -184,7 +187,7 @@ OrderByTrueFromInclude ==
     /\ ordState' = "active"
     /\ ordFlag' = IF ~incFlag THEN incFlag ELSE FALSE
     /\ UNCHANGED <<incState, incFlag, incBranchState, incBranchFlag,
-                   ordBranchState, ordBranchFlag, grpOrdState, grpOrdFlag,
+                   ordBranchState, ordBranchFlag, hasGroupBy, grpOrdState, grpOrdFlag,
                    grpOrdBranchState, grpOrdBranchFlag, orphanEmitted, activeDropped>>
 
 \* Fluent handoff: inc.OrderBy(expr, condition: false) — Builder_Order.cs:236, 254
@@ -194,7 +197,7 @@ OrderByFalseFromInclude ==
     /\ ordState' = "discarded"
     /\ ordFlag' = TRUE
     /\ UNCHANGED <<incState, incFlag, incBranchState, incBranchFlag,
-                   ordBranchState, ordBranchFlag, grpOrdState, grpOrdFlag,
+                   ordBranchState, ordBranchFlag, hasGroupBy, grpOrdState, grpOrdFlag,
                    grpOrdBranchState, grpOrdBranchFlag, orphanEmitted, activeDropped>>
 
 \* ord = ord.ThenBy / ThenByDescending(expr, condition: true) — Builder_Order.cs:263-271, 280-288
@@ -207,7 +210,7 @@ ThenByTrue ==
        /\ activeDropped' = (activeDropped \/ (ordState = "active" /\ ~emitted))
     /\ UNCHANGED <<incState, incFlag, incBranchState, incBranchFlag,
                    ordState, ordBranchState, ordBranchFlag,
-                   grpOrdState, grpOrdFlag, grpOrdBranchState, grpOrdBranchFlag>>
+                   hasGroupBy, grpOrdState, grpOrdFlag, grpOrdBranchState, grpOrdBranchFlag>>
 
 \* ord = ord.ThenBy / ThenByDescending(expr, condition: false) — Builder_Order.cs:263-271, 280-288
 ThenByFalse ==
@@ -215,7 +218,7 @@ ThenByFalse ==
     /\ ordState' = "discarded"
     /\ ordFlag' = IF ordFlag THEN ordFlag ELSE TRUE
     /\ UNCHANGED <<incState, incFlag, incBranchState, incBranchFlag,
-                   ordBranchState, ordBranchFlag, grpOrdState, grpOrdFlag,
+                   ordBranchState, ordBranchFlag, hasGroupBy, grpOrdState, grpOrdFlag,
                    grpOrdBranchState, grpOrdBranchFlag, orphanEmitted, activeDropped>>
 
 \* Branch from saved handle: ordBranch = ord.ThenBy(expr, condition: true)
@@ -229,7 +232,7 @@ BranchThenByTrue ==
        /\ orphanEmitted' = (orphanEmitted \/ (ordState = "discarded" /\ emitted))
        /\ activeDropped' = (activeDropped \/ (ordState = "active" /\ ~emitted))
     /\ UNCHANGED <<incState, incFlag, incBranchState, incBranchFlag,
-                   ordState, ordFlag, grpOrdState, grpOrdFlag,
+                   ordState, ordFlag, hasGroupBy, grpOrdState, grpOrdFlag,
                    grpOrdBranchState, grpOrdBranchFlag>>
 
 \* Branch from saved handle: ordBranch = ord.ThenBy(expr, condition: false)
@@ -239,7 +242,7 @@ BranchThenByFalse ==
     /\ ordBranchState' = "discarded"
     /\ ordBranchFlag' = IF ordFlag THEN ordFlag ELSE TRUE
     /\ UNCHANGED <<incState, incFlag, incBranchState, incBranchFlag,
-                   ordState, ordFlag, grpOrdState, grpOrdFlag,
+                   ordState, ordFlag, hasGroupBy, grpOrdState, grpOrdFlag,
                    grpOrdBranchState, grpOrdBranchFlag, orphanEmitted, activeDropped>>
 
 \* ordBranch = ordBranch.ThenBy(expr, condition: true)
@@ -252,7 +255,7 @@ ContinueOrdBranchTrue ==
        /\ activeDropped' = (activeDropped \/ (ordBranchState = "active" /\ ~emitted))
     /\ UNCHANGED <<incState, incFlag, incBranchState, incBranchFlag,
                    ordState, ordFlag, ordBranchState,
-                   grpOrdState, grpOrdFlag, grpOrdBranchState, grpOrdBranchFlag>>
+                   hasGroupBy, grpOrdState, grpOrdFlag, grpOrdBranchState, grpOrdBranchFlag>>
 
 \* ordBranch = ordBranch.ThenBy(expr, condition: false)
 ContinueOrdBranchFalse ==
@@ -260,64 +263,61 @@ ContinueOrdBranchFalse ==
     /\ ordBranchState' = "discarded"
     /\ ordBranchFlag' = IF ordBranchFlag THEN ordBranchFlag ELSE TRUE
     /\ UNCHANGED <<incState, incFlag, incBranchState, incBranchFlag,
-                   ordState, ordFlag, grpOrdState, grpOrdFlag,
+                   ordState, ordFlag, hasGroupBy, grpOrdState, grpOrdFlag,
                    grpOrdBranchState, grpOrdBranchFlag, orphanEmitted, activeDropped>>
 
-\* Query.GroupBy(key).OrderBy / OrderByDescending(expr, condition: true) — Builder_GroupBy.cs:16-31, 89-144, 322-339
+\* Query.GroupBy(key) — Builder_GroupBy.cs:16-31
+\* Enters the grouped stage by returning a fresh GroupedSpecificationBuilder (no IsChainDiscarded).
+\* Guarded by ~hasGroupBy (a second GroupBy on the same spec throws DuplicateGroupByException).
+GroupBy ==
+    /\ ~hasGroupBy
+    /\ hasGroupBy' = TRUE
+    /\ UNCHANGED <<incState, incFlag, incBranchState, incBranchFlag,
+                   ordState, ordFlag, ordBranchState, ordBranchFlag,
+                   grpOrdState, grpOrdFlag, grpOrdBranchState, grpOrdBranchFlag,
+                   orphanEmitted, activeDropped>>
+
+\* Fluent handoff: inc.GroupBy(key) — Builder_GroupBy.cs:16-31
+\* Ignores incFlag and leaves inc untouched; returns a fresh GroupedSpecificationBuilder.
+GroupByFromInclude ==
+    /\ ~hasGroupBy
+    /\ incState \in {"active", "discarded"}
+    /\ hasGroupBy' = TRUE
+    /\ UNCHANGED <<incState, incFlag, incBranchState, incBranchFlag,
+                   ordState, ordFlag, ordBranchState, ordBranchFlag,
+                   grpOrdState, grpOrdFlag, grpOrdBranchState, grpOrdBranchFlag,
+                   orphanEmitted, activeDropped>>
+
+\* Fluent handoff: ord.GroupBy(key) — Builder_GroupBy.cs:16-31
+\* Ignores ordFlag and leaves ord untouched; returns a fresh GroupedSpecificationBuilder.
+GroupByFromOrder ==
+    /\ ~hasGroupBy
+    /\ ordState \in {"active", "discarded"}
+    /\ hasGroupBy' = TRUE
+    /\ UNCHANGED <<incState, incFlag, incBranchState, incBranchFlag,
+                   ordState, ordFlag, ordBranchState, ordBranchFlag,
+                   grpOrdState, grpOrdFlag, grpOrdBranchState, grpOrdBranchFlag,
+                   orphanEmitted, activeDropped>>
+
+\* grp.OrderBy / OrderByDescending(expr, condition: true) — Builder_GroupBy.cs:89-144, 322-339
 \* AddGroupOrderStart always allocates a fresh OrderedGroupedSpecificationBuilder(spec, plan, isChainDiscarded: false).
 GroupOrderByTrue ==
+    /\ hasGroupBy
     /\ grpOrdState' = "active"
     /\ grpOrdFlag' = FALSE
     /\ UNCHANGED <<incState, incFlag, incBranchState, incBranchFlag,
                    ordState, ordFlag, ordBranchState, ordBranchFlag,
-                   grpOrdBranchState, grpOrdBranchFlag, orphanEmitted, activeDropped>>
+                   hasGroupBy, grpOrdBranchState, grpOrdBranchFlag, orphanEmitted, activeDropped>>
 
-\* Query.GroupBy(key).OrderBy / OrderByDescending(expr, condition: false) — Builder_GroupBy.cs:322-339
+\* grp.OrderBy / OrderByDescending(expr, condition: false) — Builder_GroupBy.cs:89-144, 322-339
 \* Allocates a fresh OrderedGroupedSpecificationBuilder(spec, plan, isChainDiscarded: true).
 GroupOrderByFalse ==
+    /\ hasGroupBy
     /\ grpOrdState' = "discarded"
     /\ grpOrdFlag' = TRUE
     /\ UNCHANGED <<incState, incFlag, incBranchState, incBranchFlag,
                    ordState, ordFlag, ordBranchState, ordBranchFlag,
-                   grpOrdBranchState, grpOrdBranchFlag, orphanEmitted, activeDropped>>
-
-\* Fluent handoff: inc.GroupBy(key).OrderBy(expr, condition: true) — Builder_GroupBy.cs:16-31, 322-339
-\* GroupBy returns a fresh GroupedSpecificationBuilder (no IsChainDiscarded); inc's flag is ignored and untouched.
-GroupOrderByTrueFromInclude ==
-    /\ incState \in {"active", "discarded"}
-    /\ grpOrdState' = "active"
-    /\ grpOrdFlag' = FALSE
-    /\ UNCHANGED <<incState, incFlag, incBranchState, incBranchFlag,
-                   ordState, ordFlag, ordBranchState, ordBranchFlag,
-                   grpOrdBranchState, grpOrdBranchFlag, orphanEmitted, activeDropped>>
-
-\* Fluent handoff: inc.GroupBy(key).OrderBy(expr, condition: false)
-GroupOrderByFalseFromInclude ==
-    /\ incState \in {"active", "discarded"}
-    /\ grpOrdState' = "discarded"
-    /\ grpOrdFlag' = TRUE
-    /\ UNCHANGED <<incState, incFlag, incBranchState, incBranchFlag,
-                   ordState, ordFlag, ordBranchState, ordBranchFlag,
-                   grpOrdBranchState, grpOrdBranchFlag, orphanEmitted, activeDropped>>
-
-\* Fluent handoff: ord.GroupBy(key).OrderBy(expr, condition: true) — Builder_GroupBy.cs:16-31, 322-339
-\* GroupBy ignores ordFlag and returns a fresh GroupedSpecificationBuilder; ord's flag is untouched.
-GroupOrderByTrueFromOrder ==
-    /\ ordState \in {"active", "discarded"}
-    /\ grpOrdState' = "active"
-    /\ grpOrdFlag' = FALSE
-    /\ UNCHANGED <<incState, incFlag, incBranchState, incBranchFlag,
-                   ordState, ordFlag, ordBranchState, ordBranchFlag,
-                   grpOrdBranchState, grpOrdBranchFlag, orphanEmitted, activeDropped>>
-
-\* Fluent handoff: ord.GroupBy(key).OrderBy(expr, condition: false)
-GroupOrderByFalseFromOrder ==
-    /\ ordState \in {"active", "discarded"}
-    /\ grpOrdState' = "discarded"
-    /\ grpOrdFlag' = TRUE
-    /\ UNCHANGED <<incState, incFlag, incBranchState, incBranchFlag,
-                   ordState, ordFlag, ordBranchState, ordBranchFlag,
-                   grpOrdBranchState, grpOrdBranchFlag, orphanEmitted, activeDropped>>
+                   hasGroupBy, grpOrdBranchState, grpOrdBranchFlag, orphanEmitted, activeDropped>>
 
 \* grpOrd = grpOrd.ThenBy / ThenByDescending(expr, condition: true) — Builder_GroupBy.cs:157-212, 341-361
 GroupThenByTrue ==
@@ -329,7 +329,7 @@ GroupThenByTrue ==
        /\ activeDropped' = (activeDropped \/ (grpOrdState = "active" /\ ~emitted))
     /\ UNCHANGED <<incState, incFlag, incBranchState, incBranchFlag,
                    ordState, ordFlag, ordBranchState, ordBranchFlag,
-                   grpOrdState, grpOrdBranchState, grpOrdBranchFlag>>
+                   hasGroupBy, grpOrdState, grpOrdBranchState, grpOrdBranchFlag>>
 
 \* grpOrd = grpOrd.ThenBy / ThenByDescending(expr, condition: false) — Builder_GroupBy.cs:341-361
 GroupThenByFalse ==
@@ -338,7 +338,7 @@ GroupThenByFalse ==
     /\ grpOrdFlag' = IF grpOrdFlag THEN grpOrdFlag ELSE TRUE
     /\ UNCHANGED <<incState, incFlag, incBranchState, incBranchFlag,
                    ordState, ordFlag, ordBranchState, ordBranchFlag,
-                   grpOrdBranchState, grpOrdBranchFlag, orphanEmitted, activeDropped>>
+                   hasGroupBy, grpOrdBranchState, grpOrdBranchFlag, orphanEmitted, activeDropped>>
 
 \* Branch from saved grouped handle: grpOrdBranch = grpOrd.ThenBy(expr, condition: true)
 \* Returns grpOrd unchanged (immutable flag); grpOrd remains untouched.
@@ -352,7 +352,7 @@ BranchGroupThenByTrue ==
        /\ activeDropped' = (activeDropped \/ (grpOrdState = "active" /\ ~emitted))
     /\ UNCHANGED <<incState, incFlag, incBranchState, incBranchFlag,
                    ordState, ordFlag, ordBranchState, ordBranchFlag,
-                   grpOrdState, grpOrdFlag>>
+                   hasGroupBy, grpOrdState, grpOrdFlag>>
 
 \* Branch from saved grouped handle: grpOrdBranch = grpOrd.ThenBy(expr, condition: false)
 \* Allocates a fresh discarded OrderedGroupedSpecificationBuilder when grpOrd is active; grpOrd remains untouched.
@@ -362,27 +362,29 @@ BranchGroupThenByFalse ==
     /\ grpOrdBranchFlag' = IF grpOrdFlag THEN grpOrdFlag ELSE TRUE
     /\ UNCHANGED <<incState, incFlag, incBranchState, incBranchFlag,
                    ordState, ordFlag, ordBranchState, ordBranchFlag,
-                   grpOrdState, grpOrdFlag, orphanEmitted, activeDropped>>
+                   hasGroupBy, grpOrdState, grpOrdFlag, orphanEmitted, activeDropped>>
 
-\* Sibling grouped chain: grpOrdBranch = grp.OrderBy(expr, true) or grpOrd.Having(...).OrderBy(expr, true)
-\* or grpOrd.OrderBy(expr, true) — Builder_GroupBy.cs:59-76, 322-339
-\* Always allocates a fresh OrderedGroupedSpecificationBuilder; saved grpOrd remains untouched.
+\* Sibling grouped chain: grpOrdBranch = grp.OrderBy(expr, true) or grpOrd.OrderBy(expr, true)
+\* Builder_GroupBy.cs:89-144, 322-339 always allocates a fresh OrderedGroupedSpecificationBuilder;
+\* saved grpOrd remains untouched.
 SiblingGroupOrderByTrue ==
+    /\ hasGroupBy
     /\ grpOrdState \in {"active", "discarded"}
     /\ grpOrdBranchState' = "active"
     /\ grpOrdBranchFlag' = FALSE
     /\ UNCHANGED <<incState, incFlag, incBranchState, incBranchFlag,
                    ordState, ordFlag, ordBranchState, ordBranchFlag,
-                   grpOrdState, grpOrdFlag, orphanEmitted, activeDropped>>
+                   hasGroupBy, grpOrdState, grpOrdFlag, orphanEmitted, activeDropped>>
 
-\* Sibling grouped chain: grpOrdBranch = grp.OrderBy(expr, false) or grpOrd.Having(...).OrderBy(expr, false)
+\* Sibling grouped chain: grpOrdBranch = grp.OrderBy(expr, false) or grpOrd.OrderBy(expr, false)
 SiblingGroupOrderByFalse ==
+    /\ hasGroupBy
     /\ grpOrdState \in {"active", "discarded"}
     /\ grpOrdBranchState' = "discarded"
     /\ grpOrdBranchFlag' = TRUE
     /\ UNCHANGED <<incState, incFlag, incBranchState, incBranchFlag,
                    ordState, ordFlag, ordBranchState, ordBranchFlag,
-                   grpOrdState, grpOrdFlag, orphanEmitted, activeDropped>>
+                   hasGroupBy, grpOrdState, grpOrdFlag, orphanEmitted, activeDropped>>
 
 \* grpOrdBranch = grpOrdBranch.ThenBy / ThenByDescending(expr, condition: true)
 ContinueGrpOrdBranchTrue ==
@@ -394,7 +396,7 @@ ContinueGrpOrdBranchTrue ==
        /\ activeDropped' = (activeDropped \/ (grpOrdBranchState = "active" /\ ~emitted))
     /\ UNCHANGED <<incState, incFlag, incBranchState, incBranchFlag,
                    ordState, ordFlag, ordBranchState, ordBranchFlag,
-                   grpOrdState, grpOrdFlag, grpOrdBranchState>>
+                   hasGroupBy, grpOrdState, grpOrdFlag, grpOrdBranchState>>
 
 \* grpOrdBranch = grpOrdBranch.ThenBy / ThenByDescending(expr, condition: false)
 ContinueGrpOrdBranchFalse ==
@@ -403,19 +405,19 @@ ContinueGrpOrdBranchFalse ==
     /\ grpOrdBranchFlag' = IF grpOrdBranchFlag THEN grpOrdBranchFlag ELSE TRUE
     /\ UNCHANGED <<incState, incFlag, incBranchState, incBranchFlag,
                    ordState, ordFlag, ordBranchState, ordBranchFlag,
-                   grpOrdState, grpOrdFlag, orphanEmitted, activeDropped>>
+                   hasGroupBy, grpOrdState, grpOrdFlag, orphanEmitted, activeDropped>>
 
 \* Stage transition: var g = grpOrd.Having(pred, condition) (or Skip/Take on IGroupedSpecificationBuilder)
 \* Builder_GroupBy.cs:59-76, 242-298 returns a fresh GroupedSpecificationBuilder (stripping
 \* OrderedGroupedSpecificationBuilder) so ThenBy cannot be called on g; retires primary fluent handle
-\* while leaving any saved grpOrdBranch handle untouched.
+\* while staying in the grouped stage (hasGroupBy) and leaving any saved grpOrdBranch untouched.
 GroupHavingFromOrdered ==
     /\ grpOrdState \in {"active", "discarded"}
     /\ grpOrdState' = "none"
     /\ grpOrdFlag' = FALSE
     /\ UNCHANGED <<incState, incFlag, incBranchState, incBranchFlag,
                    ordState, ordFlag, ordBranchState, ordBranchFlag,
-                   grpOrdBranchState, grpOrdBranchFlag, orphanEmitted, activeDropped>>
+                   hasGroupBy, grpOrdBranchState, grpOrdBranchFlag, orphanEmitted, activeDropped>>
 
 \* Stage transition on branched/sibling handle: var g = grpOrdBranch.Having(pred, condition) (or Skip/Take)
 \* Strips OrderedGroupedSpecificationBuilder on grpOrdBranch while leaving saved grpOrd untouched.
@@ -425,7 +427,7 @@ GroupHavingFromBranch ==
     /\ grpOrdBranchFlag' = FALSE
     /\ UNCHANGED <<incState, incFlag, incBranchState, incBranchFlag,
                    ordState, ordFlag, ordBranchState, ordBranchFlag,
-                   grpOrdState, grpOrdFlag, orphanEmitted, activeDropped>>
+                   hasGroupBy, grpOrdState, grpOrdFlag, orphanEmitted, activeDropped>>
 
 \* Calling grpOrd.Having(pred, true | false) or grpOrdBranch.Having(pred, true | false) (or Skip/Take)
 \* while keeping the saved ordered handle: allocates a new GroupedSpecificationBuilder without mutating
@@ -450,8 +452,8 @@ SwitchThread ==
     UNCHANGED vars
 
 \* Full model: any legal sequence of public builder calls (saved handles, fluent handoffs,
-\* handle branching, sibling grouped chains, Having/Skip/Take stage transitions,
-\* EnableCache/WithCacheKey, and async thread hops).
+\* single-call GroupBy stage entry, handle branching, sibling grouped chains, Having/Skip/Take
+\* stage transitions, EnableCache/WithCacheKey, and async thread hops).
 Next ==
     \/ IncludeTrue
     \/ IncludeFalse
@@ -473,12 +475,11 @@ Next ==
     \/ BranchThenByFalse
     \/ ContinueOrdBranchTrue
     \/ ContinueOrdBranchFalse
+    \/ GroupBy
+    \/ GroupByFromInclude
+    \/ GroupByFromOrder
     \/ GroupOrderByTrue
     \/ GroupOrderByFalse
-    \/ GroupOrderByTrueFromInclude
-    \/ GroupOrderByFalseFromInclude
-    \/ GroupOrderByTrueFromOrder
-    \/ GroupOrderByFalseFromOrder
     \/ GroupThenByTrue
     \/ GroupThenByFalse
     \/ BranchGroupThenByTrue
@@ -504,6 +505,7 @@ LinearIncludeTrue ==
     /\ incFlag' = FALSE
     /\ ordState' = "none"
     /\ ordFlag' = FALSE
+    /\ hasGroupBy' = FALSE
     /\ grpOrdState' = "none"
     /\ grpOrdFlag' = FALSE
     /\ UNCHANGED <<incBranchState, incBranchFlag, ordBranchState, ordBranchFlag,
@@ -514,6 +516,7 @@ LinearIncludeFalse ==
     /\ incFlag' = TRUE
     /\ ordState' = "none"
     /\ ordFlag' = FALSE
+    /\ hasGroupBy' = FALSE
     /\ grpOrdState' = "none"
     /\ grpOrdFlag' = FALSE
     /\ UNCHANGED <<incBranchState, incBranchFlag, ordBranchState, ordBranchFlag,
@@ -524,6 +527,7 @@ LinearOrderByTrue ==
     /\ incFlag' = FALSE
     /\ ordState' = "active"
     /\ ordFlag' = FALSE
+    /\ hasGroupBy' = FALSE
     /\ grpOrdState' = "none"
     /\ grpOrdFlag' = FALSE
     /\ UNCHANGED <<incBranchState, incBranchFlag, ordBranchState, ordBranchFlag,
@@ -534,38 +538,48 @@ LinearOrderByFalse ==
     /\ incFlag' = FALSE
     /\ ordState' = "discarded"
     /\ ordFlag' = TRUE
+    /\ hasGroupBy' = FALSE
+    /\ grpOrdState' = "none"
+    /\ grpOrdFlag' = FALSE
+    /\ UNCHANGED <<incBranchState, incBranchFlag, ordBranchState, ordBranchFlag,
+                   grpOrdBranchState, grpOrdBranchFlag, orphanEmitted, activeDropped>>
+
+LinearGroupBy ==
+    /\ ~hasGroupBy
+    /\ incState' = "none"
+    /\ incFlag' = FALSE
+    /\ ordState' = "none"
+    /\ ordFlag' = FALSE
+    /\ hasGroupBy' = TRUE
     /\ grpOrdState' = "none"
     /\ grpOrdFlag' = FALSE
     /\ UNCHANGED <<incBranchState, incBranchFlag, ordBranchState, ordBranchFlag,
                    grpOrdBranchState, grpOrdBranchFlag, orphanEmitted, activeDropped>>
 
 LinearGroupOrderByTrue ==
-    /\ incState' = "none"
-    /\ incFlag' = FALSE
-    /\ ordState' = "none"
-    /\ ordFlag' = FALSE
+    /\ hasGroupBy
     /\ grpOrdState' = "active"
     /\ grpOrdFlag' = FALSE
-    /\ UNCHANGED <<incBranchState, incBranchFlag, ordBranchState, ordBranchFlag,
-                   grpOrdBranchState, grpOrdBranchFlag, orphanEmitted, activeDropped>>
+    /\ UNCHANGED <<incState, incFlag, incBranchState, incBranchFlag,
+                   ordState, ordFlag, ordBranchState, ordBranchFlag,
+                   hasGroupBy, grpOrdBranchState, grpOrdBranchFlag, orphanEmitted, activeDropped>>
 
 LinearGroupOrderByFalse ==
-    /\ incState' = "none"
-    /\ incFlag' = FALSE
-    /\ ordState' = "none"
-    /\ ordFlag' = FALSE
+    /\ hasGroupBy
     /\ grpOrdState' = "discarded"
     /\ grpOrdFlag' = TRUE
-    /\ UNCHANGED <<incBranchState, incBranchFlag, ordBranchState, ordBranchFlag,
-                   grpOrdBranchState, grpOrdBranchFlag, orphanEmitted, activeDropped>>
+    /\ UNCHANGED <<incState, incFlag, incBranchState, incBranchFlag,
+                   ordState, ordFlag, ordBranchState, ordBranchFlag,
+                   hasGroupBy, grpOrdBranchState, grpOrdBranchFlag, orphanEmitted, activeDropped>>
 
 LinearGroupHaving ==
+    /\ hasGroupBy
     /\ grpOrdState \in {"active", "discarded"}
     /\ grpOrdState' = "none"
     /\ grpOrdFlag' = FALSE
     /\ UNCHANGED <<incState, incFlag, incBranchState, incBranchFlag,
                    ordState, ordFlag, ordBranchState, ordBranchFlag,
-                   grpOrdBranchState, grpOrdBranchFlag, orphanEmitted, activeDropped>>
+                   hasGroupBy, grpOrdBranchState, grpOrdBranchFlag, orphanEmitted, activeDropped>>
 
 NextLinear ==
     \/ LinearIncludeTrue
@@ -576,6 +590,7 @@ NextLinear ==
     \/ LinearOrderByFalse
     \/ ThenByTrue
     \/ ThenByFalse
+    \/ LinearGroupBy
     \/ LinearGroupOrderByTrue
     \/ LinearGroupOrderByFalse
     \/ GroupThenByTrue
@@ -599,6 +614,7 @@ TypeOK ==
     /\ ordFlag \in BOOLEAN
     /\ ordBranchState \in {"none", "active", "discarded"}
     /\ ordBranchFlag \in BOOLEAN
+    /\ hasGroupBy \in BOOLEAN
     /\ grpOrdState \in {"none", "active", "discarded"}
     /\ grpOrdFlag \in BOOLEAN
     /\ grpOrdBranchState \in {"none", "active", "discarded"}

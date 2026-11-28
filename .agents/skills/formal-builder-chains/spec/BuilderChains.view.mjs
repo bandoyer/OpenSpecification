@@ -23,7 +23,9 @@ export const state = (v) => {
 
   const hasActive = list.some(([s]) => s === "active");
   const hasDiscarded = list.some(([s]) => s === "discarded");
-  if (!hasActive && !hasDiscarded) return "Start";
+  if (!hasActive && !hasDiscarded) {
+    return v.hasGroupBy ? "Grouped (unordered)" : "Start";
+  }
   if (hasActive && hasDiscarded) return "Active and discarded handles";
   if (hasActive) return "Active handle(s)";
   return "Discarded handle(s)";
@@ -33,6 +35,11 @@ export const step = (action, from, to) => {
   if (from.orphanEmitted && from.activeDropped) return null;
   if ((from.orphanEmitted || from.activeDropped) && !(to.orphanEmitted && to.activeDropped)) return null;
   switch (action) {
+    case "GroupBy":
+    case "GroupByFromInclude":
+    case "GroupByFromOrder":
+    case "LinearGroupBy":
+      return "GroupBy (enter grouped stage)";
     case "IncludeTrue":
     case "OrderByTrue":
     case "GroupOrderByTrue":
@@ -51,13 +58,9 @@ export const step = (action, from, to) => {
       return "start chain (false)";
     case "IncludeTrueFromOrder":
     case "OrderByTrueFromInclude":
-    case "GroupOrderByTrueFromInclude":
-    case "GroupOrderByTrueFromOrder":
       return "handoff to new chain (true)";
     case "IncludeFalseFromOrder":
     case "OrderByFalseFromInclude":
-    case "GroupOrderByFalseFromInclude":
-    case "GroupOrderByFalseFromOrder":
       return "handoff to new chain (false)";
     case "ThenIncludeTrue":
     case "ThenByTrue":
@@ -109,7 +112,7 @@ export const group = (v) => {
   if (v.orphanEmitted || v.activeDropped) return "broken";
   const list = handles(v);
   if (list.some(([s, f]) => (s === "discarded" && !f) || (s === "active" && f))) return "broken";
-  if (list.every(([s]) => s === "none")) return "start";
+  if (list.every(([s]) => s === "none")) return v.hasGroupBy ? "building" : "start";
   return "building";
 };
 
