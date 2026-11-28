@@ -268,9 +268,9 @@ ContinueOrdBranchFalse ==
 
 \* Query.GroupBy(key) — Builder_GroupBy.cs:16-31
 \* Enters the grouped stage by returning a fresh GroupedSpecificationBuilder (no IsChainDiscarded).
-\* Guarded by ~hasGroupBy (a second GroupBy on the same spec throws DuplicateGroupByException).
+\* Unguarded in full mode so independent handles also represent calling GroupBy on another
+\* Specification<T, TResult> while grouped handles are saved (matching unguarded OrderByTrue).
 GroupBy ==
-    /\ ~hasGroupBy
     /\ hasGroupBy' = TRUE
     /\ UNCHANGED <<incState, incFlag, incBranchState, incBranchFlag,
                    ordState, ordFlag, ordBranchState, ordBranchFlag,
@@ -278,9 +278,8 @@ GroupBy ==
                    orphanEmitted, activeDropped>>
 
 \* Fluent handoff: inc.GroupBy(key) — Builder_GroupBy.cs:16-31
-\* Ignores incFlag and leaves inc untouched; returns a fresh GroupedSpecificationBuilder.
+\* Ignores incFlag and leaves inc and any saved grouped handles untouched.
 GroupByFromInclude ==
-    /\ ~hasGroupBy
     /\ incState \in {"active", "discarded"}
     /\ hasGroupBy' = TRUE
     /\ UNCHANGED <<incState, incFlag, incBranchState, incBranchFlag,
@@ -289,9 +288,8 @@ GroupByFromInclude ==
                    orphanEmitted, activeDropped>>
 
 \* Fluent handoff: ord.GroupBy(key) — Builder_GroupBy.cs:16-31
-\* Ignores ordFlag and leaves ord untouched; returns a fresh GroupedSpecificationBuilder.
+\* Ignores ordFlag and leaves ord and any saved grouped handles untouched.
 GroupByFromOrder ==
-    /\ ~hasGroupBy
     /\ ordState \in {"active", "discarded"}
     /\ hasGroupBy' = TRUE
     /\ UNCHANGED <<incState, incFlag, incBranchState, incBranchFlag,
@@ -497,51 +495,51 @@ Next ==
 
 Spec == Init /\ [][Next]_vars
 
-\* Linear-only subset: strictly one fluent chain at a time on one thread,
-\* starting a new chain retires the old handle (models inline Query.Include(...).ThenInclude(...),
-\* Query.OrderBy(...).ThenBy(...), and Query.GroupBy(...).OrderBy(...).ThenBy(...).Having(...)).
+\* Linear-only subset: strictly one fluent chain at a time on one specification and one thread,
+\* starting a new entity chain retires the previous entity handle, and once GroupBy enters the
+\* grouped stage (hasGroupBy = TRUE), the chain stays in the grouped stage (GroupByPlan persists).
 LinearIncludeTrue ==
+    /\ ~hasGroupBy
     /\ incState' = "active"
     /\ incFlag' = FALSE
     /\ ordState' = "none"
     /\ ordFlag' = FALSE
-    /\ hasGroupBy' = FALSE
     /\ grpOrdState' = "none"
     /\ grpOrdFlag' = FALSE
-    /\ UNCHANGED <<incBranchState, incBranchFlag, ordBranchState, ordBranchFlag,
+    /\ UNCHANGED <<hasGroupBy, incBranchState, incBranchFlag, ordBranchState, ordBranchFlag,
                    grpOrdBranchState, grpOrdBranchFlag, orphanEmitted, activeDropped>>
 
 LinearIncludeFalse ==
+    /\ ~hasGroupBy
     /\ incState' = "discarded"
     /\ incFlag' = TRUE
     /\ ordState' = "none"
     /\ ordFlag' = FALSE
-    /\ hasGroupBy' = FALSE
     /\ grpOrdState' = "none"
     /\ grpOrdFlag' = FALSE
-    /\ UNCHANGED <<incBranchState, incBranchFlag, ordBranchState, ordBranchFlag,
+    /\ UNCHANGED <<hasGroupBy, incBranchState, incBranchFlag, ordBranchState, ordBranchFlag,
                    grpOrdBranchState, grpOrdBranchFlag, orphanEmitted, activeDropped>>
 
 LinearOrderByTrue ==
+    /\ ~hasGroupBy
     /\ incState' = "none"
     /\ incFlag' = FALSE
     /\ ordState' = "active"
     /\ ordFlag' = FALSE
-    /\ hasGroupBy' = FALSE
     /\ grpOrdState' = "none"
     /\ grpOrdFlag' = FALSE
-    /\ UNCHANGED <<incBranchState, incBranchFlag, ordBranchState, ordBranchFlag,
+    /\ UNCHANGED <<hasGroupBy, incBranchState, incBranchFlag, ordBranchState, ordBranchFlag,
                    grpOrdBranchState, grpOrdBranchFlag, orphanEmitted, activeDropped>>
 
 LinearOrderByFalse ==
+    /\ ~hasGroupBy
     /\ incState' = "none"
     /\ incFlag' = FALSE
     /\ ordState' = "discarded"
     /\ ordFlag' = TRUE
-    /\ hasGroupBy' = FALSE
     /\ grpOrdState' = "none"
     /\ grpOrdFlag' = FALSE
-    /\ UNCHANGED <<incBranchState, incBranchFlag, ordBranchState, ordBranchFlag,
+    /\ UNCHANGED <<hasGroupBy, incBranchState, incBranchFlag, ordBranchState, ordBranchFlag,
                    grpOrdBranchState, grpOrdBranchFlag, orphanEmitted, activeDropped>>
 
 LinearGroupBy ==
