@@ -915,6 +915,11 @@ static class GroupByDriver
             .GroupBy(p => new { CompanyName = p.Company!.Name, p.Category }, g => g.Count());
         distinctResultBuilder.Distinct().Skip(1).Take(1);
 
+        var plainSkipSpec = new Specification<Product, int>();
+        plainSkipSpec.Query
+            .GroupBy(p => new { CompanyName = p.Company!.Name, p.Category }, g => g.Count())
+            .Skip(1);
+
         var distinctOnlySpec = new Specification<Product, int>();
         distinctOnlySpec.Query
             .GroupBy(p => new { CompanyName = p.Company!.Name, p.Category }, g => g.Count())
@@ -1026,6 +1031,8 @@ static class GroupByDriver
             && postCacheBuilder is not ISpecificationBuilder<Product, string>
             && postCacheBuilder is not IGroupedSpecificationBuilder<Product, string, string>
             && (await repo.ListAsync(distinctOnlySpec)).OrderBy(x => x).SequenceEqual([1, 2])
+            && (await repo.ListAsync(plainSkipSpec)).Count == 3
+            && plainSkipSpec.Evaluate(activeEntities).Count() == 3
             && (await repo.ListAsync(distinctSliceSpec)).Count == 1
             && distinctSliceSpec.Evaluate(activeEntities).Count() == 1
             && (await repo.ListAsync(postCacheSpec)).Single() == "POST:Cat-1"

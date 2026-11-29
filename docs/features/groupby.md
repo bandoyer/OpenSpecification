@@ -60,7 +60,7 @@ public class CustomersByCityShorthandSpec : Specification<Customer, CityCustomer
 }
 ```
 
-If you need `Having` or group-level `OrderBy`/`ThenBy`, use the staged 1-argument `Query.GroupBy(keySelector)...Select(g => ...)` form instead.
+If you need `Having` or group-level `OrderBy`/`ThenBy` — or if you target **EF6** and need `Skip(n)` with `n > 0` or `PagedListAsync`/`ToPagedListAsync` (EF6 requires an `OrderBy` before positive `Skip`) — use the staged 1-argument `Query.GroupBy(keySelector)...Select(g => ...)` form instead. On EF6, `.Skip(0)` (omitted from SQL), `.Take(...)`, and `.Distinct()` work on the 2-argument shorthand, while `.Skip(n > 0)` throws `NotSupportedException` during query translation (0 SQL).
 
 Evaluate it through any standard `ISpecification<T, TResult>` surface:
 
@@ -245,6 +245,7 @@ Both input specifications remain unchanged and isolated from later mutations. En
 - **EF6 parameterless constructors and member initializers**: EF6 LINQ-to-Entities requires composite keys and projected DTOs to use anonymous types (`x => new { x.City, x.Tier }`) or classes/records with a parameterless constructor and member initializers (`new CityRevenueDto { City = g.Key, Revenue = g.Sum(x => x.Amount) }`). Parameterized constructors (including positional records) fail in EF6 translation.
 - **EF6 `Sum` over all-null nullable columns**: when all values of a nullable numeric column (such as `decimal?` or `int?`) in a group are `NULL`, EF6 returns `null` from `g.Sum(x => x.NullableAmount)`, whereas EF Core 10 and LINQ-to-Objects (In-Memory) return `0`. Coalesce explicitly (`g.Sum(x => x.NullableAmount) ?? 0m`) if you need identical behavior across all three providers.
 - **EF6 paging guards**: EF6 supports paging ordered, non-`Distinct` grouped specifications on page 1 and page 2+, and fails fast with `NotSupportedException` on every page (including page 1, 0 SQL) for unordered grouped specifications or grouped specifications with post-group `Distinct()`.
+- **EF6 `Skip(n > 0)` on unordered grouped specifications**: EF6 LINQ-to-Entities requires `OrderBy` before any `Skip(n)` with `n > 0`. Unordered grouped specifications — including 2-argument `GroupBy(keySelector, resultSelector)` and 1-argument `GroupBy(keySelector).Select(...)` without group `OrderBy` — succeed on `Skip(0)` (omitted from SQL) and `Take(...)`, but throw `NotSupportedException` during translation (0 SQL) on `Skip(n > 0)`. Use the 1-argument staged form with group `OrderBy`/`OrderByDescending` when skipping groups on EF6.
 - **In-Memory vs SQL Server equality**: `InMemorySpecificationEvaluator` groups with `EqualityComparer<TKey>.Default` and deduplicates post-group `Distinct()` with `EqualityComparer<TResult>.Default` (ordinal case-sensitive string equality; reference equality for plain classes without `Equals`/`GetHashCode`). SQL Server groups and deduplicates by column values using the column or database collation. Use scalars, anonymous types, records, or DTOs that override `Equals`/`GetHashCode` for composite keys and distinct results so In-Memory matches SQL.
 
 ---

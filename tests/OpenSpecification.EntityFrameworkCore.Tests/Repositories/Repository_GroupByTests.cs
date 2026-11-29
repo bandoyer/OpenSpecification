@@ -813,6 +813,19 @@ public class Repository_GroupByTests(TestFactory factory) : IntegrationTest(fact
             .Distinct();
         (await storeRepo.ListAsync(distinctCountsSpec)).OrderBy(x => x).Should().Equal(1, 2, 3);
 
+        var skipSpec = new Specification<Store, int>();
+        skipSpec.Query
+            .GroupBy(s => new { s.CompanyId, s.City }, g => g.Count())
+            .Skip(1);
+        (await storeRepo.ListAsync(skipSpec)).Should().HaveCount(3);
+
+        var skipTakeSpec = new Specification<Store, int>();
+        skipTakeSpec.Query
+            .GroupBy(s => new { s.CompanyId, s.City }, g => g.Count())
+            .Skip(1)
+            .Take(1);
+        (await storeRepo.ListAsync(skipTakeSpec)).Should().HaveCount(1);
+
         var paged = await storeRepo.PagedListAsync(distinctCountsSpec, new PagingFilter { Page = 1, PageSize = 2 });
         paged.Pagination.Should().BeEquivalentTo(new Pagination(1, 2, 3, 2, false, true));
         paged.Items.Should().HaveCount(2);

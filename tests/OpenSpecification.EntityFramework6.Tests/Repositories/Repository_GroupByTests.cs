@@ -738,6 +738,18 @@ public class Repository_GroupByTests(TestFactory factory) : IntegrationTest(fact
             .Distinct();
         (await storeRepo.ListAsync(distinctCountsSpec)).OrderBy(x => x).Should().Equal(1, 2, 3);
 
+        var skipZeroSpec = new Specification<Store, int>();
+        skipZeroSpec.Query
+            .GroupBy(s => new { s.CompanyId, s.City }, g => g.Count())
+            .Skip(0);
+        (await storeRepo.ListAsync(skipZeroSpec)).Should().HaveCount(4);
+
+        var takeTwoSpec = new Specification<Store, int>();
+        takeTwoSpec.Query
+            .GroupBy(s => new { s.CompanyId, s.City }, g => g.Count())
+            .Take(2);
+        (await storeRepo.ListAsync(takeTwoSpec)).Should().HaveCount(2);
+
         // WithProjectionOf composition.
         var alphaFilter = new Specification<Store>();
         alphaFilter.Query.Where(s => s.CompanyId == companyIds.Alpha);
@@ -766,10 +778,14 @@ public class Repository_GroupByTests(TestFactory factory) : IntegrationTest(fact
             var preTake = new Specification<Country, string>();
             preTake.Query.Take(1).GroupBy(c => c.Name, g => g.Key!);
 
+            var ef6PositiveSkip = new Specification<Store, int>();
+            ef6PositiveSkip.Query.GroupBy(s => new { s.CompanyId, s.City }, g => g.Count()).Skip(1);
+
             await FluentActions.Awaiting(() => countryRepo.ListAsync(mixedSelect)).Should().ThrowAsync<ConcurrentSelectorsException>();
             await FluentActions.Awaiting(() => countryRepo.ListAsync(preOrder)).Should().ThrowAsync<NotSupportedException>();
             await FluentActions.Awaiting(() => countryRepo.ListAsync(preTake)).Should().ThrowAsync<NotSupportedException>();
             await FluentActions.Awaiting(() => countryRepo.PagedListAsync(singleSpec, new PagingFilter { Page = 1, PageSize = 2 })).Should().ThrowAsync<NotSupportedException>();
+            await FluentActions.Awaiting(() => storeRepo.ListAsync(ef6PositiveSkip)).Should().ThrowAsync<NotSupportedException>();
             sqlCount.Should().Be(0);
         }
         finally

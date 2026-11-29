@@ -867,6 +867,16 @@ static class GroupByDriver
             .Distinct()
             .Take(2);
 
+        var skipZeroSpec = new Specification<Product, int>();
+        skipZeroSpec.Query
+            .GroupBy(p => new { CompanyName = p.Company.Name, p.Category }, g => g.Count())
+            .Skip(0);
+
+        var ef6PositiveSkipSpec = new Specification<Product, int>();
+        ef6PositiveSkipSpec.Query
+            .GroupBy(p => new { CompanyName = p.Company.Name, p.Category }, g => g.Count())
+            .Skip(1);
+
         var postCacheSpec = new SingleResultSpecification<Product, string>();
         var postCacheBuilder = postCacheSpec.Query
             .Where(p => p.Company.Name == "Beta" && p.Category == "Cat-1")
@@ -964,6 +974,8 @@ static class GroupByDriver
             && (await repo.ListAsync(distinctOnlySpec)).OrderBy(x => x).SequenceEqual([1, 2])
             && (await repo.ListAsync(distinctTakeSpec)).Count == 2
             && distinctTakeSpec.Evaluate(activeEntities).Count() == 2
+            && (await repo.ListAsync(skipZeroSpec)).Count == 4
+            && ef6PositiveSkipSpec.Evaluate(activeEntities).Count() == 3
             && (await repo.ListAsync(postCacheSpec)).Single() == "POST:Cat-1"
             && (await repo.FirstOrDefaultAsync(postCacheSpec)) == "Cat-1"
             && (await repo.SingleOrDefaultAsync(postCacheSpec)) == "Cat-1"
@@ -995,7 +1007,9 @@ static class GroupByDriver
             && await ThrowsAsync<NotSupportedException>(() => repo.ListAsync(preSkipSpec))
             && Throws<NotSupportedException>(() => preTakeSpec.Evaluate(activeEntities).ToList())
             && await ThrowsAsync<NotSupportedException>(() => repo.ListAsync(preTakeSpec))
-            && await ThrowsAsync<NotSupportedException>(() => repo.PagedListAsync(allCatSpec, new PagingFilter { Page = 1, PageSize = 2 }));
+            && await ThrowsAsync<NotSupportedException>(() => repo.PagedListAsync(allCatSpec, new PagingFilter { Page = 1, PageSize = 2 }))
+            && await ThrowsAsync<NotSupportedException>(() => repo.ListAsync(ef6PositiveSkipSpec))
+            && await ThrowsAsync<NotSupportedException>(() => db.Products.ToListAsync(ef6PositiveSkipSpec));
         var conflictSqlCount = sqlCommands.Count;
 
         var includeIgnoredOk = (await repo.ListAsync(includeIgnoredSpec)).OrderBy(x => x, StringComparer.Ordinal).SequenceEqual(["Cat-1", "Cat-2"])

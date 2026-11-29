@@ -53,6 +53,21 @@ public class Builder_GroupBy
         ]).OrderBy(x => x).ToList();
 
         evaluated.Should().Equal(10, 20);
+
+        // Positive Skip(1) and Take(1) on 2-arg shorthand slice the grouped results in memory.
+        var skippedSpec = new Specification<Customer, string>();
+        skippedSpec.Query
+            .Where(c => c.Spend > 0)
+            .GroupBy(c => c.City, g => g.Key)
+            .Skip(1)
+            .Take(1);
+
+        skippedSpec.Evaluate([
+            new(1, "Austin", 10),
+            new(2, "Austin", 20),
+            new(3, "Boston", 15),
+            new(4, "Denver", 5),
+        ]).Should().Equal("Boston");
     }
 
     [Fact]
