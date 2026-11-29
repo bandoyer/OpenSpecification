@@ -28,7 +28,7 @@ build() {
     if out=$("$V" build "$1" 2>&1); then
         lines=$(grep '^probe ' <<< "$out" || true)
     else
-        fail "$2 didn't build: $(grep -E 'error|build: exit' <<< "$out" | head -3)"
+        fail "$2 didn't build: $(grep -E 'error|build: exit|retained build diagnostics' <<< "$out" | head -5)"
         return 1
     fi
 }
