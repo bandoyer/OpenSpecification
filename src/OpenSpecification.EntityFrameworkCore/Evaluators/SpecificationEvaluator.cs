@@ -60,6 +60,7 @@ public class SpecificationEvaluator : ISpecificationEvaluator
         {
             ResultOrderHelper.ValidateNonGroupedProjection(specification);
             query = GetQuery(query, (ISpecification<T>)specification, evaluateCriteriaOnly: true);
+            query = ApplyIncludes(query, specification);
             return ResultOrderHelper.ApplyPostProjection(query, specification);
         }
 
@@ -80,6 +81,19 @@ public class SpecificationEvaluator : ISpecificationEvaluator
         foreach (var evaluator in evaluators)
         {
             query = evaluator.GetQuery(query, specification);
+        }
+
+        return query;
+    }
+
+    private IQueryable<T> ApplyIncludes<T>(IQueryable<T> query, ISpecification<T> specification) where T : class
+    {
+        foreach (var evaluator in Evaluators)
+        {
+            if (evaluator is IncludeStringEvaluator or IncludeEvaluator)
+            {
+                query = evaluator.GetQuery(query, specification);
+            }
         }
 
         return query;

@@ -118,8 +118,8 @@ For grouped projections, call `.OrderBy(...)`, `.OrderByDescending(...)`, `.Then
 
 ### Evaluation Order and Fail-Fast Rules
 
-- When post-projection ordering is active on `Select`/`SelectMany`, evaluation runs: entity criteria (`Where`, `Search`) → `Select`/`SelectMany` → optional `Distinct()` → `OrderByResult`/`ThenByResult` → `Skip`/`Take` → `PostProcessingAction` (on list-returning methods).
+- When post-projection ordering is active on `Select`/`SelectMany`, evaluation runs: entity criteria (`Where`, `Search`) and `Include` → `Select`/`SelectMany` → optional `Distinct()` → `OrderByResult`/`ThenByResult` → `Skip`/`Take` → `PostProcessingAction` (on list-returning methods).
 - Combining active entity `OrderBy` with active `OrderByResult` throws `NotSupportedException` without sending SQL (inactive `OrderBy(..., false)` or `OrderByResult(..., false)` does not conflict).
 - Combining two active primary post-projection order chains throws `DuplicateOrderChainException`.
 - On EF6, adding active `OrderByResult` enables `Skip(n > 0)` and `PagedListAsync`/`ToPagedListAsync` on `SelectMany` and `Distinct()` projections.
-- **EF Core 10.0.14 positional-record caveat**: EF Core 10.0.14 fails to translate `.Select(new PosRecord(...)).Distinct().OrderBy(...)` (and `.Distinct().CountAsync()`). Project to scalars, anonymous types, or member-initialized records/DTOs (`new TagDto { ... }`) instead ([issue #94](https://github.com/bandoyer/OpenSpecification/issues/94)).
+- **EF Core 10.0.14 positional-record caveat**: EF Core 10.0.14 fails to translate `OrderByResult` on positional-record projections (both with and without `Distinct()`) as well as `.Distinct().CountAsync()`. Project to scalars, anonymous types, or member-initialized records/DTOs (`new TagDto { ... }`) instead ([issue #94](https://github.com/bandoyer/OpenSpecification/issues/94)).

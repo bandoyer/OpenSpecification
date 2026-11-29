@@ -187,6 +187,40 @@ public class Repository_OrderResultTests(TestFactory factory) : IntegrationTest(
         await FluentActions.Awaiting(() => repo.ListAsync(dupResultOrder)).Should().ThrowAsync<DuplicateOrderChainException>();
     }
 
+    [Fact]
+    public async Task OrderByResult_PreservesIncludeAndIncludeString_OnIdentityProjectionsAndAllowsIncludeOnDtoProjections()
+    {
+        await SeedCompanyStoresAsync();
+        var repo = new Repository<Company>(DbContext);
+
+        // Expression Include + AsNoTracking + WithProjectionOf + Select(c => c) + OrderByResult + PagedListAsync
+        var sourceExpr = new Specification<Company>();
+        sourceExpr.Query.AsNoTracking().Include(c => c.Country);
+
+        var identityProj = new Specification<Company, Company>();
+        identityProj.Query.OrderByResult(c => c.Name).Select(c => c);
+
+        var paged = await repo.PagedListAsync(sourceExpr.WithProjectionOf(identityProj), new PagingFilter { Page = 1, PageSize = 2 });
+        paged.Items.Select(c => c.Name).Should().Equal("Alpha", "Beta");
+        paged.Items.Should().OnlyContain(c => c.Country != null && c.Country.Name == "US");
+
+        // String Include + Distinct + OrderByResultDescending + Select(c => c) + ListAsync
+        var sourceStr = new Specification<Company>();
+        sourceStr.Query.AsNoTracking().Include(nameof(Company.Country));
+
+        var distinctIdentityProj = new Specification<Company, Company>();
+        distinctIdentityProj.Query.Distinct().OrderByResultDescending(c => c.Name).Select(c => c);
+
+        var distinctList = await repo.ListAsync(sourceStr.WithProjectionOf(distinctIdentityProj));
+        distinctList.Select(c => c.Name).Should().Equal("Beta", "Alpha");
+        distinctList.Should().OnlyContain(c => c.Country != null && c.Country.Name == "US");
+
+        // Include on a DTO projection with OrderByResult still executes cleanly
+        var dtoProj = new Specification<Company, string?>();
+        dtoProj.Query.OrderByResult(n => n).Select(c => c.Name);
+        (await repo.ListAsync(sourceExpr.WithProjectionOf(dtoProj))).Should().Equal("Alpha", "Beta");
+    }
+
     private async Task SeedCompanyStoresAsync()
     {
         var country = new Country { Name = "US", No = 1 };
