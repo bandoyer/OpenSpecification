@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Run TLC on BuilderChains.tla for either the full model (default) or linear-only chains.
-# Usage: scripts/check [full|linear]
+# Run TLC on BuilderChains.tla for the full model (default), linear-only chains, or the full regression suite.
+# Usage: scripts/check [full|linear|regressions [--out DIR] [--spec-dir DIR]]
 set -euo pipefail
 
 mode="${1:-full}"
@@ -10,8 +10,12 @@ spec_dir="$script_dir/../spec"
 case "$mode" in
   full)   cfg="$spec_dir/BuilderChains.cfg" ;;
   linear) cfg="$spec_dir/LinearChains.cfg" ;;
+  regressions)
+    shift
+    exec python3 "$script_dir/regressions.py" "$@"
+    ;;
   *)
-    echo "Usage: $0 [full|linear]" >&2
+    echo "Usage: $0 [full|linear|regressions]" >&2
     exit 2
     ;;
 esac
