@@ -64,6 +64,7 @@ static class OrderResultDriver
     {
         RunContractSurface();
         await RunSelectOrderResult(connectionString);
+        await RunIncludedIdentityProjection(connectionString);
         await RunSelectManyOrderResult(connectionString);
         await RunGroupedPostSelectOrder(connectionString);
         await RunValidationAndConflicts(connectionString);
@@ -165,6 +166,58 @@ static class OrderResultDriver
             && withSpecCount == 6;
 
         Console.WriteLine($"select-order-result: select=[{string.Join(",", selectList.Select(x => x.Name))}]; surfacesMatch={surfacesMatch}; distinctScalar=[{string.Join(",", distinctScalar)}]; distinctMemMatch={distinctScalar.SequenceEqual(distinctScalarMem)}; distinctSqlOrdered={distinctSqlOrdered}; pagesMatch={pagesMatch}; composed=[{string.Join(",", composedList)}]");
+    }
+
+    private static async Task RunIncludedIdentityProjection(string connectionString)
+    {
+        // Disable EF6 lazy loading on fresh contexts so Company can only be populated by Include/IncludeString.
+        using var db1 = new OrderResultContext(connectionString);
+        db1.Configuration.LazyLoadingEnabled = false;
+        db1.Configuration.ProxyCreationEnabled = false;
+        var repo1 = new ProductRepository(db1);
+        var directSpec = new Specification<Product, Product>();
+        directSpec.Query
+            .AsNoTracking()
+            .Include(p => p.Company)
+            .OrderByResult(p => p.Name)
+            .Select(p => p);
+        var directPage1 = await repo1.PagedListAsync(directSpec, new PagingFilter { Page = 1, PageSize = 2 });
+        var directPage2 = await repo1.PagedListAsync(directSpec, new PagingFilter { Page = 2, PageSize = 2 });
+
+        using var db2 = new OrderResultContext(connectionString);
+        db2.Configuration.LazyLoadingEnabled = false;
+        db2.Configuration.ProxyCreationEnabled = false;
+        var repo2 = new ProductRepository(db2);
+        var stringIncludeSpec = new Specification<Product, Product>();
+        stringIncludeSpec.Query
+            .AsNoTracking()
+            .Include(nameof(Product.Company))
+            .OrderByResultDescending(p => p.Name)
+            .Take(2)
+            .Select(p => p);
+        var stringList = await repo2.ListAsync(stringIncludeSpec);
+
+        using var db3 = new OrderResultContext(connectionString);
+        db3.Configuration.LazyLoadingEnabled = false;
+        db3.Configuration.ProxyCreationEnabled = false;
+        var repo3 = new ProductRepository(db3);
+        var baseInclude = new Specification<Product>();
+        baseInclude.Query.AsNoTracking().Include(p => p.Company);
+        var identityProj = new Specification<Product, Product>();
+        identityProj.Query.OrderByResult(p => p.Name).Select(p => p);
+        var composedSpec = baseInclude.WithProjectionOf(identityProj);
+        var composedPage1 = await repo3.PagedListAsync(composedSpec, new PagingFilter { Page = 1, PageSize = 2 });
+        var composedPage2 = await db3.Products.ToPagedListAsync(composedSpec, new PagingFilter { Page = 2, PageSize = 2 });
+
+        var directOk = directPage1.Pagination.TotalItems == 7
+            && directPage1.Items.Select(p => $"{p.Name}:{p.Company?.Name ?? "null"}").SequenceEqual(["P01:Alpha", "P02:Alpha"])
+            && directPage2.Items.Select(p => $"{p.Name}:{p.Company?.Name ?? "null"}").SequenceEqual(["P03:Alpha", "P04:Alpha"]);
+        var stringOk = stringList.Select(p => $"{p.Name}:{p.Company?.Name ?? "null"}").SequenceEqual(["P07:Beta", "P06:Beta"]);
+        var composedOk = composedPage1.Pagination.TotalItems == 7
+            && composedPage1.Items.Select(p => $"{p.Name}:{p.Company?.Name ?? "null"}").SequenceEqual(["P01:Alpha", "P02:Alpha"])
+            && composedPage2.Items.Select(p => $"{p.Name}:{p.Company?.Name ?? "null"}").SequenceEqual(["P03:Alpha", "P04:Alpha"]);
+
+        Console.WriteLine($"included-identity-projection: directOk={directOk}; stringIncludeOk={stringOk}; withProjectionOfOk={composedOk}");
     }
 
     private static async Task RunSelectManyOrderResult(string connectionString)
