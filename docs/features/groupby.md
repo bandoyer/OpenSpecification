@@ -39,6 +39,29 @@ public class CustomersByCitySpec : Specification<Customer, CityCustomerCountDto>
 }
 ```
 
+### Two-Argument Shorthand (`GroupBy(keySelector, resultSelector)`)
+
+For simple grouped projections that do not need `Having` or group `OrderBy`/`ThenBy`, use the 2-argument `GroupBy(keySelector, resultSelector)` overload. It jumps straight to the grouped result stage (`IGroupedResultSpecificationBuilder<T, TResult>`), so you can still chain `.Distinct(...)`, `.Skip(...)`, `.Take(...)`, `.PostProcessingAction(...)`, `.EnableCache(...)`, or `.WithCacheKey(...)`:
+
+```csharp
+public class CustomersByCityShorthandSpec : Specification<Customer, CityCustomerCountDto>
+{
+    public CustomersByCityShorthandSpec(bool activeOnly)
+    {
+        Query.Where(x => x.IsActive, activeOnly)
+             .GroupBy(
+                 x => x.City,
+                 g => new CityCustomerCountDto
+                 {
+                     City = g.Key,
+                     CustomerCount = g.Count()
+                 });
+    }
+}
+```
+
+If you need `Having` or group-level `OrderBy`/`ThenBy`, use the staged 1-argument `Query.GroupBy(keySelector)...Select(g => ...)` form instead.
+
 Evaluate it through any standard `ISpecification<T, TResult>` surface:
 
 ```csharp
@@ -82,7 +105,7 @@ public class CustomersByCityAndTierSpec : Specification<Customer, CityTierSummar
 
 `Query.GroupBy(keySelector)` transitions the builder through three strongly typed stages so invalid cross-stage calls are prevented at compile time:
 
-1. **Entity criteria stage (`ISpecificationBuilder<T, TResult>`)**: `Where`, `Search`, and optional `Distinct()` (for post-group deduplication). Calling `GroupBy(keySelector)` transitions to stage 2. `GroupBy` itself has no `bool condition` overload.
+1. **Entity criteria stage (`ISpecificationBuilder<T, TResult>`)**: `Where`, `Search`, and optional `Distinct()` (for post-group deduplication). Calling 1-argument `GroupBy(keySelector)` transitions to stage 2; calling 2-argument `GroupBy(keySelector, resultSelector)` transitions directly to stage 3 (`IGroupedResultSpecificationBuilder<T, TResult>`). Neither `GroupBy` overload has a `bool condition` parameter.
 2. **Grouped stage (`IGroupedSpecificationBuilder<T, TKey, TResult>`)**:
    - `Having(g => ..., [bool condition])` — filters groups (`HAVING` in SQL). Multiple `Having` calls are combined with `AND`.
    - `OrderBy(g => ..., [bool condition])` / `OrderByDescending(g => ..., [bool condition])` — returns `IOrderedGroupedSpecificationBuilder<T, TKey, TResult>`, enabling `ThenBy` / `ThenByDescending` (with conditional overloads and per-builder chain discarding).

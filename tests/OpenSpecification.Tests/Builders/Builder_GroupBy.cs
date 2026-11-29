@@ -21,6 +21,112 @@ public class Builder_GroupBy
     }
 
     [Fact]
+    public void GroupByShorthand_ReturnsIsolatedGroupedResultBuilder_AndSupportsPostProjectionChaining()
+    {
+        var spec = new Specification<Customer, int>();
+        Func<IEnumerable<int>, IEnumerable<int>> postAction = items => items.Select(x => x * 10);
+
+        var result = spec.Query
+            .Where(c => c.Spend > 0)
+            .GroupBy(c => c.City, g => g.Count())
+            .Distinct()
+            .Skip(0)
+            .Take(2)
+            .PostProcessingAction(postAction)
+            .EnableCache("GroupedShorthand", "US", 1);
+
+        result.Specification.Should().BeSameAs(spec);
+        result.Should().BeAssignableTo<IGroupedResultSpecificationBuilder<Customer, int>>();
+        result.Should().NotBeAssignableTo<ISpecificationBuilder<Customer, int>>();
+        result.Should().NotBeAssignableTo<IGroupedSpecificationBuilder<Customer, string, int>>();
+        spec.IsDistinct.Should().BeTrue();
+        spec.PostProcessingAction.Should().BeSameAs(postAction);
+        spec.CacheEnabled.Should().BeTrue();
+        spec.CacheKey.Should().Be("GroupedShorthand-US-1");
+
+        var evaluated = spec.Evaluate([
+            new(1, "Austin", 10),
+            new(2, "Austin", 20),
+            new(3, "Boston", 15),
+            new(4, "Denver", 5),
+            new(5, "Ignored", 0),
+        ]).OrderBy(x => x).ToList();
+
+        evaluated.Should().Equal(10, 20);
+    }
+
+    [Fact]
+    public void GroupByShorthand_ThrowsArgumentNullException_AtomicallyWithoutMutatingGroupByPlan()
+    {
+        ISpecificationBuilder<Customer, string> nullBuilder = null!;
+        Action nullBuilderCall = () => nullBuilder.GroupBy(c => c.City, g => g.Key);
+        nullBuilderCall.Should().Throw<ArgumentNullException>().WithParameterName("builder");
+
+        var specAfterNullKey = new Specification<Customer, string>();
+        Action nullKeyCall = () => specAfterNullKey.Query.GroupBy<Customer, string, string>(null!, g => g.Key);
+        nullKeyCall.Should().Throw<ArgumentNullException>().WithParameterName("keySelector");
+
+        // Must remain unmutated so a subsequent valid GroupBy succeeds.
+        specAfterNullKey.Query.GroupBy(c => c.City, g => g.Key);
+        specAfterNullKey.Evaluate([new(1, "Austin", 10), new(2, "Austin", 20)]).Should().Equal("Austin");
+
+        var specAfterNullResult = new Specification<Customer, string>();
+        Expression<Func<IGrouping<string, Customer>, string>>? nullResult = null;
+        Action nullResultCall = () => specAfterNullResult.Query.GroupBy(c => c.City, nullResult!);
+        nullResultCall.Should().Throw<ArgumentNullException>().WithParameterName("resultSelector");
+
+        // Must remain unmutated so a subsequent valid GroupBy succeeds.
+        specAfterNullResult.Query.GroupBy(c => c.City, g => g.Key);
+        specAfterNullResult.Evaluate([new(1, "Boston", 15)]).Should().Equal("Boston");
+
+        // Null argument validation runs before duplicate check and preserves the first plan.
+        Action nullResultOnExistingPlan = () => specAfterNullResult.Query.GroupBy(c => c.City, nullResult!);
+        nullResultOnExistingPlan.Should().Throw<ArgumentNullException>().WithParameterName("resultSelector");
+        specAfterNullResult.Evaluate([new(1, "Boston", 15)]).Should().Equal("Boston");
+    }
+
+    [Fact]
+    public void GroupByShorthand_ThrowsDuplicateGroupByException_AcrossAll1ArgAnd2ArgCombinations_AndPreservesFirstPlan()
+    {
+        var customers = new List<Customer> { new(1, "Austin", 10), new(2, "Austin", 20) };
+
+        var spec2Then2 = new Specification<Customer, string>();
+        spec2Then2.Query.GroupBy(c => c.City, g => g.Key);
+        Action dup2Then2 = () => spec2Then2.Query.GroupBy(c => c.Id, g => g.Key.ToString());
+        dup2Then2.Should().Throw<DuplicateGroupByException>();
+        spec2Then2.Evaluate(customers).Should().Equal("Austin");
+
+        var spec1Then2 = new Specification<Customer, string>();
+        spec1Then2.Query.GroupBy(c => c.City).Select(g => g.Key);
+        Action dup1Then2 = () => spec1Then2.Query.GroupBy(c => c.Id, g => g.Key.ToString());
+        dup1Then2.Should().Throw<DuplicateGroupByException>();
+        spec1Then2.Evaluate(customers).Should().Equal("Austin");
+
+        var spec2Then1 = new Specification<Customer, string>();
+        spec2Then1.Query.GroupBy(c => c.City, g => g.Key);
+        Action dup2Then1 = () => spec2Then1.Query.GroupBy(c => c.Id);
+        dup2Then1.Should().Throw<DuplicateGroupByException>();
+        spec2Then1.Evaluate(customers).Should().Equal("Austin");
+    }
+
+    [Fact]
+    public void GroupByShorthand_WithCacheKeyAndDiscardedEntityOrder_WorkIndependently()
+    {
+        var spec = new Specification<Customer, string>();
+        var discardedOrder = spec.Query.OrderBy(c => c.Spend, false);
+        discardedOrder
+            .GroupBy(c => c.City, g => g.Key)
+            .WithCacheKey("ignored", false)
+            .WithCacheKey("shorthand-key");
+
+        // Discarded entity order stays discarded (no active OrderBy added) and shorthand evaluates cleanly.
+        discardedOrder.ThenBy(c => c.Id);
+        spec.CacheEnabled.Should().BeTrue();
+        spec.CacheKey.Should().Be("shorthand-key");
+        spec.Evaluate([new(1, "Austin", 10), new(2, "Austin", 20)]).Should().Equal("Austin");
+    }
+
+    [Fact]
     public void GroupBy_ThrowsDuplicateGroupByException_WhenCalledTwice_AndPreservesFirstPlan()
     {
         var spec = new Specification<Customer, string>();

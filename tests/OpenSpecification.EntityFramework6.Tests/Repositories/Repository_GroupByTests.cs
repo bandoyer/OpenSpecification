@@ -667,6 +667,117 @@ public class Repository_GroupByTests(TestFactory factory) : IntegrationTest(fact
         pEmpty.Pagination.Should().BeEquivalentTo(new Pagination(1, 2, 0, 1, false, false));
     }
 
+    [Fact]
+    public async Task GroupByShorthand_TranslatesSingleAndCompositeKeys_AndSupportsPostProjectionChainingAndConflicts()
+    {
+        await SeedCountriesAsync();
+        var companyIds = await SeedStoresForHavingAndOrderingAsync();
+        var countryRepo = new Repository<Country>(DbContext);
+        var storeRepo = new Repository<Store>(DbContext);
+
+        var singleSpec = new Specification<Country, CountryAggregate>();
+        singleSpec.Query
+            .Where(c => c.No >= 10)
+            .Search(c => c.Name!, "Grp-%")
+            .GroupBy(
+                c => c.Name,
+                g => new CountryAggregate
+                {
+                    Name = g.Key,
+                    Count = g.Count(),
+                    Sum = g.Sum(c => c.No),
+                    Min = g.Min(c => c.No),
+                    Max = g.Max(c => c.No),
+                    Avg = g.Average(c => c.No),
+                });
+
+        var expectedSingle = new[]
+        {
+            new CountryAggregate { Name = "Grp-A", Count = 2, Sum = 40, Min = 10, Max = 30, Avg = 20 },
+            new CountryAggregate { Name = "Grp-B", Count = 2, Sum = 60, Min = 20, Max = 40, Avg = 30 },
+        };
+
+        var repoList = (await countryRepo.ListAsync(singleSpec)).OrderBy(x => x.Name, StringComparer.Ordinal).ToList();
+        var dbSetList = (await DbContext.Countries.ToListAsync(singleSpec)).OrderBy(x => x.Name, StringComparer.Ordinal).ToList();
+        var dbSetEnum = (await DbContext.Countries.ToEnumerableAsync(singleSpec)).OrderBy(x => x.Name, StringComparer.Ordinal).ToList();
+        var withSpecList = (await DbContext.Countries.WithSpecification(singleSpec).ToListAsync()).OrderBy(x => x.Name, StringComparer.Ordinal).ToList();
+
+        repoList.Should().BeEquivalentTo(expectedSingle, o => o.WithStrictOrdering());
+        dbSetList.Should().BeEquivalentTo(expectedSingle, o => o.WithStrictOrdering());
+        dbSetEnum.Should().BeEquivalentTo(expectedSingle, o => o.WithStrictOrdering());
+        withSpecList.Should().BeEquivalentTo(expectedSingle, o => o.WithStrictOrdering());
+
+        var singleResultSpec = new SingleResultSpecification<Country, string>();
+        singleResultSpec.Query
+            .Where(c => c.Name == "Grp-B")
+            .GroupBy(c => c.Name, g => g.Key!)
+            .PostProcessingAction(items => items.Select(x => $"POST:{x}"));
+        (await countryRepo.ListAsync(singleResultSpec)).Should().Equal("POST:Grp-B");
+        (await countryRepo.FirstOrDefaultAsync(singleResultSpec)).Should().Be("Grp-B");
+        (await countryRepo.SingleOrDefaultAsync(singleResultSpec)).Should().Be("Grp-B");
+
+        var compositeSpec = new Specification<Store, StoreAggregate>();
+        compositeSpec.Query.GroupBy(
+            s => new { s.CompanyId, s.City },
+            g => new StoreAggregate { CompanyId = g.Key.CompanyId, City = g.Key.City, Count = g.Count() });
+        var compositeResults = (await storeRepo.ListAsync(compositeSpec))
+            .OrderBy(x => x.CompanyId)
+            .ThenBy(x => x.City, StringComparer.Ordinal)
+            .ToList();
+        compositeResults.Should().BeEquivalentTo(
+        [
+            new StoreAggregate { CompanyId = companyIds.Alpha, City = "Austin", Count = 2 },
+            new StoreAggregate { CompanyId = companyIds.Alpha, City = "Dallas", Count = 1 },
+            new StoreAggregate { CompanyId = companyIds.Beta, City = "Austin", Count = 1 },
+            new StoreAggregate { CompanyId = companyIds.Beta, City = "Denver", Count = 3 },
+        ], o => o.WithStrictOrdering());
+
+        var distinctCountsSpec = new Specification<Store, int>();
+        distinctCountsSpec.Query
+            .GroupBy(s => new { s.CompanyId, s.City }, g => g.Count())
+            .Distinct();
+        (await storeRepo.ListAsync(distinctCountsSpec)).OrderBy(x => x).Should().Equal(1, 2, 3);
+
+        // WithProjectionOf composition.
+        var alphaFilter = new Specification<Store>();
+        alphaFilter.Query.Where(s => s.CompanyId == companyIds.Alpha);
+        var composed = alphaFilter.WithProjectionOf(compositeSpec);
+        (await storeRepo.ListAsync(composed))
+            .OrderBy(x => x.City, StringComparer.Ordinal)
+            .Should().BeEquivalentTo(
+            [
+                new StoreAggregate { CompanyId = companyIds.Alpha, City = "Austin", Count = 2 },
+                new StoreAggregate { CompanyId = companyIds.Alpha, City = "Dallas", Count = 1 },
+            ], o => o.WithStrictOrdering());
+
+        // Fail-fast conflicts (0 SQL) including EF6 unordered paging guard.
+        var sqlCount = 0;
+        var prevLog = DbContext.Database.Log;
+        DbContext.Database.Log = msg => { if (msg.Contains("SELECT", StringComparison.OrdinalIgnoreCase)) sqlCount++; };
+        try
+        {
+            var mixedSelect = new Specification<Country, string>();
+            mixedSelect.Query.Select(c => c.Name!);
+            mixedSelect.Query.GroupBy(c => c.Name, g => g.Key!);
+
+            var preOrder = new Specification<Country, string>();
+            preOrder.Query.OrderBy(c => c.No).GroupBy(c => c.Name, g => g.Key!);
+
+            var preTake = new Specification<Country, string>();
+            preTake.Query.Take(1).GroupBy(c => c.Name, g => g.Key!);
+
+            await FluentActions.Awaiting(() => countryRepo.ListAsync(mixedSelect)).Should().ThrowAsync<ConcurrentSelectorsException>();
+            await FluentActions.Awaiting(() => countryRepo.ListAsync(preOrder)).Should().ThrowAsync<NotSupportedException>();
+            await FluentActions.Awaiting(() => countryRepo.ListAsync(preTake)).Should().ThrowAsync<NotSupportedException>();
+            await FluentActions.Awaiting(() => countryRepo.PagedListAsync(singleSpec, new PagingFilter { Page = 1, PageSize = 2 })).Should().ThrowAsync<NotSupportedException>();
+            sqlCount.Should().Be(0);
+        }
+        finally
+        {
+            DbContext.Database.Log = prevLog;
+        }
+    }
+
     private async Task<(int Alpha, int Beta)> SeedStoresForHavingAndOrderingAsync()
     {
         var country = new Country { Name = "US", No = 1 };

@@ -31,6 +31,40 @@ public static partial class SpecificationBuilderExtensions
     }
 
     /// <summary>
+    /// Groups matching entities by <paramref name="keySelector"/> and projects each group into <typeparamref name="TResult"/> using <paramref name="resultSelector"/>.
+    /// </summary>
+    /// <typeparam name="T">The type of the entity.</typeparam>
+    /// <typeparam name="TKey">The type of the grouping key.</typeparam>
+    /// <typeparam name="TResult">The type of the projected result.</typeparam>
+    /// <param name="builder">The specification builder.</param>
+    /// <param name="keySelector">The key selector expression.</param>
+    /// <param name="resultSelector">The group projection expression.</param>
+    /// <returns>A grouped result specification builder for post-projection configuration.</returns>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="builder"/>, <paramref name="keySelector"/>, or <paramref name="resultSelector"/> is <see langword="null"/>.</exception>
+    /// <exception cref="DuplicateGroupByException">Thrown when <c>GroupBy</c> has already been configured on the specification.</exception>
+    public static IGroupedResultSpecificationBuilder<T, TResult> GroupBy<T, TKey, TResult>(
+        this ISpecificationBuilder<T, TResult> builder,
+        Expression<Func<T, TKey>> keySelector,
+        Expression<Func<IGrouping<TKey, T>, TResult>> resultSelector)
+    {
+        if (builder is null) throw new ArgumentNullException(nameof(builder));
+        if (keySelector is null) throw new ArgumentNullException(nameof(keySelector));
+        if (resultSelector is null) throw new ArgumentNullException(nameof(resultSelector));
+
+        if (builder.Specification.GroupByPlan is not null)
+        {
+            throw new DuplicateGroupByException();
+        }
+
+        var plan = new GroupingStagePlan<T, TKey, TResult>(keySelector)
+        {
+            ResultSelector = resultSelector
+        };
+        builder.Specification.GroupByPlan = plan;
+        return new GroupedResultSpecificationBuilder<T, TResult>(builder.Specification);
+    }
+
+    /// <summary>
     /// Adds a group-level filter (<c>HAVING</c>) predicate to the grouped specification.
     /// </summary>
     /// <typeparam name="T">The type of the entity.</typeparam>
