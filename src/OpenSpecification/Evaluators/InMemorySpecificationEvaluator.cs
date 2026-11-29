@@ -58,7 +58,10 @@ public class InMemorySpecificationEvaluator : IInMemorySpecificationEvaluator
                 criteriaSource = evaluator.Evaluate(criteriaSource, specification);
             }
 
-            var groupedQuery = groupByPlan.Apply(criteriaSource, DistinctEvaluator.IsDistinctSpecification(specification));
+            var groupedQuery = groupByPlan.Apply(
+                criteriaSource,
+                DistinctEvaluator.IsDistinctSpecification(specification),
+                ResultOrderHelper.GetSteps(specification));
 
             return specification.PostProcessingAction is null
                 ? groupedQuery
@@ -68,9 +71,9 @@ public class InMemorySpecificationEvaluator : IInMemorySpecificationEvaluator
         if (specification.Selector is null && specification.SelectorMany is null) throw new SelectorNotFoundException();
         if (specification.Selector != null && specification.SelectorMany != null) throw new ConcurrentSelectorsException();
 
-        if (DistinctEvaluator.IsDistinctSpecification(specification))
+        if (DistinctEvaluator.IsDistinctSpecification(specification) || ResultOrderHelper.HasOrdering(specification))
         {
-            DistinctEvaluator.ThrowIfOrderedProjection(specification);
+            ResultOrderHelper.ValidateNonGroupedProjection(specification);
 
             var criteriaSource = source;
             foreach (var evaluator in Evaluators)
@@ -86,11 +89,11 @@ public class InMemorySpecificationEvaluator : IInMemorySpecificationEvaluator
                 criteriaSource = entityPostProcessing(criteriaSource);
             }
 
-            var distinctQuery = DistinctEvaluator.ApplyDistinctProjection(criteriaSource, specification);
+            var postProjected = ResultOrderHelper.ApplyPostProjection(criteriaSource, specification);
 
             return specification.PostProcessingAction is null
-                ? distinctQuery
-                : specification.PostProcessingAction(distinctQuery);
+                ? postProjected
+                : specification.PostProcessingAction(postProjected);
         }
 
         var baseQuery = Evaluate(source, (ISpecification<T>)specification);

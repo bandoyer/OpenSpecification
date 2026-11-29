@@ -97,24 +97,27 @@ A page or page size out of range is clamped, not refused:
 Both `PagedListAsync` and `ToPagedListAsync` have an overload for `ISpecification<T, TResult>`, which returns a `PagedResult<TResult>` whose `Pagination.TotalItems` matches the rows the pages hold:
 
 - **Entity `Distinct()` (`ISpecification<T>`)**: counts and pages the deduplicated entities. Supported on both EF Core and EF6 (add `OrderBy` for EF6).
-- **`Select`**: counts one result per matching entity. Supported on both EF Core and EF6.
-- **`SelectMany`**: EF Core counts and pages the flattened results. EF6 throws `NotSupportedException` before any query, on every page, because EF6 requires `OrderBy` before `Skip` and a specification cannot order flattened rows.
-- **`Distinct()` projections (`Select` or `SelectMany` with `Distinct()`)**: EF Core counts and pages the deduplicated projected values. EF6 throws `NotSupportedException` before any query, on every page, because EF6 cannot `Skip` distinct projected rows without ordering them.
-- **`GroupBy()`**: counts the surviving groups (after `Where`, `Search`, and `Having`), or the distinct projected group results on EF Core when post-group `Distinct()` is enabled.
-  - **EF Core**: supports paging ordered, unordered, and post-group `Distinct()` grouped specifications.
-  - **EF6**: supports paging **ordered, non-`Distinct`** grouped specifications on page 1 and page 2+. Unordered grouped specifications (including `OrderBy(..., false)`) and grouped specifications with post-group `Distinct()` throw `NotSupportedException` before any query, on every page (including page 1), rather than serving page 1 and failing on page 2.
+- **`Select`**: counts one result per matching entity. Supported on both EF Core and EF6 (supports either entity `OrderBy` or post-projection `OrderByResult`).
+- **`SelectMany`**: EF Core counts and pages flattened results (add `OrderByResult` for deterministic order). EF6 supports paging `SelectMany` when active `OrderByResult` is present, and throws `NotSupportedException` before any query on every page when unordered.
+- **`Distinct()` projections (`Select` or `SelectMany` with `Distinct()`)**: counts and pages the deduplicated projected values. Supported on both EF Core and EF6 when active `OrderByResult` is present; unordered `Distinct()` projections emit unordered paging in EF Core and throw `NotSupportedException` before any query on every page in EF6.
+- **`GroupBy()`**: counts the surviving groups (after `Where`, `Search`, and `Having`), or the distinct projected group results when post-group `Distinct()` is enabled.
+  - **EF Core**: supports paging ordered, unordered, and post-group `Distinct()` grouped specifications (add group `OrderBy` or post-select `OrderBy` for deterministic order).
+  - **EF6**: supports paging grouped specifications on page 1 and page 2+ when ordered (via group-stage `OrderBy` for non-`Distinct` specs, or via post-select `OrderBy` for 1-arg, 2-arg, and post-group `Distinct()` specs). Unordered grouped specifications and unordered `GroupBy` + `Distinct()` specifications (including `OrderBy(..., false)`) throw `NotSupportedException` before any query on every page (including page 1), rather than serving page 1 and failing on page 2.
 
 | Specification shape | `TotalItems` counts | EF Core | EF6 |
 |---|---|---|---|
 | Entity (`Where`/`Search`, optional `Distinct()`) | Matching (or distinct) entities | Supported | Supported (requires `OrderBy` past page 1) |
-| `Select` | Matching entities | Supported | Supported |
-| `SelectMany` | Flattened rows | Supported | `NotSupportedException` (fail fast) |
-| `Select` / `SelectMany` + `Distinct()` | Distinct projected values | Supported* | `NotSupportedException` (fail fast) |
-| Ordered `GroupBy()` | Surviving groups | Supported | Supported |
+| `Select` | Matching entities | Supported | Supported (requires `OrderBy` or `OrderByResult` past page 1) |
+| Ordered `SelectMany` (`OrderByResult`) | Flattened rows | Supported | Supported |
+| Unordered `SelectMany` | Flattened rows | Supported | `NotSupportedException` (fail fast) |
+| Ordered `Select` / `SelectMany` + `Distinct()` (`OrderByResult`) | Distinct projected values | Supported* | Supported |
+| Unordered `Select` / `SelectMany` + `Distinct()` | Distinct projected values | Supported* | `NotSupportedException` (fail fast) |
+| Ordered `GroupBy()` (group or post-select `OrderBy`) | Surviving groups | Supported | Supported |
 | Unordered `GroupBy()` | Surviving groups | Supported | `NotSupportedException` (fail fast) |
-| `GroupBy()` + post-group `Distinct()` | Distinct projected group values | Supported* | `NotSupportedException` (fail fast) |
+| Ordered `GroupBy()` + post-group `Distinct()` (post-select `OrderBy`) | Distinct projected group values | Supported* | Supported |
+| Unordered `GroupBy()` + post-group `Distinct()` | Distinct projected group values | Supported* | `NotSupportedException` (fail fast) |
 
-\* **EF Core 10.0.14 positional-record caveat**: EF Core 10.0.14 throws `InvalidOperationException` on `.Select(new PositionalRecord(...)).Distinct().CountAsync()` ([issue #94](https://github.com/bandoyer/OpenSpecification/issues/94)). When paging a `Distinct()` projection or post-group `Distinct()` specification on EF Core 10, project to scalars, anonymous types, or member-initialized records/DTOs (`new SummaryDto { ... }`) instead of positional records.
+\* **EF Core 10.0.14 positional-record caveat**: EF Core 10.0.14 throws `InvalidOperationException` on `.Select(new PositionalRecord(...)).Distinct().CountAsync()` and `.Distinct().OrderBy(...)` ([issue #94](https://github.com/bandoyer/OpenSpecification/issues/94)). When ordering or paging a `Distinct()` projection or post-group `Distinct()` specification on EF Core 10, project to scalars, anonymous types, or member-initialized records/DTOs (`new SummaryDto { ... }`) instead of positional records.
 
 See [Distinct](../features/distinct.md) and [GroupBy](../features/groupby.md) for full details and provider caveats.
 

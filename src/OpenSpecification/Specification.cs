@@ -20,7 +20,44 @@ public class Specification<T, TResult> : Specification<T>, ISpecification<T, TRe
     /// <inheritdoc/>
     public new Func<IEnumerable<TResult>, IEnumerable<TResult>>? PostProcessingAction { get; internal set; } = null;
 
+    private OneOrMany<ResultOrderStep<TResult>> _resultOrderSteps = new();
+
     internal IGroupByPlan<T, TResult>? GroupByPlan { get; set; }
+
+    internal OneOrMany<ResultOrderStep<TResult>> OneOrManyResultOrderSteps => _resultOrderSteps;
+
+    internal bool HasResultOrdering
+    {
+        get
+        {
+            if (_resultOrderSteps.SingleOrDefault is { } single)
+            {
+                return single.IsPrimary;
+            }
+
+            if (_resultOrderSteps.IsEmpty)
+            {
+                return false;
+            }
+
+            foreach (var step in _resultOrderSteps.List)
+            {
+                if (step.IsPrimary)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+    }
+
+    internal void AddResultOrderStep<TOrderKey>(Expression<Func<TResult, TOrderKey>> keySelector, OrderTypeEnum orderType)
+        => _resultOrderSteps.Add(new ResultOrderStep<TResult, TOrderKey>(keySelector, orderType));
+
+    internal OneOrMany<ResultOrderStep<TResult>> CloneResultOrderSteps() => _resultOrderSteps.Clone();
+
+    internal void SetResultOrderSteps(OneOrMany<ResultOrderStep<TResult>> steps) => _resultOrderSteps = steps;
 
     internal override bool IsProjection => true;
 

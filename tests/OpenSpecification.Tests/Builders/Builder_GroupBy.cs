@@ -554,6 +554,52 @@ public class Builder_GroupBy
         rDistinctCond.Should().Throw<ArgumentNullException>().WithParameterName("builder");
     }
 
+    [Fact]
+    public void GroupedResultOrderBy_NullGuards_ChainDiscarding_AndStrippingAfterNonOrderMethods()
+    {
+        IGroupedResultSpecificationBuilder<Customer, string> nullResult = null!;
+        IOrderedGroupedResultSpecificationBuilder<Customer, string> nullOrdered = null!;
+
+        Action n1 = () => nullResult.OrderBy(x => x);
+        Action n2 = () => nullResult.OrderByDescending(x => x);
+        Action n3 = () => nullOrdered.ThenBy(x => x);
+        Action n4 = () => nullOrdered.ThenByDescending(x => x);
+        n1.Should().Throw<ArgumentNullException>().WithParameterName("builder");
+        n2.Should().Throw<ArgumentNullException>().WithParameterName("builder");
+        n3.Should().Throw<ArgumentNullException>().WithParameterName("builder");
+        n4.Should().Throw<ArgumentNullException>().WithParameterName("builder");
+
+        var spec = new Specification<Customer, string>();
+        var resultBuilder = spec.Query.GroupBy(c => c.City, g => g.Key);
+        Action nullSel1 = () => resultBuilder.OrderBy<Customer, string, string>(null!);
+        Action nullSel2 = () => resultBuilder.OrderByDescending<Customer, string, string>(null!);
+        nullSel1.Should().Throw<ArgumentNullException>().WithParameterName("keySelector");
+        nullSel2.Should().Throw<ArgumentNullException>().WithParameterName("keySelector");
+
+        var ordered = resultBuilder.OrderBy(x => x);
+        Action nullSel3 = () => ordered.ThenBy<Customer, string, string>(null!);
+        Action nullSel4 = () => ordered.ThenByDescending<Customer, string, string>(null!);
+        nullSel3.Should().Throw<ArgumentNullException>().WithParameterName("keySelector");
+        nullSel4.Should().Throw<ArgumentNullException>().WithParameterName("keySelector");
+
+        // False condition allows null selector and discards chained ThenBy.
+        Action inactiveNull = () => resultBuilder
+            .OrderBy<Customer, string, string>(null!, false)
+            .ThenBy<Customer, string, string>(null!, true)
+            .ThenByDescending<Customer, string, string>(null!, true);
+        inactiveNull.Should().NotThrow();
+
+        // Non-order methods strip IOrderedGroupedResultSpecificationBuilder back to IGroupedResultSpecificationBuilder.
+        var stripSpec = new Specification<Customer, string>();
+        var stripOrdered = stripSpec.Query.GroupBy(c => c.City, g => g.Key).OrderBy(x => x);
+        stripOrdered.Distinct().Should().NotBeAssignableTo<IOrderedGroupedResultSpecificationBuilder<Customer, string>>();
+        stripOrdered.Skip(1).Should().NotBeAssignableTo<IOrderedGroupedResultSpecificationBuilder<Customer, string>>();
+        stripOrdered.Take(2).Should().NotBeAssignableTo<IOrderedGroupedResultSpecificationBuilder<Customer, string>>();
+        stripOrdered.PostProcessingAction(x => x).Should().NotBeAssignableTo<IOrderedGroupedResultSpecificationBuilder<Customer, string>>();
+        stripOrdered.EnableCache("key").Should().NotBeAssignableTo<IOrderedGroupedResultSpecificationBuilder<Customer, string>>();
+        stripOrdered.WithCacheKey("key2").Should().NotBeAssignableTo<IOrderedGroupedResultSpecificationBuilder<Customer, string>>();
+    }
+
     private static Task RunOnFreshThreadAsync(Action action)
     {
         var tcs = new TaskCompletionSource<object?>(TaskCreationOptions.RunContinuationsAsynchronously);

@@ -150,9 +150,10 @@ var newSpec2 = customerSpec2.WithProjectionOf(customerDtoSpec);
 - `Selector` and `SelectorMany`
 - `PostProcessingAction`
 - `IsDistinct` (replaces `source`'s `IsDistinct`)
+- Post-projection ordering steps (`OrderByResult`/`ThenByResult` or grouped post-select `OrderBy`/`ThenBy`, cloned without mutation leakage)
 - `GroupBy` plan (cloned, including key selector, `Having`, group `OrderBy`/`ThenBy`, group `Skip`/`Take`, and grouped `Select`)
 
-Because the `GroupBy` plan and criteria collections are cloned, mutating either original specification afterwards does not affect the combined specification:
+Because the `GroupBy` plan, post-projection ordering steps, and criteria collections are cloned, mutating either original specification afterwards does not affect the combined specification:
 
 ```csharp
 var activeCustomers = new ActiveCustomersSpec();
@@ -164,7 +165,7 @@ var summaries = await repository.ListAsync(combined);
 
 Watch out for fail-fast rules when combining specifications:
 
-- If `projectionSpec` uses `Distinct()` (on `Select` or `SelectMany`) and `source` defines an active entity `OrderBy`, evaluating the combined specification throws `NotSupportedException`.
+- If `projectionSpec` uses `Distinct()` or active `OrderByResult` (on `Select` or `SelectMany`) and `source` defines an active entity `OrderBy`, evaluating the combined specification throws `NotSupportedException`.
 - If `projectionSpec` uses `GroupBy(...)` and `source` defines an active entity `OrderBy`, `Skip`, or `Take`, evaluating the combined specification throws `NotSupportedException`.
 
 ---

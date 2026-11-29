@@ -31,9 +31,9 @@ Because `Distinct()` runs before `OrderBy`, `Skip`, and `Take`, ordering and pag
 
 ## Projection `Distinct()`
 
-On a projection specification (`Specification<T, TResult>`), `Query.Distinct()` deduplicates the projected `TResult` values after `Select` or `SelectMany`, and before `Skip` and `Take`.
+On a projection specification (`Specification<T, TResult>`), `Query.Distinct()` deduplicates the projected `TResult` values after `Select` or `SelectMany`, and before post-projection `OrderByResult`/`ThenByResult` and `Skip`/`Take`.
 
-In `OpenSpecification` 10.x, `Select` and `SelectMany` return `void` to preserve binary compatibility, so call `Query.Distinct()` before `Query.Select(...)` or `Query.SelectMany(...)` (or as a separate statement on `Query`):
+In `OpenSpecification` 10.x, `Select` and `SelectMany` return `void` to preserve binary compatibility, so call `Query.Distinct()` (and optional `OrderByResult`/`ThenByResult`) before `Query.Select(...)` or `Query.SelectMany(...)` (or as separate statements on `Query`):
 
 ```csharp
 public class DistinctCustomerCitiesSpec : Specification<Customer, string>
@@ -42,12 +42,13 @@ public class DistinctCustomerCitiesSpec : Specification<Customer, string>
     {
         Query.Where(x => x.IsActive, activeOnly)
              .Distinct()
+             .OrderByResult(city => city)
              .Select(x => x.City);
     }
 }
 ```
 
-It also works with `SelectMany` to deduplicate flattened results:
+It also works with `SelectMany` to deduplicate and deterministically order flattened results:
 
 ```csharp
 public class DistinctOrderTagsSpec : Specification<Order, string>
@@ -55,15 +56,16 @@ public class DistinctOrderTagsSpec : Specification<Order, string>
     public DistinctOrderTagsSpec()
     {
         Query.Distinct()
+             .OrderByResult(tag => tag)
              .Take(20)
              .SelectMany(o => o.Tags.Select(t => t.Name));
     }
 }
 ```
 
-Because projection `Distinct()` runs after `Select` / `SelectMany` and before `Skip` / `Take`, `Take(20)` above returns up to 20 unique tag names rather than deduplicating an already-sliced window.
+Because projection `Distinct()` runs after `Select` / `SelectMany` and before `OrderByResult` and `Skip` / `Take`, `Take(20)` above returns the first 20 unique tag names in deterministic order rather than deduplicating an already-sliced window.
 
-For post-group `Distinct()` after `GroupBy(...).Select(...)`, see [GroupBy](./groupby.md#post-group-distinct-skip-take-postprocessingaction-and-caching).
+For post-group `Distinct()` and post-select ordering after `GroupBy(...).Select(...)`, see [GroupBy](./groupby.md#post-group-distinct-skip-take-postprocessingaction-and-caching).
 
 ## Conditional Overloads
 
@@ -83,7 +85,7 @@ public class CustomerCitiesSpec : Specification<Customer, string>
 ## Evaluation Order
 
 - **Entity specification (`Specification<T>`)**: `Where` / `Search` → `Distinct()` → `Include` → `OrderBy` / `ThenBy` → `Skip` / `Take` → `PostProcessingAction` (on list-returning methods).
-- **Projection specification (`Specification<T, TResult>`)**: entity criteria (`Where`, `Search`) → `Select` / `SelectMany` → `Distinct()` → `Skip` / `Take` → `PostProcessingAction` (on list-returning methods).
+- **Projection specification (`Specification<T, TResult>`)**: entity criteria (`Where`, `Search`) → `Select` / `SelectMany` → `Distinct()` → `OrderByResult` / `ThenByResult` → `Skip` / `Take` → `PostProcessingAction` (on list-returning methods).
 
 `PostProcessingAction` runs after projection `Distinct()` and `Skip` / `Take` on list-returning methods (`ListAsync`, `ToListAsync`, `ToEnumerableAsync`, and `InMemorySpecificationEvaluator.Evaluate`), and is ignored by `CountAsync`, `AnyAsync`, `FirstOrDefaultAsync`, `SingleOrDefaultAsync`, `AsAsyncEnumerable`, `PagedListAsync`, and `ToPagedListAsync`. See [PostProcessingAction](./postprocessingaction.md).
 
@@ -121,15 +123,15 @@ To avoid silent SQL ordering drops or cross-provider divergence, invalid combina
 
 | Combination | Exception | Why |
 |---|---|---|
-| Entity `OrderBy` / `OrderByDescending` + projection `Distinct()` (`Select` or `SelectMany`) | `NotSupportedException` | SQL cannot reliably preserve pre-projection entity ordering across `SELECT DISTINCT` of projected columns. Remove entity `OrderBy`, or use an inactive `OrderBy(..., false)`. |
+| Entity `OrderBy` / `OrderByDescending` + projection `Distinct()` (`Select` or `SelectMany`) | `NotSupportedException` | SQL cannot reliably preserve pre-projection entity ordering across `SELECT DISTINCT` of projected columns. Use post-projection `OrderByResult` / `ThenByResult` instead, or an inactive `OrderBy(..., false)`. |
 | `PagedListAsync` / `ToPagedListAsync` on a spec that also sets `Skip > 0` or `Take >= 0` | `ArgumentException` | The paging filter controls `Skip` and `Take`. |
-| EF6 `PagedListAsync` / `ToPagedListAsync` on a `Distinct` projection (`Select` or `SelectMany`) | `NotSupportedException` | EF6 requires ordering before `Skip`, and a specification cannot order distinct projected rows. Fails fast on every page, including page 1. |
+| EF6 `PagedListAsync` / `ToPagedListAsync` on an unordered `Distinct` projection (`Select` or `SelectMany`, including `OrderByResult(..., false)`) | `NotSupportedException` | EF6 requires ordering before `Skip`. Add active `OrderByResult` / `OrderByResultDescending` to page distinct projections in EF6; unordered distinct projections fail fast on every page, including page 1. |
 
 ## Provider Caveats (10.x)
 
-- **EF Core 10.0.14 positional-record `Distinct().CountAsync()` bug**: EF Core 10.0.14 throws `InvalidOperationException` when counting distinct projections into a positional record (a record with a parameterized primary constructor), such as `Select(x => new CityRecord(x.City, x.Country)).Distinct().CountAsync()`. This affects both `PagedListAsync` / `ToPagedListAsync` and `WithSpecification(spec).CountAsync()`. Project into scalars, anonymous types, or member-initialized records/DTOs (`new CityDto { City = x.City, Country = x.Country }`) instead. Tracked in [issue #94](https://github.com/bandoyer/OpenSpecification/issues/94).
+- **EF Core 10.0.14 positional-record `Distinct().CountAsync()` / `Distinct().OrderBy(...)` bug**: EF Core 10.0.14 throws `InvalidOperationException` when counting or ordering distinct projections into a positional record (a record with a parameterized primary constructor), such as `Select(x => new CityRecord(x.City, x.Country)).Distinct().OrderBy(r => r.City)` or `.CountAsync()`. This affects `OrderByResult`, `PagedListAsync` / `ToPagedListAsync`, and `WithSpecification(spec).CountAsync()`. Project into scalars, anonymous types, or member-initialized records/DTOs (`new CityDto { City = x.City, Country = x.Country }`) instead. Tracked in [issue #94](https://github.com/bandoyer/OpenSpecification/issues/94).
 - **EF6 parameterless constructors**: EF6 LINQ-to-Entities requires projected DTOs to have a parameterless constructor and use object/member initializers (`new CityDto { City = x.City }`), or use anonymous types or scalars. Parameterized constructors fail in EF6 query translation.
-- **EF6 paging of distinct projections**: EF6 throws `NotSupportedException` up front on every page when calling `PagedListAsync` or `ToPagedListAsync` on a `Distinct()` projection specification. Page the entities (with `OrderBy`), or evaluate the distinct projection without paging.
+- **EF6 paging of distinct projections**: EF6 supports `Skip(n > 0)` and `PagedListAsync`/`ToPagedListAsync` on `Distinct()` projections when active `OrderByResult`/`OrderByResultDescending` is configured, and fails fast with `NotSupportedException` on every page when unordered.
 - **In-Memory vs SQL Server equality**: `InMemorySpecificationEvaluator` uses `EqualityComparer<T>.Default`, which compares strings with ordinal case-sensitive equality and compares plain classes by reference equality unless they override `Equals` and `GetHashCode`. SQL Server deduplicates by column values using the column or database collation (commonly case-insensitive). Project to scalars, records (value equality), anonymous types, or DTOs that override `Equals`/`GetHashCode` so in-memory evaluation matches SQL semantics.
 - **10.x `Select` / `SelectMany` return type**: `Select` and `SelectMany` return `void` in 10.x, so call `Query.Distinct()` before `Query.Select(...)` / `Query.SelectMany(...)`.
 

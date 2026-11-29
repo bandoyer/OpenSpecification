@@ -81,3 +81,45 @@ public class CustomerSpec : Specification<Customer>
     }
 }
 ```
+
+## Post-Projection Ordering (`OrderByResult` / `ThenByResult`)
+
+Entity `OrderBy` and `ThenBy` operate on the entity type `T` before `Select` or `SelectMany`. Both EF Core and EF6 drop `OrderBy` placed before `Distinct()`, and EF6 cannot `Skip` over flattened `SelectMany` rows or distinct projections without ordering after projection.
+
+On a projection specification (`Specification<T, TResult>`), use `OrderByResult`, `OrderByResultDescending`, `ThenByResult`, and `ThenByResultDescending` to sort the projected `TResult` values after `Select`/`SelectMany` and `Distinct()`, and before `Skip`/`Take`:
+
+```csharp
+public class DistinctCustomerCitiesSpec : Specification<Customer, string>
+{
+    public DistinctCustomerCitiesSpec()
+    {
+        Query.Where(x => x.IsActive)
+             .Distinct()
+             .OrderByResult(city => city)
+             .Select(x => x.City);
+    }
+}
+
+public class OrderedOrderTagsSpec : Specification<Order, TagDto>
+{
+    public OrderedOrderTagsSpec(bool sortByPriority)
+    {
+        Query.Distinct()
+             .OrderByResultDescending(t => t.Priority, sortByPriority)
+             .ThenByResult(t => t.Label) // discarded if sortByPriority is false
+             .SelectMany(o => o.Tags.Select(t => new TagDto { Label = t.Label, Priority = t.Priority }));
+    }
+}
+```
+
+`OrderByResult` takes a strongly typed `Expression<Func<TResult, TOrderKey>>` (supporting scalar `TResult` expressions like `city => city` and value-type keys like `int` or `decimal` without boxing in EF6) and works on both `Select` and `SelectMany` projections, with or without `Distinct()`.
+
+For grouped projections, call `.OrderBy(...)`, `.OrderByDescending(...)`, `.ThenBy(...)`, and `.ThenByDescending(...)` directly on `IGroupedResultSpecificationBuilder<T, TResult>` after `.GroupBy(...).Select(...)` or 2-argument `.GroupBy(keySelector, resultSelector)`. See [GroupBy](./groupby.md#staged-builder-pipeline).
+
+### Evaluation Order and Fail-Fast Rules
+
+- When post-projection ordering is active on `Select`/`SelectMany`, evaluation runs: entity criteria (`Where`, `Search`) → `Select`/`SelectMany` → optional `Distinct()` → `OrderByResult`/`ThenByResult` → `Skip`/`Take` → `PostProcessingAction` (on list-returning methods).
+- Combining active entity `OrderBy` with active `OrderByResult` throws `NotSupportedException` without sending SQL (inactive `OrderBy(..., false)` or `OrderByResult(..., false)` does not conflict).
+- Combining two active primary post-projection order chains throws `DuplicateOrderChainException`.
+- On EF6, adding active `OrderByResult` enables `Skip(n > 0)` and `PagedListAsync`/`ToPagedListAsync` on `SelectMany` and `Distinct()` projections.
+- **EF Core 10.0.14 positional-record caveat**: EF Core 10.0.14 fails to translate `.Select(new PosRecord(...)).Distinct().OrderBy(...)` (and `.Distinct().CountAsync()`). Project to scalars, anonymous types, or member-initialized records/DTOs (`new TagDto { ... }`) instead ([issue #94](https://github.com/bandoyer/OpenSpecification/issues/94)).

@@ -454,8 +454,181 @@ public static partial class SpecificationBuilderExtensions
             builder.Specification.IsDistinct = true;
         }
 
-        return builder;
+        return StripOrderedResultBuilder(builder);
     }
+
+    /// <summary>
+    /// Adds an ascending post-select <c>OrderBy</c> clause on <typeparamref name="TResult"/> to the grouped specification.
+    /// </summary>
+    /// <typeparam name="T">The type of the entity.</typeparam>
+    /// <typeparam name="TResult">The type of the projected result.</typeparam>
+    /// <typeparam name="TOrderKey">The type of the ordering key.</typeparam>
+    /// <param name="builder">The grouped result specification builder.</param>
+    /// <param name="keySelector">The result ordering key selector expression.</param>
+    /// <returns>An ordered grouped result specification builder.</returns>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="builder"/> or <paramref name="keySelector"/> is <see langword="null"/>.</exception>
+    public static IOrderedGroupedResultSpecificationBuilder<T, TResult> OrderBy<T, TResult, TOrderKey>(
+        this IGroupedResultSpecificationBuilder<T, TResult> builder,
+        Expression<Func<TResult, TOrderKey>> keySelector)
+        => OrderBy(builder, keySelector, true);
+
+    /// <summary>
+    /// Adds an ascending post-select <c>OrderBy</c> clause on <typeparamref name="TResult"/> to the grouped specification when <paramref name="condition"/> is <see langword="true"/>.
+    /// </summary>
+    /// <typeparam name="T">The type of the entity.</typeparam>
+    /// <typeparam name="TResult">The type of the projected result.</typeparam>
+    /// <typeparam name="TOrderKey">The type of the ordering key.</typeparam>
+    /// <param name="builder">The grouped result specification builder.</param>
+    /// <param name="keySelector">The result ordering key selector expression.</param>
+    /// <param name="condition">The condition to evaluate.</param>
+    /// <returns>An ordered grouped result specification builder.</returns>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="builder"/> is <see langword="null"/>, or when <paramref name="condition"/> is <see langword="true"/> and <paramref name="keySelector"/> is <see langword="null"/>.</exception>
+    public static IOrderedGroupedResultSpecificationBuilder<T, TResult> OrderBy<T, TResult, TOrderKey>(
+        this IGroupedResultSpecificationBuilder<T, TResult> builder,
+        Expression<Func<TResult, TOrderKey>> keySelector,
+        bool condition)
+        => AddGroupedResultOrderStart(builder, keySelector, OrderTypeEnum.OrderBy, condition);
+
+    /// <summary>
+    /// Adds a descending post-select <c>OrderByDescending</c> clause on <typeparamref name="TResult"/> to the grouped specification.
+    /// </summary>
+    /// <typeparam name="T">The type of the entity.</typeparam>
+    /// <typeparam name="TResult">The type of the projected result.</typeparam>
+    /// <typeparam name="TOrderKey">The type of the ordering key.</typeparam>
+    /// <param name="builder">The grouped result specification builder.</param>
+    /// <param name="keySelector">The result ordering key selector expression.</param>
+    /// <returns>An ordered grouped result specification builder.</returns>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="builder"/> or <paramref name="keySelector"/> is <see langword="null"/>.</exception>
+    public static IOrderedGroupedResultSpecificationBuilder<T, TResult> OrderByDescending<T, TResult, TOrderKey>(
+        this IGroupedResultSpecificationBuilder<T, TResult> builder,
+        Expression<Func<TResult, TOrderKey>> keySelector)
+        => OrderByDescending(builder, keySelector, true);
+
+    /// <summary>
+    /// Adds a descending post-select <c>OrderByDescending</c> clause on <typeparamref name="TResult"/> to the grouped specification when <paramref name="condition"/> is <see langword="true"/>.
+    /// </summary>
+    /// <typeparam name="T">The type of the entity.</typeparam>
+    /// <typeparam name="TResult">The type of the projected result.</typeparam>
+    /// <typeparam name="TOrderKey">The type of the ordering key.</typeparam>
+    /// <param name="builder">The grouped result specification builder.</param>
+    /// <param name="keySelector">The result ordering key selector expression.</param>
+    /// <param name="condition">The condition to evaluate.</param>
+    /// <returns>An ordered grouped result specification builder.</returns>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="builder"/> is <see langword="null"/>, or when <paramref name="condition"/> is <see langword="true"/> and <paramref name="keySelector"/> is <see langword="null"/>.</exception>
+    public static IOrderedGroupedResultSpecificationBuilder<T, TResult> OrderByDescending<T, TResult, TOrderKey>(
+        this IGroupedResultSpecificationBuilder<T, TResult> builder,
+        Expression<Func<TResult, TOrderKey>> keySelector,
+        bool condition)
+        => AddGroupedResultOrderStart(builder, keySelector, OrderTypeEnum.OrderByDescending, condition);
+
+    /// <summary>
+    /// Adds a subsequent ascending post-select <c>ThenBy</c> clause on <typeparamref name="TResult"/> to the ordered grouped result specification.
+    /// </summary>
+    /// <typeparam name="T">The type of the entity.</typeparam>
+    /// <typeparam name="TResult">The type of the projected result.</typeparam>
+    /// <typeparam name="TOrderKey">The type of the ordering key.</typeparam>
+    /// <param name="builder">The ordered grouped result specification builder.</param>
+    /// <param name="keySelector">The result ordering key selector expression.</param>
+    /// <returns>The updated ordered grouped result specification builder.</returns>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="builder"/> is <see langword="null"/>, or when the order chain is active and <paramref name="keySelector"/> is <see langword="null"/>.</exception>
+    public static IOrderedGroupedResultSpecificationBuilder<T, TResult> ThenBy<T, TResult, TOrderKey>(
+        this IOrderedGroupedResultSpecificationBuilder<T, TResult> builder,
+        Expression<Func<TResult, TOrderKey>> keySelector)
+        => ThenBy(builder, keySelector, true);
+
+    /// <summary>
+    /// Adds a subsequent ascending post-select <c>ThenBy</c> clause on <typeparamref name="TResult"/> to the ordered grouped result specification when <paramref name="condition"/> is <see langword="true"/>.
+    /// </summary>
+    /// <typeparam name="T">The type of the entity.</typeparam>
+    /// <typeparam name="TResult">The type of the projected result.</typeparam>
+    /// <typeparam name="TOrderKey">The type of the ordering key.</typeparam>
+    /// <param name="builder">The ordered grouped result specification builder.</param>
+    /// <param name="keySelector">The result ordering key selector expression.</param>
+    /// <param name="condition">The condition to evaluate.</param>
+    /// <returns>The updated ordered grouped result specification builder.</returns>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="builder"/> is <see langword="null"/>, or when <paramref name="condition"/> is <see langword="true"/> on an active order chain and <paramref name="keySelector"/> is <see langword="null"/>.</exception>
+    public static IOrderedGroupedResultSpecificationBuilder<T, TResult> ThenBy<T, TResult, TOrderKey>(
+        this IOrderedGroupedResultSpecificationBuilder<T, TResult> builder,
+        Expression<Func<TResult, TOrderKey>> keySelector,
+        bool condition)
+        => AddGroupedResultOrderContinuation(builder, keySelector, OrderTypeEnum.ThenBy, condition);
+
+    /// <summary>
+    /// Adds a subsequent descending post-select <c>ThenByDescending</c> clause on <typeparamref name="TResult"/> to the ordered grouped result specification.
+    /// </summary>
+    /// <typeparam name="T">The type of the entity.</typeparam>
+    /// <typeparam name="TResult">The type of the projected result.</typeparam>
+    /// <typeparam name="TOrderKey">The type of the ordering key.</typeparam>
+    /// <param name="builder">The ordered grouped result specification builder.</param>
+    /// <param name="keySelector">The result ordering key selector expression.</param>
+    /// <returns>The updated ordered grouped result specification builder.</returns>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="builder"/> is <see langword="null"/>, or when the order chain is active and <paramref name="keySelector"/> is <see langword="null"/>.</exception>
+    public static IOrderedGroupedResultSpecificationBuilder<T, TResult> ThenByDescending<T, TResult, TOrderKey>(
+        this IOrderedGroupedResultSpecificationBuilder<T, TResult> builder,
+        Expression<Func<TResult, TOrderKey>> keySelector)
+        => ThenByDescending(builder, keySelector, true);
+
+    /// <summary>
+    /// Adds a subsequent descending post-select <c>ThenByDescending</c> clause on <typeparamref name="TResult"/> to the ordered grouped result specification when <paramref name="condition"/> is <see langword="true"/>.
+    /// </summary>
+    /// <typeparam name="T">The type of the entity.</typeparam>
+    /// <typeparam name="TResult">The type of the projected result.</typeparam>
+    /// <typeparam name="TOrderKey">The type of the ordering key.</typeparam>
+    /// <param name="builder">The ordered grouped result specification builder.</param>
+    /// <param name="keySelector">The result ordering key selector expression.</param>
+    /// <param name="condition">The condition to evaluate.</param>
+    /// <returns>The updated ordered grouped result specification builder.</returns>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="builder"/> is <see langword="null"/>, or when <paramref name="condition"/> is <see langword="true"/> on an active order chain and <paramref name="keySelector"/> is <see langword="null"/>.</exception>
+    public static IOrderedGroupedResultSpecificationBuilder<T, TResult> ThenByDescending<T, TResult, TOrderKey>(
+        this IOrderedGroupedResultSpecificationBuilder<T, TResult> builder,
+        Expression<Func<TResult, TOrderKey>> keySelector,
+        bool condition)
+        => AddGroupedResultOrderContinuation(builder, keySelector, OrderTypeEnum.ThenByDescending, condition);
+
+    private static IOrderedGroupedResultSpecificationBuilder<T, TResult> AddGroupedResultOrderStart<T, TResult, TOrderKey>(
+        IGroupedResultSpecificationBuilder<T, TResult> builder,
+        Expression<Func<TResult, TOrderKey>> keySelector,
+        OrderTypeEnum orderType,
+        bool condition)
+    {
+        if (builder is null) throw new ArgumentNullException(nameof(builder));
+
+        if (condition)
+        {
+            if (keySelector is null) throw new ArgumentNullException(nameof(keySelector));
+            builder.Specification.AddResultOrderStep(keySelector, orderType);
+            return new OrderedGroupedResultSpecificationBuilder<T, TResult>(builder.Specification, isChainDiscarded: false);
+        }
+
+        return new OrderedGroupedResultSpecificationBuilder<T, TResult>(builder.Specification, isChainDiscarded: true);
+    }
+
+    private static IOrderedGroupedResultSpecificationBuilder<T, TResult> AddGroupedResultOrderContinuation<T, TResult, TOrderKey>(
+        IOrderedGroupedResultSpecificationBuilder<T, TResult> builder,
+        Expression<Func<TResult, TOrderKey>> keySelector,
+        OrderTypeEnum orderType,
+        bool condition)
+    {
+        if (builder is null) throw new ArgumentNullException(nameof(builder));
+
+        var isDiscarded = builder is OrderedGroupedResultSpecificationBuilder<T, TResult> { IsChainDiscarded: true };
+        if (condition && !isDiscarded)
+        {
+            if (keySelector is null) throw new ArgumentNullException(nameof(keySelector));
+            builder.Specification.AddResultOrderStep(keySelector, orderType);
+            return builder;
+        }
+
+        return isDiscarded
+            ? builder
+            : new OrderedGroupedResultSpecificationBuilder<T, TResult>(builder.Specification, isChainDiscarded: true);
+    }
+
+    private static IGroupedResultSpecificationBuilder<T, TResult> StripOrderedResultBuilder<T, TResult>(
+        IGroupedResultSpecificationBuilder<T, TResult> builder)
+        => builder is OrderedGroupedResultSpecificationBuilder<T, TResult>
+            ? new GroupedResultSpecificationBuilder<T, TResult>(builder.Specification)
+            : builder;
 
     /// <summary>
     /// Sets the number of grouped results to skip in the grouped specification.
@@ -491,7 +664,7 @@ public static partial class SpecificationBuilderExtensions
         if (builder is null) throw new ArgumentNullException(nameof(builder));
 
         SetGroupSkip(GetGroupByPlan(builder), skip, condition);
-        return builder;
+        return StripOrderedResultBuilder(builder);
     }
 
     /// <summary>
@@ -528,7 +701,7 @@ public static partial class SpecificationBuilderExtensions
         if (builder is null) throw new ArgumentNullException(nameof(builder));
 
         SetGroupTake(GetGroupByPlan(builder), take, condition);
-        return builder;
+        return StripOrderedResultBuilder(builder);
     }
 
     /// <summary>
@@ -546,7 +719,7 @@ public static partial class SpecificationBuilderExtensions
         if (builder is null) throw new ArgumentNullException(nameof(builder));
 
         builder.Specification.PostProcessingAction = filter;
-        return builder;
+        return StripOrderedResultBuilder(builder);
     }
 
     /// <summary>
@@ -594,7 +767,7 @@ public static partial class SpecificationBuilderExtensions
             builder.Specification.CacheKey = $"{specificationName}-{string.Join("-", args)}";
         }
 
-        return builder;
+        return StripOrderedResultBuilder(builder);
     }
 
     /// <summary>
@@ -638,6 +811,6 @@ public static partial class SpecificationBuilderExtensions
             builder.Specification.CacheKey = cacheKey;
         }
 
-        return builder;
+        return StripOrderedResultBuilder(builder);
     }
 }

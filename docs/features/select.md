@@ -60,11 +60,11 @@ public class CustomerSpec : Specification<Customer, Address>
 - Enables efficient queries. The projection is applied at the query level, so only the selected fields are retrieved from the data source.
 - `SelectMany` is ideal for flattening nested collections like child entities
 
-## Combining with `Distinct` and `GroupBy`
+## Combining with `Distinct`, `OrderByResult`, and `GroupBy`
 
-- **`Distinct()` on projections**: In 10.x, `Select` and `SelectMany` return `void` to preserve binary compatibility, so call `Query.Distinct()` *before* `Query.Select(...)` or `Query.SelectMany(...)`. Deduplication still runs *after* projection and *before* `Skip`/`Take`. Combining entity `OrderBy` with a `Distinct()` projection throws `NotSupportedException`. See [Distinct](./distinct.md#projection-distinct).
+- **`Distinct()` and post-projection ordering (`OrderByResult` / `ThenByResult`)**: In 10.x, `Select` and `SelectMany` return `void` to preserve binary compatibility, so call `Query.Distinct()` and `Query.OrderByResult(...)` / `ThenByResult(...)` *before* `Query.Select(...)` or `Query.SelectMany(...)`. Evaluation still runs `Select`/`SelectMany` → optional `Distinct()` → `OrderByResult`/`ThenByResult` → `Skip`/`Take`. Combining active entity `OrderBy` with a `Distinct()` projection or with active `OrderByResult` throws `NotSupportedException`. Adding active `OrderByResult` also enables `Skip(n > 0)` and `PagedListAsync`/`ToPagedListAsync` on `SelectMany` and `Distinct()` projections in EF6. See [OrderBy — Post-Projection Ordering](./orderby.md#post-projection-ordering-orderbyresult--thenbyresult) and [Distinct](./distinct.md#projection-distinct).
 - **Grouped projections**: To group entities and project aggregates (`Count`, `Sum`, `Min`, `Max`, etc.), use `Query.GroupBy(keySelector)...Select(g => ...)` instead of entity `Query.Select(...)`. Mixing `GroupBy` with entity `Select` or `SelectMany` on the same specification throws `ConcurrentSelectorsException`. See [GroupBy](./groupby.md).
-- **Provider DTO notes**: EF6 requires projected DTOs to have a parameterless constructor with member initializers (or anonymous types/scalars), and EF Core 10.0.14 has a known bug when counting distinct projections into positional records ([issue #94](https://github.com/bandoyer/OpenSpecification/issues/94)). See [Distinct — Provider Caveats](./distinct.md#provider-caveats-10x).
+- **Provider DTO notes**: EF6 requires projected DTOs to have a parameterless constructor with member initializers (or anonymous types/scalars), and EF Core 10.0.14 has a known bug when counting or ordering distinct projections into positional records ([issue #94](https://github.com/bandoyer/OpenSpecification/issues/94)). See [Distinct — Provider Caveats](./distinct.md#provider-caveats-10x).
 
 ---
 

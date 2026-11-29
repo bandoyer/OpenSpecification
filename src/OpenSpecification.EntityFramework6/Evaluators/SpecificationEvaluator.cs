@@ -36,17 +36,20 @@ public class SpecificationEvaluator : ISpecificationEvaluator
         {
             GroupByHelper.Validate(specification, groupByPlan);
             query = GetQuery(query, (ISpecification<T>)specification, evaluateCriteriaOnly: true);
-            return groupByPlan.Apply(query, DistinctEvaluator.IsDistinctSpecification(specification));
+            return groupByPlan.Apply(
+                query,
+                DistinctEvaluator.IsDistinctSpecification(specification),
+                ResultOrderHelper.GetSteps(specification));
         }
 
         if (specification.Selector is null && specification.SelectorMany is null) throw new SelectorNotFoundException();
         if (specification.Selector != null && specification.SelectorMany != null) throw new ConcurrentSelectorsException();
 
-        if (DistinctEvaluator.IsDistinctSpecification(specification))
+        if (DistinctEvaluator.IsDistinctSpecification(specification) || ResultOrderHelper.HasOrdering(specification))
         {
-            DistinctEvaluator.ThrowIfOrderedProjection(specification);
+            ResultOrderHelper.ValidateNonGroupedProjection(specification);
             query = GetQuery(query, (ISpecification<T>)specification, evaluateCriteriaOnly: true);
-            return DistinctEvaluator.ApplyDistinctProjection(query, specification);
+            return ResultOrderHelper.ApplyPostProjection(query, specification);
         }
 
         query = GetQuery(query, (ISpecification<T>)specification);
