@@ -12,7 +12,7 @@ Since #98, `Query.Distinct()` and `Query.Distinct(bool condition)` deduplicate r
 - `conflict-orderby-distinct`: Combining entity `OrderBy`/`OrderByDescending` with projection `Distinct()` throws `NotSupportedException` across In-Memory, EF Core, and EF6 without sending SQL.
 - `upcast-criteria-only`: Upcast `CountAsync`/`AnyAsync((ISpecification<T>)distinctProjectionSpec)` counts entities without emitting `SELECT DISTINCT` in SQL, `IsSatisfiedBy` checks entity predicates only, and `WithProjectionOf` sets `IsDistinct` from `projectionSpec.IsDistinct`.
 - `paged-distinct-select` / `paged-distinct-selectmany` (EF Core): `PagedListAsync` / `ToPagedListAsync` counts and pages distinct `Select` and `SelectMany` projections (including past one page, clamping out-of-range pages, preserving custom `ApplySpecification` overrides, ignoring `PostProcessingAction`, and rejecting `Skip`/`Take` with `ArgumentException` before sending SQL).
-- `ef6-paged-distinct-refused` (EF6): `PagedListAsync` / `ToPagedListAsync` rejects distinct `Select` and `SelectMany` projections with `NotSupportedException` up front on page 1 and page 2 without sending SQL.
+- `ef6-paged-distinct-refused` (EF6): `PagedListAsync` / `ToPagedListAsync` rejects unordered distinct `Select` and `SelectMany` projections with `NotSupportedException` up front on page 1 and page 2 without sending SQL (ordered distinct projections via `OrderByResult` are supported since #93; see [Post-projection ordering](./post-projection-ordering.md)).
 
 ## How to get to it (user POV)
 
@@ -76,4 +76,4 @@ Preconditions:
 
 - Remove the template's `.cs` files before copying `efcore/DistinctDriver.cs` or `ef6/DistinctDriver.cs` so there is only one top-level statements file (avoids CS8802).
 - Each driver creates and drops its own SQL Server database (`VerifySpecificationDistinctEFCore` or `VerifySpecificationDistinctEF6`).
-- EF6 requires sorted input for `Skip(n > 0)`, and a distinct projection cannot carry entity `OrderBy`, so the EF6 projection driver exercises `Skip(0)` omission and `Take` rather than `Skip(1)` on `IQueryable`, and verifies that EF6 refuses paged distinct projections up front on every page.
+- EF6 requires sorted input for `Skip(n > 0)`, and a distinct projection cannot carry entity `OrderBy`, so the EF6 distinct driver exercises `Skip(0)` omission and `Take` rather than `Skip(1)` on `IQueryable`, and verifies that EF6 refuses unordered paged distinct projections up front on every page. Since #93, adding `OrderByResult` enables EF6 `Skip(n > 0)` and paging on distinct projections (driven by [Post-projection ordering](./post-projection-ordering.md)).
