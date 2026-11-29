@@ -390,7 +390,7 @@ sealed class Company
     public string Name { get; set; } = "";
 }
 
-sealed class Product
+class Product
 {
     public int Id { get; set; }
     public string Name { get; set; } = "";
