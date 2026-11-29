@@ -10,6 +10,8 @@ REPO_ID=$(printf '%s' "$REPO_ROOT" | sha256sum | cut -c1-12)
 # Defaulting per checkout keeps parallel sessions and review-proof clones from wiping each other's trees or consumers.
 SCRATCH=${VERIFY_SPECIFICATION_SCRATCH:-/tmp/verify-specification-$(id -u)-$REPO_ID}
 MARKER=.verify-made
+DIAGNOSTICS_ROOT=${VERIFY_SPECIFICATION_DIAGNOSTICS:-$HOME/.cache/verify-specification-diagnostics}
+DIAGNOSTICS_MARKER=.verify-diagnostics
 LOCK="$HOME/.cache/specification-spec-sql.lock"
 # The framework every project this helper writes targets, the consumers' unless --framework names another, and the
 # benchmark's. tests/benchmark.sh reads it from this line.
@@ -344,6 +346,44 @@ make_consumer() {
     printf '%s\n' "$dir"
 }
 
+# Copies a failed build's complete log and any MSBuild debug/failure files from $3 into a persistent folder under
+# DIAGNOSTICS_ROOT (outside scratch and sandbox TMPDIR) and prints the retained location on stderr.
+retain_build_diagnostics() {
+    local command=$1 log=$2 debug_dir=$3 out_dir marker
+    if [[ -L $DIAGNOSTICS_ROOT ]] || { [[ -e $DIAGNOSTICS_ROOT ]] && [[ ! -d $DIAGNOSTICS_ROOT || ! -O $DIAGNOSTICS_ROOT ]]; }; then
+        echo "verify: warning: cannot retain build diagnostics in $DIAGNOSTICS_ROOT (not a folder this user owns)" >&2
+        return 0
+    fi
+    if [[ ! -e $DIAGNOSTICS_ROOT ]]; then
+        mkdir -p -m 700 "$DIAGNOSTICS_ROOT"
+    fi
+    while IFS= read -r -d '' marker; do
+        rm -rf -- "$(dirname "$marker")" >/dev/null 2>&1 || true
+    done < <(find "$DIAGNOSTICS_ROOT" -mindepth 2 -maxdepth 2 -name "$DIAGNOSTICS_MARKER" -mtime +7 -print0 2>/dev/null)
+    out_dir=$(mktemp -d "$DIAGNOSTICS_ROOT/${command}-$(date -u +%Y%m%dT%H%M%SZ).XXXXXX")
+    printf '%s\n' "$command" > "$out_dir/$DIAGNOSTICS_MARKER"
+    [[ ! -f $log ]] || cp -- "$log" "$out_dir/$(basename "$log")"
+    if [[ -d $debug_dir && -n $(find "$debug_dir" -mindepth 1 -maxdepth 1 -print -quit 2>/dev/null) ]]; then
+        mkdir -p "$out_dir/msbuild-debug"
+        cp -R -- "$debug_dir/." "$out_dir/msbuild-debug/"
+    fi
+    echo "verify: retained build diagnostics in $out_dir" >&2
+}
+
+# Runs a dotnet build/pack command into the log $2 with MSBUILDDEBUGPATH pointing at a fresh folder. On non-zero
+# exit, retains the complete log and any MSBuild failure files outside disposable consumers/sandbox temp storage.
+run_build_with_diagnostics() {
+    local command=$1 log=$2 debug_dir status=0
+    shift 2
+    debug_dir=$(mktemp -d "${TMPDIR:-/tmp}/verify-msbuild-debug.XXXXXX")
+    MSBUILDDEBUGPATH="$debug_dir" "$@" > "$log" 2>&1 || status=$?
+    if [[ $status -ne 0 ]]; then
+        retain_build_diagnostics "$command" "$log" "$debug_dir"
+    fi
+    rm -rf -- "$debug_dir"
+    return $status
+}
+
 cmd_pack() {
     [[ $# -eq 1 ]] || die "usage: verify pack <tree>"
     local tree status=0
@@ -352,7 +392,8 @@ cmd_pack() {
     # rm first, so a feed or log that a tree's commit holds as a link out of the scratch root is unlinked, not written
     # through.
     rm -rf -- "$tree/feed" "$tree/pack.log"
-    dotnet pack "$tree/ci.slnf" -c Release -o "$tree/feed" -nologo -tl:off > "$tree/pack.log" 2>&1 || status=$?
+    run_build_with_diagnostics pack "$tree/pack.log" \
+        dotnet pack "$tree/ci.slnf" -c Release -o "$tree/feed" -nologo -tl:off || status=$?
     if [[ $status -ne 0 ]]; then
         grep -E ': error ' "$tree/pack.log" | sort -u >&2 || true
         die "pack failed with exit $status; see $tree/pack.log"
@@ -389,11 +430,12 @@ cmd_build() {
     [[ $# -eq 1 ]] || die "usage: verify build <consumer>"
     local dir status=0
     dir=$(item consumers "$1")
-    dotnet build "$dir/Consumer.csproj" --no-incremental -nologo -tl:off -clp:NoSummary > "$dir/build.log" 2>&1 || status=$?
+    run_build_with_diagnostics build "$dir/build.log" \
+        dotnet build "$dir/Consumer.csproj" --no-incremental -nologo -tl:off -clp:NoSummary || status=$?
     report_warnings "$dir/build.log"
     report_probes "$dir/build.log" "$dir"
     echo "build: exit $status"
-    [[ $status -eq 0 ]] || grep -E ': error ' "$dir/build.log" | sort -u >&2
+    [[ $status -eq 0 ]] || grep -E ': error ' "$dir/build.log" | sort -u >&2 || true
     return $status
 }
 
@@ -401,7 +443,8 @@ cmd_run() {
     [[ $# -eq 1 ]] || die "usage: verify run <consumer>"
     local dir
     dir=$(item consumers "$1")
-    dotnet build "$dir/Consumer.csproj" -nologo -tl:off -v:quiet > "$dir/run-build.log" 2>&1 \
+    run_build_with_diagnostics run-build "$dir/run-build.log" \
+        dotnet build "$dir/Consumer.csproj" -nologo -tl:off -v:quiet \
         || { cat "$dir/run-build.log" >&2; die "the consumer doesn't build; run verify build for its warnings and errors"; }
     SPECIFICATION_TEST_SQL_SERVER=${SPECIFICATION_TEST_SQL_SERVER:-$DEFAULT_SQL} \
         flock --close "$LOCK" dotnet run --project "$dir/Consumer.csproj" --no-build
@@ -424,10 +467,11 @@ cmd_warnings() {
     log="$tree/warnings-$(basename "$resolved" .csproj).log"
     # A tree's commit can hold the log's path as a link out of the scratch root; unlink it rather than write through it.
     rm -rf -- "$log"
-    dotnet build "$resolved" --no-incremental -nologo -tl:off -clp:NoSummary "$@" > "$log" 2>&1 || status=$?
+    run_build_with_diagnostics warnings "$log" \
+        dotnet build "$resolved" --no-incremental -nologo -tl:off -clp:NoSummary "$@" || status=$?
     report_warnings "$log"
     echo "build: exit $status"
-    [[ $status -eq 0 ]] || grep -E ': error ' "$log" | sort -u >&2
+    [[ $status -eq 0 ]] || grep -E ': error ' "$log" | sort -u >&2 || true
     return $status
 }
 
