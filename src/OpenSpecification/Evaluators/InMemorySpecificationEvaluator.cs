@@ -75,21 +75,14 @@ public class InMemorySpecificationEvaluator : IInMemorySpecificationEvaluator
         {
             ResultOrderHelper.ValidateNonGroupedProjection(specification);
 
-            var criteriaSource = source;
-            foreach (var evaluator in Evaluators)
-            {
-                if (evaluator is IEvaluator { IsCriteriaEvaluator: false } or DistinctEvaluator)
-                    continue;
-
-                criteriaSource = evaluator.Evaluate(criteriaSource, specification);
-            }
+            var projectionInput = EvaluateProjectionInput(source, specification);
 
             if (((ISpecification<T>)specification).PostProcessingAction is { } entityPostProcessing)
             {
-                criteriaSource = entityPostProcessing(criteriaSource);
+                projectionInput = entityPostProcessing(projectionInput);
             }
 
-            var postProjected = ResultOrderHelper.ApplyPostProjection(criteriaSource, specification);
+            var postProjected = ResultOrderHelper.ApplyPostProjection(projectionInput, specification);
 
             return specification.PostProcessingAction is null
                 ? postProjected
@@ -118,5 +111,18 @@ public class InMemorySpecificationEvaluator : IInMemorySpecificationEvaluator
         return specification.PostProcessingAction is null
             ? source
             : specification.PostProcessingAction(source);
+    }
+
+    private IEnumerable<T> EvaluateProjectionInput<T>(IEnumerable<T> source, ISpecification<T> specification)
+    {
+        foreach (var evaluator in Evaluators)
+        {
+            if (evaluator is DistinctEvaluator or OrderEvaluator or PaginationEvaluator)
+                continue;
+
+            source = evaluator.Evaluate(source, specification);
+        }
+
+        return source;
     }
 }

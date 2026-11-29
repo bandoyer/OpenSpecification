@@ -97,6 +97,80 @@ public class SpecificationEvaluatorTests
         expr.Should().Contain("tenant");
     }
 
+    [Fact]
+    public void DerivedEvaluatorOverride_IsHonoredForOrderByResultProjection()
+    {
+        var evaluator = new TenantFilteringEvaluator();
+        var spec = new Specification<Country, string?>();
+        spec.Query.Select(x => x.Name);
+        spec.Query.OrderByResult(x => x);
+
+        var expr = evaluator.GetQuery(_countries, spec).Expression.ToString();
+
+        expr.Should().Contain(".OrderBy(");
+        expr.Should().Contain("tenant");
+    }
+
+    [Fact]
+    public void CustomNonCriteriaEvaluator_RunsInRegisteredOrder_ForPostProjectionOrderingAndDistinct()
+    {
+        var calls = new List<string>();
+        var customNonCriteria = new RecordingNonCriteriaEvaluator("custom", calls);
+        var trailingCriteria = new RecordingCriteriaEvaluator("trailing", calls);
+        var evaluator = new SpecificationEvaluator(
+        [
+            WhereEvaluator.Instance,
+            DistinctEvaluator.Instance,
+            customNonCriteria,
+            IncludeEvaluator.Instance,
+            OpenSpecification.EntityFramework6.OrderEvaluator.Instance,
+            PaginationEvaluator.Instance,
+            trailingCriteria,
+        ]);
+
+        var orderedSpec = new Specification<Country, Country>();
+        orderedSpec.Query.Skip(1).Take(2).Select(c => c);
+        orderedSpec.Query.OrderByResult(c => c.Id);
+
+        var orderedExpr = evaluator.GetQuery(_countries, orderedSpec).Expression.ToString();
+        calls.Should().Equal("custom", "trailing");
+        orderedExpr.Should().Contain(".OrderBy(");
+
+        calls.Clear();
+        var distinctSpec = new Specification<Country, Country>();
+        distinctSpec.Query.Distinct().Select(c => c);
+
+        evaluator.GetQuery(_countries, distinctSpec);
+        calls.Should().Equal("custom", "trailing");
+
+        // Criteria-only evaluation (CountAsync) must still exclude non-criteria evaluators.
+        calls.Clear();
+        evaluator.GetQuery(_countries, (ISpecification<Country>)orderedSpec, evaluateCriteriaOnly: true);
+        calls.Should().Equal("trailing");
+    }
+
+    private sealed class RecordingNonCriteriaEvaluator(string name, List<string> calls) : IEvaluator
+    {
+        public bool IsCriteriaEvaluator => false;
+
+        public IQueryable<T> GetQuery<T>(IQueryable<T> query, ISpecification<T> specification) where T : class
+        {
+            calls.Add(name);
+            return query;
+        }
+    }
+
+    private sealed class RecordingCriteriaEvaluator(string name, List<string> calls) : IEvaluator
+    {
+        public bool IsCriteriaEvaluator => true;
+
+        public IQueryable<T> GetQuery<T>(IQueryable<T> query, ISpecification<T> specification) where T : class
+        {
+            calls.Add(name);
+            return query;
+        }
+    }
+
     // Reads the protected list. The EF Core tests use UnsafeAccessor, which net472 doesn't have.
     private class SpecificationEvaluatorDerived : SpecificationEvaluator
     {
