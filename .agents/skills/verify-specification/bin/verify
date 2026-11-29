@@ -404,7 +404,7 @@ cmd_run() {
     dotnet build "$dir/Consumer.csproj" -nologo -tl:off -v:quiet > "$dir/run-build.log" 2>&1 \
         || { cat "$dir/run-build.log" >&2; die "the consumer doesn't build; run verify build for its warnings and errors"; }
     SPECIFICATION_TEST_SQL_SERVER=${SPECIFICATION_TEST_SQL_SERVER:-$DEFAULT_SQL} \
-        flock "$LOCK" dotnet run --project "$dir/Consumer.csproj" --no-build
+        flock --close "$LOCK" dotnet run --project "$dir/Consumer.csproj" --no-build
 }
 
 cmd_warnings() {

@@ -23,7 +23,7 @@ Preconditions:
   ```bash
   SQL=${SPECIFICATION_TEST_SQL_SERVER:-'Server=localhost,1433;User Id=sa;Password=P@ssW0rd!;TrustServerCertificate=True'}
   ConnectionStrings__DbConnection="$SQL;Database=VerifySpecificationSampleApp3" \
-  flock ~/.cache/specification-spec-sql.lock bash -c '
+  flock --close ~/.cache/specification-spec-sql.lock bash -c '
     dotnet run --project "$0/samples/OpenSpecification.Sample.App3" --no-launch-profile --urls http://127.0.0.1:5291 > "$0/app3.log" 2>&1 &
     app=$!
     for i in $(seq 120); do curl -sf -o /dev/null http://127.0.0.1:5291/customers && break; sleep 1; done
