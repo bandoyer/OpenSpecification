@@ -684,4 +684,95 @@ public class GroupByInMemoryTests
         a4.Should().Throw<NotSupportedException>();
         a5.Should().Throw<NotSupportedException>();
     }
+
+    [Fact]
+    public void GroupedPostSelectOrderBy_OrdersAfterSelectAndDistinct_BeforeGroupSkipTake()
+    {
+        var orders = new List<Order>
+        {
+            new(1, "North", "Cat-A", 10),
+            new(2, "North", "Cat-A", 20), // Count=2, Sum=30
+            new(3, "North", "Cat-B", 25),
+            new(4, "North", "Cat-B", 35), // Count=2, Sum=60
+            new(5, "North", "Cat-C", 90), // Count=1, Sum=90
+        };
+
+        // 1-arg GroupBy + Select + post-select OrderByDescending + ThenBy + Skip/Take
+        var stagedSpec = new Specification<Order, CategoryAggregate>();
+        stagedSpec.Query
+            .GroupBy(o => o.Category)
+            .Select(g => new CategoryAggregate(g.Key, g.Count(), g.Sum(x => x.Amount), g.Min(x => x.Amount), g.Max(x => x.Amount), g.Average(x => x.Amount)))
+            .OrderByDescending(r => r.Count)
+            .ThenBy(r => r.Sum)
+            .Skip(1)
+            .Take(2);
+        stagedSpec.Evaluate(orders).Select(x => x.Category).Should().Equal("Cat-B", "Cat-C");
+
+        // Post-group Distinct + post-select OrderByDescending
+        var distinctSpec = new Specification<Order, int>();
+        distinctSpec.Query
+            .GroupBy(o => o.Category)
+            .Select(g => g.Count())
+            .Distinct()
+            .OrderByDescending(c => c);
+        distinctSpec.Evaluate(orders).Should().Equal(2, 1);
+
+        // 2-arg GroupBy + post-select OrderBy + ThenByDescending
+        var shorthandSpec = new Specification<Order, CategoryAggregate>();
+        shorthandSpec.Query
+            .GroupBy(o => o.Category, g => new CategoryAggregate(g.Key, g.Count(), g.Sum(x => x.Amount), g.Min(x => x.Amount), g.Max(x => x.Amount), g.Average(x => x.Amount)))
+            .OrderBy(r => r.Count)
+            .ThenByDescending(r => r.Sum);
+        shorthandSpec.Evaluate(orders).Select(x => x.Category).Should().Equal("Cat-C", "Cat-B", "Cat-A");
+
+        // Shared Query.OrderByResult before GroupBy
+        var sharedSpec = new Specification<Order, string>();
+        sharedSpec.Query
+            .OrderByResultDescending(c => c)
+            .GroupBy(o => o.Category)
+            .Select(g => g.Key);
+        sharedSpec.Evaluate(orders).Should().Equal("Cat-C", "Cat-B", "Cat-A");
+
+        // Conflict: active group OrderBy + active post-select OrderBy throws NotSupportedException
+        var conflictSpec = new Specification<Order, string>();
+        conflictSpec.Query
+            .GroupBy(o => o.Category)
+            .OrderBy(g => g.Key)
+            .Select(g => g.Key)
+            .OrderByDescending(c => c);
+        Action actConflict = () => conflictSpec.Evaluate(orders);
+        actConflict.Should().Throw<NotSupportedException>();
+
+        // Duplicate: OrderByResult + post-select OrderBy throws DuplicateOrderChainException
+        var dupSpec = new Specification<Order, string>();
+        dupSpec.Query
+            .OrderByResult(c => c)
+            .GroupBy(o => o.Category)
+            .Select(g => g.Key)
+            .OrderByDescending(c => c);
+        Action actDup = () => dupSpec.Evaluate(orders);
+        actDup.Should().Throw<DuplicateOrderChainException>();
+
+        // Inactive group OrderBy(..., false) + active post-select OrderBy succeeds
+        var inactiveGroupOrderSpec = new Specification<Order, string>();
+        inactiveGroupOrderSpec.Query
+            .GroupBy(o => o.Category)
+            .OrderBy(g => g.Key, false)
+            .Select(g => g.Key)
+            .OrderByDescending(c => c);
+        inactiveGroupOrderSpec.Evaluate(orders).Should().Equal("Cat-C", "Cat-B", "Cat-A");
+
+        // Conditional chain discarding & saved handle branching on IOrderedGroupedResultSpecificationBuilder
+        var discardSpec = new Specification<Order, CategoryAggregate>();
+        var resBuilder = discardSpec.Query
+            .GroupBy(o => o.Category, g => new CategoryAggregate(g.Key, g.Count(), g.Sum(x => x.Amount), g.Min(x => x.Amount), g.Max(x => x.Amount), g.Average(x => x.Amount)));
+        resBuilder
+            .OrderBy(r => r.Sum, false)
+            .ThenBy(r => r.Category); // discarded
+        var activeHandle = resBuilder.OrderByDescending(r => r.Count);
+        _ = activeHandle.ThenBy(r => r.Sum, false).ThenByDescending(r => r.Category); // discarded branch
+        activeHandle.ThenByDescending(r => r.Sum); // active saved handle still emits ThenByDescending
+
+        discardSpec.Evaluate(orders).Select(x => x.Category).Should().Equal("Cat-B", "Cat-A", "Cat-C");
+    }
 }

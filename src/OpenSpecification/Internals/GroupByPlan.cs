@@ -8,8 +8,8 @@ internal interface IGroupByPlan<T, TResult>
     int Take { get; }
     void SetSkip(int skip);
     void SetTake(int take);
-    IQueryable<TResult> Apply(IQueryable<T> criteriaSource, bool isDistinct);
-    IEnumerable<TResult> Apply(IEnumerable<T> criteriaSource, bool isDistinct);
+    IQueryable<TResult> Apply(IQueryable<T> criteriaSource, bool isDistinct, OneOrMany<ResultOrderStep<TResult>> resultOrderSteps);
+    IEnumerable<TResult> Apply(IEnumerable<T> criteriaSource, bool isDistinct, OneOrMany<ResultOrderStep<TResult>> resultOrderSteps);
     IQueryable<int> ApplyCount(IQueryable<T> criteriaSource);
     IQueryable<TResult> ApplyDistinctCount(IQueryable<T> criteriaSource);
     IGroupByPlan<T, TResult> Clone();
@@ -204,7 +204,7 @@ internal sealed class GroupingStagePlan<T, TKey, TResult> : IGroupByPlan<T, TRes
         return grouped;
     }
 
-    public IQueryable<TResult> Apply(IQueryable<T> criteriaSource, bool isDistinct)
+    public IQueryable<TResult> Apply(IQueryable<T> criteriaSource, bool isDistinct, OneOrMany<ResultOrderStep<TResult>> resultOrderSteps)
     {
         var resultSelector = _resultSelector ?? throw new SelectorNotFoundException();
         var grouped = ApplyGroupAndHaving(criteriaSource);
@@ -247,6 +247,11 @@ internal sealed class GroupingStagePlan<T, TKey, TResult> : IGroupByPlan<T, TRes
             projected = projected.Distinct();
         }
 
+        if (!resultOrderSteps.IsEmpty)
+        {
+            projected = ResultOrderHelper.Apply(projected, resultOrderSteps);
+        }
+
         // If skip is 0, avoid adding to the IQueryable, as PaginationEvaluator does.
         if (Skip > 0)
         {
@@ -261,7 +266,7 @@ internal sealed class GroupingStagePlan<T, TKey, TResult> : IGroupByPlan<T, TRes
         return projected;
     }
 
-    public IEnumerable<TResult> Apply(IEnumerable<T> criteriaSource, bool isDistinct)
+    public IEnumerable<TResult> Apply(IEnumerable<T> criteriaSource, bool isDistinct, OneOrMany<ResultOrderStep<TResult>> resultOrderSteps)
     {
         var resultSelector = _resultSelector ?? throw new SelectorNotFoundException();
         var keyFunc = _compiledKeySelector ??= KeySelector.Compile();
@@ -319,6 +324,11 @@ internal sealed class GroupingStagePlan<T, TKey, TResult> : IGroupByPlan<T, TRes
             projected = projected.Distinct();
         }
 
+        if (!resultOrderSteps.IsEmpty)
+        {
+            projected = ResultOrderHelper.Apply(projected, resultOrderSteps);
+        }
+
         if (Skip > 0)
         {
             projected = projected.Skip(Skip);
@@ -368,11 +378,7 @@ internal static class GroupByHelper
         if (!plan.HasResultSelector)
             throw new SelectorNotFoundException();
 
-        var hasOrdering = specification is Specification<T> spec
-            ? !spec.OneOrManyOrderExpressions.IsEmpty
-            : specification.OrderExpressions.Any();
-
-        if (hasOrdering)
+        if (ResultOrderHelper.HasEntityOrdering(specification))
             throw new NotSupportedException("Ordering entities before GroupBy is not supported. Remove entity OrderBy from the specification.");
 
         if (specification.Skip != -1 || specification.Take != -1)
@@ -380,5 +386,8 @@ internal static class GroupByHelper
 
         if (DistinctEvaluator.IsDistinctSpecification(specification) && plan.HasOrdering)
             throw new NotSupportedException("Ordering groups before a distinct grouped projection is not supported. Remove group OrderBy from the specification.");
+
+        if (plan.HasOrdering && ResultOrderHelper.HasOrdering(specification))
+            throw new NotSupportedException("Combining group OrderBy with post-select OrderBy is not supported. Remove either group OrderBy or post-select OrderBy from the specification.");
     }
 }

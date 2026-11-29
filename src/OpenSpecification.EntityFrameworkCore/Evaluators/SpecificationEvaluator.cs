@@ -47,17 +47,21 @@ public class SpecificationEvaluator : ISpecificationEvaluator
         {
             GroupByHelper.Validate(specification, groupByPlan);
             query = GetQuery(query, (ISpecification<T>)specification, evaluateCriteriaOnly: true);
-            return groupByPlan.Apply(query, DistinctEvaluator.IsDistinctSpecification(specification));
+            return groupByPlan.Apply(
+                query,
+                DistinctEvaluator.IsDistinctSpecification(specification),
+                ResultOrderHelper.GetSteps(specification));
         }
 
         if (specification.Selector is null && specification.SelectorMany is null) throw new SelectorNotFoundException();
         if (specification.Selector is not null && specification.SelectorMany is not null) throw new ConcurrentSelectorsException();
 
-        if (DistinctEvaluator.IsDistinctSpecification(specification))
+        if (DistinctEvaluator.IsDistinctSpecification(specification) || ResultOrderHelper.HasOrdering(specification))
         {
-            DistinctEvaluator.ThrowIfOrderedProjection(specification);
+            ResultOrderHelper.ValidateNonGroupedProjection(specification);
             query = GetQuery(query, (ISpecification<T>)specification, evaluateCriteriaOnly: true);
-            return DistinctEvaluator.ApplyDistinctProjection(query, specification);
+            query = ApplyIncludes(query, specification);
+            return ResultOrderHelper.ApplyPostProjection(query, specification);
         }
 
         query = GetQuery(query, (ISpecification<T>)specification);
@@ -77,6 +81,19 @@ public class SpecificationEvaluator : ISpecificationEvaluator
         foreach (var evaluator in evaluators)
         {
             query = evaluator.GetQuery(query, specification);
+        }
+
+        return query;
+    }
+
+    private IQueryable<T> ApplyIncludes<T>(IQueryable<T> query, ISpecification<T> specification) where T : class
+    {
+        foreach (var evaluator in Evaluators)
+        {
+            if (evaluator is IncludeStringEvaluator or IncludeEvaluator)
+            {
+                query = evaluator.GetQuery(query, specification);
+            }
         }
 
         return query;

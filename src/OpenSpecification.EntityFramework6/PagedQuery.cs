@@ -21,10 +21,11 @@ internal static class PagedQuery
         return new PagedResult<TResult>(items, pagination);
     }
 
-    // A projection's total counts the rows its pages hold: one per entity for Select, and surviving groups for an
-    // ordered GroupBy. EF6 refuses Skip on rows that aren't ordered, so SelectMany, Distinct projections, unordered
-    // GroupBy specs, and Distinct GroupBy specs fail fast before any query, on every page, rather than serving page 1
-    // and failing on page 2.
+    // A projection's total counts the rows its pages hold: one per entity for Select, flattened rows for ordered
+    // SelectMany, distinct projected rows for ordered Distinct projections, and surviving groups (or distinct projected
+    // group results) for ordered GroupBy. EF6 refuses Skip on rows that aren't ordered, so unordered SelectMany,
+    // unordered Distinct projections, unordered GroupBy specs, and unordered Distinct GroupBy specs fail fast before
+    // any query, on every page, rather than serving page 1 and failing on page 2.
     internal static Task<PagedResult<TResult>> ToPagedResultAsync<T, TResult>(
       IQueryable<T> criteriaQuery,
       IQueryable<TResult> pageQuery,
@@ -33,22 +34,43 @@ internal static class PagedQuery
       PaginationSettings settings,
       CancellationToken cancellationToken)
     {
+        var hasResultOrdering = ResultOrderHelper.HasOrdering(specification);
+
         if (GroupByHelper.GetPlan(specification) is { } groupByPlan)
         {
             if (DistinctEvaluator.IsDistinctSpecification(specification))
-                throw new NotSupportedException("EF6 can't page a Distinct grouped specification, since it can't Skip distinct projected group rows without ordering them. Evaluate the distinct grouped specification without paging.");
+            {
+                if (!hasResultOrdering)
+                    throw new NotSupportedException("EF6 can't page an unordered Distinct grouped specification, since it can't Skip distinct projected group rows without ordering them. Add a post-select OrderBy to the specification, or evaluate it without paging.");
 
-            if (!groupByPlan.HasOrdering)
-                throw new NotSupportedException("EF6 can't page an unordered grouped specification, since it requires OrderBy before Skip. Add a group OrderBy to the specification, or evaluate it without paging.");
+                return ToPagedResultAsync(groupByPlan.ApplyDistinctCount(criteriaQuery), pageQuery, filter, settings, cancellationToken);
+            }
+
+            if (!groupByPlan.HasOrdering && !hasResultOrdering)
+                throw new NotSupportedException("EF6 can't page an unordered grouped specification, since it requires OrderBy before Skip. Add a group or post-select OrderBy to the specification, or evaluate it without paging.");
 
             return ToPagedResultAsync(groupByPlan.ApplyCount(criteriaQuery), pageQuery, filter, settings, cancellationToken);
         }
 
         if (specification.SelectorMany is not null)
-            throw new NotSupportedException("EF6 can't page a SelectMany specification, since it can't Skip the flattened rows, which a specification can't order. Use a Select specification, or page the entities.");
+        {
+            if (!hasResultOrdering)
+                throw new NotSupportedException("EF6 can't page an unordered SelectMany specification, since it can't Skip flattened rows without ordering them. Add OrderByResult to the specification, use a Select specification, or page the entities.");
+
+            var countQuery = DistinctEvaluator.IsDistinctSpecification(specification)
+                ? criteriaQuery.SelectMany(specification.SelectorMany).Distinct()
+                : criteriaQuery.SelectMany(specification.SelectorMany);
+
+            return ToPagedResultAsync(countQuery, pageQuery, filter, settings, cancellationToken);
+        }
 
         if (DistinctEvaluator.IsDistinctSpecification(specification))
-            throw new NotSupportedException("EF6 can't page a Distinct projection specification, since it can't Skip distinct projected rows without ordering them. Page the entities, or evaluate the distinct projection without paging.");
+        {
+            if (!hasResultOrdering)
+                throw new NotSupportedException("EF6 can't page an unordered Distinct projection specification, since it can't Skip distinct projected rows without ordering them. Add OrderByResult to the specification, page the entities, or evaluate it without paging.");
+
+            return ToPagedResultAsync(criteriaQuery.Select(specification.Selector!).Distinct(), pageQuery, filter, settings, cancellationToken);
+        }
 
         return ToPagedResultAsync(criteriaQuery, pageQuery, filter, settings, cancellationToken);
     }

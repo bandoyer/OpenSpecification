@@ -38,6 +38,16 @@ public interface IGroupedResultSpecificationBuilder<T, TResult>
     Specification<T, TResult> Specification { get; }
 }
 
+/// <summary>
+/// Represents an ordered grouped result specification builder after post-select <c>OrderBy</c> or <c>OrderByDescending</c>.
+/// </summary>
+/// <typeparam name="T">The type of the entity.</typeparam>
+/// <typeparam name="TResult">The type of the projected result.</typeparam>
+public interface IOrderedGroupedResultSpecificationBuilder<T, TResult>
+    : IGroupedResultSpecificationBuilder<T, TResult>
+{
+}
+
 internal class GroupedSpecificationBuilder<T, TKey, TResult>
     : IGroupedSpecificationBuilder<T, TKey, TResult>
 {
@@ -68,7 +78,7 @@ internal sealed class OrderedGroupedSpecificationBuilder<T, TKey, TResult>
     }
 }
 
-internal sealed class GroupedResultSpecificationBuilder<T, TResult>
+internal class GroupedResultSpecificationBuilder<T, TResult>
     : IGroupedResultSpecificationBuilder<T, TResult>
 {
     public Specification<T, TResult> Specification { get; }
@@ -76,5 +86,17 @@ internal sealed class GroupedResultSpecificationBuilder<T, TResult>
     public GroupedResultSpecificationBuilder(Specification<T, TResult> specification)
     {
         Specification = specification;
+    }
+}
+
+internal sealed class OrderedGroupedResultSpecificationBuilder<T, TResult>
+    : GroupedResultSpecificationBuilder<T, TResult>, IOrderedGroupedResultSpecificationBuilder<T, TResult>
+{
+    internal bool IsChainDiscarded { get; }
+
+    public OrderedGroupedResultSpecificationBuilder(Specification<T, TResult> specification, bool isChainDiscarded = false)
+        : base(specification)
+    {
+        IsChainDiscarded = isChainDiscarded;
     }
 }

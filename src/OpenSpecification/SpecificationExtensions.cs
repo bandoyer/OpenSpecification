@@ -25,6 +25,7 @@ public static class SpecificationExtensions
         newSpec.PostProcessingAction = projectionSpec.PostProcessingAction;
         newSpec.IsDistinct = projectionSpec.IsDistinct;
         newSpec.GroupByPlan = projectionSpec.GroupByPlan?.Clone();
+        newSpec.SetResultOrderSteps(projectionSpec.CloneResultOrderSteps());
         return newSpec;
     }
 }
