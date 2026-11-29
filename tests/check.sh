@@ -57,7 +57,7 @@ if [[ -n $filter ]]; then
   fi
   for target in "${targets[@]}"; do
     echo "=== dotnet test $target --framework net10.0 --filter $filter"
-    flock "$lock" dotnet test "$target" --framework net10.0 --filter "$filter"
+    flock --close "$lock" dotnet test "$target" --framework net10.0 --filter "$filter"
   done
   exit 0
 fi
@@ -72,10 +72,13 @@ echo "=== dotnet build ci.slnf --configuration Release"
 dotnet build "$root/ci.slnf" --configuration Release
 
 echo "=== dotnet test ci.slnf --framework net10.0"
-flock "$lock" dotnet test "$root/ci.slnf" --configuration Release --no-build --framework net10.0
+flock --close "$lock" dotnet test "$root/ci.slnf" --configuration Release --no-build --framework net10.0
 
 echo "=== tests/package-contents.sh"
 "$root/tests/package-contents.sh"
+
+echo "=== tests/spec-sql-lock.sh"
+"$root/tests/spec-sql-lock.sh"
 
 for test in "$root"/.agents/skills/verify-specification/tests/*.sh; do
   echo "=== ${test#"$root"/}"
