@@ -496,6 +496,80 @@ public class SpecificationEvaluatorTests(TestFactory factory) : IntegrationTest(
         sql.Should().Contain("tenant");
     }
 
+    [Fact]
+    public void DerivedEvaluatorOverride_IsHonoredForOrderByResultProjection()
+    {
+        var evaluator = new TenantFilteringEvaluator();
+        var spec = new Specification<Country, string?>();
+        spec.Query.Select(x => x.Name);
+        spec.Query.OrderByResult(x => x);
+
+        var sql = evaluator.GetQuery(DbContext.Countries, spec).ToQueryString();
+
+        sql.Should().Contain("ORDER BY");
+        sql.Should().Contain("tenant");
+    }
+
+    [Fact]
+    public void CustomNonCriteriaEvaluator_RunsInRegisteredOrder_ForPostProjectionOrderingAndDistinct()
+    {
+        var calls = new List<string>();
+        var customNonCriteria = new RecordingNonCriteriaEvaluator("custom", calls);
+        var trailingCriteria = new RecordingCriteriaEvaluator("trailing", calls);
+        var evaluator = new SpecificationEvaluator(
+        [
+            WhereEvaluator.Instance,
+            DistinctEvaluator.Instance,
+            customNonCriteria,
+            IncludeEvaluator.Instance,
+            OrderEvaluator.Instance,
+            PaginationEvaluator.Instance,
+            trailingCriteria,
+        ]);
+
+        var orderedSpec = new Specification<Company, Company>();
+        orderedSpec.Query.Include(c => c.Country).Skip(1).Take(2).Select(c => c);
+        orderedSpec.Query.OrderByResult(c => c.Id);
+
+        var orderedSql = evaluator.GetQuery(DbContext.Companies, orderedSpec).ToQueryString();
+        calls.Should().Equal("custom", "trailing");
+        orderedSql.Should().Contain("ORDER BY");
+
+        calls.Clear();
+        var distinctSpec = new Specification<Company, Company>();
+        distinctSpec.Query.Include(c => c.Country).Distinct().Select(c => c);
+
+        evaluator.GetQuery(DbContext.Companies, distinctSpec).ToQueryString();
+        calls.Should().Equal("custom", "trailing");
+
+        // Criteria-only evaluation (CountAsync) must still exclude non-criteria evaluators.
+        calls.Clear();
+        evaluator.GetQuery(DbContext.Companies, (ISpecification<Company>)orderedSpec, evaluateCriteriaOnly: true);
+        calls.Should().Equal("trailing");
+    }
+
+    private sealed class RecordingNonCriteriaEvaluator(string name, List<string> calls) : IEvaluator
+    {
+        public bool IsCriteriaEvaluator => false;
+
+        public IQueryable<T> GetQuery<T>(IQueryable<T> query, ISpecification<T> specification) where T : class
+        {
+            calls.Add(name);
+            return query;
+        }
+    }
+
+    private sealed class RecordingCriteriaEvaluator(string name, List<string> calls) : IEvaluator
+    {
+        public bool IsCriteriaEvaluator => true;
+
+        public IQueryable<T> GetQuery<T>(IQueryable<T> query, ISpecification<T> specification) where T : class
+        {
+            calls.Add(name);
+            return query;
+        }
+    }
+
     private sealed class TenantFilteringEvaluator : SpecificationEvaluator
     {
         public override IQueryable<T> GetQuery<T>(IQueryable<T> query, ISpecification<T> specification, bool evaluateCriteriaOnly = false)

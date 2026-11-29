@@ -363,6 +363,59 @@ public class InMemorySpecificationEvaluatorTests
         spec.IsSatisfiedBy(new Customer(1, "a", "b")).Should().BeFalse();
     }
 
+    [Fact]
+    public void Evaluate_RunsCustomNonCriteriaEvaluator_ForPostProjectionOrderingAndDistinct()
+    {
+        var calls = new List<string>();
+        var customNonCriteria = new RecordingNonCriteriaMemoryEvaluator("custom", calls);
+        var evaluator = new InMemorySpecificationEvaluator(
+        [
+            WhereEvaluator.Instance,
+            DistinctEvaluator.Instance,
+            customNonCriteria,
+            OrderEvaluator.Instance,
+            PaginationEvaluator.Instance,
+        ]);
+
+        var customers = new List<Customer>
+        {
+            new(2, "B", "Last"),
+            new(1, "A", "Last"),
+            new(3, "A", "Last"),
+        };
+
+        var orderedSpec = new Specification<Customer, string>();
+        orderedSpec.Query.Select(x => x.FirstName);
+        orderedSpec.Query.OrderByResult(x => x);
+
+        evaluator.Evaluate(customers, orderedSpec).Should().Equal("A", "A", "B");
+        calls.Should().Equal("custom");
+
+        calls.Clear();
+        var distinctSpec = new Specification<Customer, string>();
+        distinctSpec.Query.Distinct().Select(x => x.FirstName);
+
+        evaluator.Evaluate(customers, distinctSpec).Should().Equal("B", "A");
+        calls.Should().Equal("custom");
+    }
+
+    private sealed class RecordingNonCriteriaMemoryEvaluator(string name, List<string> calls) : IEvaluator, IInMemoryEvaluator
+    {
+        public bool IsCriteriaEvaluator => false;
+
+        public IQueryable<T> GetQuery<T>(IQueryable<T> query, ISpecification<T> specification) where T : class
+        {
+            calls.Add(name);
+            return query;
+        }
+
+        public IEnumerable<T> Evaluate<T>(IEnumerable<T> query, ISpecification<T> specification)
+        {
+            calls.Add(name);
+            return query;
+        }
+    }
+
     private class SpecificationEvaluatorDerived : InMemorySpecificationEvaluator
     {
         public SpecificationEvaluatorDerived()

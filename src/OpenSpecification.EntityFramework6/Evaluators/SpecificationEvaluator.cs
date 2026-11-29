@@ -3,6 +3,9 @@
 /// <inheritdoc/>
 public class SpecificationEvaluator : ISpecificationEvaluator
 {
+    [ThreadStatic]
+    private static object? _projectionInputSpecification;
+
     // Will use singleton for default configuration. Yet, it can be instantiated if necessary, with default or provided evaluators.
     public static SpecificationEvaluator Default { get; } = new SpecificationEvaluator();
 
@@ -48,8 +51,7 @@ public class SpecificationEvaluator : ISpecificationEvaluator
         if (DistinctEvaluator.IsDistinctSpecification(specification) || ResultOrderHelper.HasOrdering(specification))
         {
             ResultOrderHelper.ValidateNonGroupedProjection(specification);
-            query = GetQuery(query, (ISpecification<T>)specification, evaluateCriteriaOnly: true);
-            query = ApplyIncludes(query, specification);
+            query = EvaluateProjectionInput(query, (ISpecification<T>)specification);
             return ResultOrderHelper.ApplyPostProjection(query, specification);
         }
 
@@ -65,9 +67,35 @@ public class SpecificationEvaluator : ISpecificationEvaluator
     {
         if (specification is null) throw new ArgumentNullException(nameof(specification));
 
-        var evaluators = evaluateCriteriaOnly ? Evaluators.Where(x => x.IsCriteriaEvaluator) : Evaluators;
+        if (evaluateCriteriaOnly)
+        {
+            foreach (var evaluator in Evaluators)
+            {
+                if (evaluator.IsCriteriaEvaluator)
+                {
+                    query = evaluator.GetQuery(query, specification);
+                }
+            }
 
-        foreach (var evaluator in evaluators)
+            return query;
+        }
+
+        if (ReferenceEquals(specification, _projectionInputSpecification))
+        {
+            foreach (var evaluator in Evaluators)
+            {
+                if (IsDeferredProjectionTailEvaluator(evaluator))
+                {
+                    continue;
+                }
+
+                query = evaluator.GetQuery(query, specification);
+            }
+
+            return query;
+        }
+
+        foreach (var evaluator in Evaluators)
         {
             query = evaluator.GetQuery(query, specification);
         }
@@ -75,16 +103,20 @@ public class SpecificationEvaluator : ISpecificationEvaluator
         return query;
     }
 
-    private IQueryable<T> ApplyIncludes<T>(IQueryable<T> query, ISpecification<T> specification) where T : class
+    private IQueryable<T> EvaluateProjectionInput<T>(IQueryable<T> query, ISpecification<T> specification) where T : class
     {
-        foreach (var evaluator in Evaluators)
+        var previous = _projectionInputSpecification;
+        _projectionInputSpecification = specification;
+        try
         {
-            if (evaluator is IncludeStringEvaluator or IncludeEvaluator)
-            {
-                query = evaluator.GetQuery(query, specification);
-            }
+            return GetQuery(query, specification, evaluateCriteriaOnly: false);
         }
-
-        return query;
+        finally
+        {
+            _projectionInputSpecification = previous;
+        }
     }
+
+    private static bool IsDeferredProjectionTailEvaluator(IEvaluator evaluator)
+        => evaluator is DistinctEvaluator or OrderEvaluator or OpenSpecification.OrderEvaluator or PaginationEvaluator;
 }
