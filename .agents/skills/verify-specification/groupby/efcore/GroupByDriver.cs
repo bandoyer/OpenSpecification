@@ -1,11 +1,12 @@
-// Drives #99, #100, and #101's GroupBy support through the EF Core provider and In-Memory evaluator:
-// single-key and composite-key grouped projections, Having, strongly typed OrderBy/ThenBy,
-// group Skip/Take, post-group Distinct, grouped PagedListAsync/ToPagedListAsync,
+// Drives #99, #100, #101, and #96's GroupBy support through the EF Core provider and In-Memory evaluator:
+// single-key and composite-key grouped projections, 2-argument GroupBy(keySelector, resultSelector) shorthand,
+// Having, strongly typed OrderBy/ThenBy, group Skip/Take, post-group Distinct, grouped PagedListAsync/ToPagedListAsync,
 // PostProcessingAction (list-only), EnableCache/WithCacheKey, builder/evaluator conflict validation,
 // WithProjectionOf cloning, custom evaluator inheritance, IsSatisfiedBy/upcast criteria-only behavior,
 // and 10.x contract checks.
 using System.Data.Common;
 using System.Globalization;
+using System.Linq.Expressions;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -76,6 +77,7 @@ static class GroupByDriver
         await RunPostProcessingAndCache(options);
         await RunValidationAndConflicts(options, sqlLog);
         await RunCompositionAndCustomEvaluators(options, sqlLog);
+        await RunShorthandOverload(options, sqlLog);
     }
 
     private static void RunContractSurface()
@@ -872,6 +874,221 @@ static class GroupByDriver
         Console.WriteLine($"composition-and-custom-evaluator: composed=[{string.Join(",", composedSql)}]; noLeak={composedSql.SequenceEqual(["Cat-1", "Cat-2"]) && composedMem.SequenceEqual(["Cat-1", "Cat-2"]) && templateMutated.SequenceEqual(["MUTATED:Cat-1", "MUTATED:Cat-2"])}; composedConflicts={composedConflictsOk}; customEf=[{string.Join(",", customEfList)}]; customMem=[{string.Join(",", customMemList)}]; upcast={upcastCount}/{upcastAny}/hasGroupBy={upcastHasGroupBy}; isSatisfiedBy={satisfied}");
     }
 
+    private static async Task RunShorthandOverload(DbContextOptions<GroupByContext> options, SqlCaptureInterceptor sqlLog)
+    {
+        var allCatSpec = new Specification<Product, CategorySummary>();
+        allCatSpec.Query
+            .Where(p => p.Price >= 10)
+            .GroupBy(
+                p => p.Category,
+                g => new CategorySummary
+                {
+                    Category = g.Key,
+                    Count = g.Count(),
+                    Sum = g.Sum(p => p.Price),
+                    Min = g.Min(p => p.Price),
+                    Max = g.Max(p => p.Price),
+                    Avg = g.Average(p => p.Price),
+                });
+
+        var singleGroupSpec = new SingleResultSpecification<Product, CategorySummary>();
+        singleGroupSpec.Query
+            .Where(p => p.Company!.Name == "Beta" && p.Category == "Cat-1")
+            .GroupBy(
+                p => p.Category,
+                g => new CategorySummary { Category = g.Key, Count = g.Count(), Sum = g.Sum(p => p.Price) });
+
+        var anonCompositeSpec = new Specification<Product, CompositeSummary>();
+        anonCompositeSpec.Query
+            .GroupBy(
+                p => new { CompanyName = p.Company!.Name, p.Category },
+                g => new CompositeSummary { CompanyName = g.Key.CompanyName, Category = g.Key.Category, Count = g.Count(), Sum = g.Sum(p => p.Price) });
+
+        var dtoCompositeSpec = new Specification<Product, CompositeSummary>();
+        dtoCompositeSpec.Query
+            .GroupBy(
+                p => new CompositeKey { CompanyName = p.Company!.Name, Category = p.Category },
+                g => new CompositeSummary { CompanyName = g.Key.CompanyName, Category = g.Key.Category, Count = g.Count(), Sum = g.Sum(p => p.Price) });
+
+        var distinctSliceSpec = new Specification<Product, int>();
+        var distinctResultBuilder = distinctSliceSpec.Query
+            .GroupBy(p => new { CompanyName = p.Company!.Name, p.Category }, g => g.Count());
+        distinctResultBuilder.Distinct().Skip(1).Take(1);
+
+        var plainSkipSpec = new Specification<Product, int>();
+        plainSkipSpec.Query
+            .GroupBy(p => new { CompanyName = p.Company!.Name, p.Category }, g => g.Count())
+            .Skip(1);
+
+        var distinctOnlySpec = new Specification<Product, int>();
+        distinctOnlySpec.Query
+            .GroupBy(p => new { CompanyName = p.Company!.Name, p.Category }, g => g.Count())
+            .Distinct();
+
+        var postCacheSpec = new SingleResultSpecification<Product, string>();
+        var postCacheBuilder = postCacheSpec.Query
+            .Where(p => p.Company!.Name == "Beta" && p.Category == "Cat-1")
+            .GroupBy(p => p.Category, g => g.Key)
+            .PostProcessingAction(items => items.Select(x => $"POST:{x}"))
+            .EnableCache("ShorthandCat", "Beta", 1);
+
+        var withKeySpec = new Specification<Product, string>();
+        withKeySpec.Query
+            .GroupBy(p => p.Category, g => g.Key)
+            .WithCacheKey("ShorthandKey");
+
+        var sourceAlpha = new Specification<Product>();
+        sourceAlpha.Query.Where(p => p.Company!.Name == "Alpha");
+        var templateSpec = new Specification<Product, CategorySummary>();
+        templateSpec.Query.GroupBy(
+            p => p.Category,
+            g => new CategorySummary { Category = g.Key, Count = g.Count(), Sum = g.Sum(p => p.Price) });
+        var composedSpec = sourceAlpha.WithProjectionOf(templateSpec);
+
+        // Atomic null-argument checks: none may mutate GroupByPlan, so subsequent valid GroupBy succeeds.
+        var nullBuilderOk = ThrowsArgNull("builder", () =>
+            ((ISpecificationBuilder<Product, string>)null!).GroupBy(p => p.Category, g => g.Key));
+
+        var reuseAfterNullKey = new Specification<Product, string>();
+        var nullKeyOk = ThrowsArgNull("keySelector", () =>
+            reuseAfterNullKey.Query.GroupBy<Product, string, string>(null!, g => g.Key));
+        reuseAfterNullKey.Query.GroupBy(p => p.Category, g => g.Key);
+
+        var reuseAfterNullResult = new Specification<Product, string>();
+        Expression<Func<IGrouping<string, Product>, string>>? nullResultExpr = null;
+        var nullResultOk = ThrowsArgNull("resultSelector", () =>
+            reuseAfterNullResult.Query.GroupBy(p => p.Category, nullResultExpr!));
+        reuseAfterNullResult.Query.GroupBy(p => p.Category, g => g.Key);
+
+        // Duplicate GroupBy across 2-arg/2-arg, 1-arg/2-arg, and 2-arg/1-arg preserves first plan.
+        var dup22 = new Specification<Product, string>();
+        dup22.Query.GroupBy(p => p.Category, g => g.Key);
+        var dup22Threw = Throws<DuplicateGroupByException>(() => dup22.Query.GroupBy(p => p.Name, g => g.Key));
+
+        var dup12 = new Specification<Product, string>();
+        dup12.Query.GroupBy(p => p.Category).Select(g => g.Key);
+        var dup12Threw = Throws<DuplicateGroupByException>(() => dup12.Query.GroupBy(p => p.Name, g => g.Key));
+
+        var dup21 = new Specification<Product, string>();
+        dup21.Query.GroupBy(p => p.Category, g => g.Key);
+        var dup21Threw = Throws<DuplicateGroupByException>(() => dup21.Query.GroupBy(p => p.Name));
+
+        // Fail-fast conflicts and ignored Include.
+        var mixedSelectSpec = new Specification<Product, string>();
+        mixedSelectSpec.Query.Select(p => p.Category);
+        mixedSelectSpec.Query.GroupBy(p => p.Category, g => g.Key);
+
+        var mixedSelectManySpec = new Specification<Product, string>();
+        mixedSelectManySpec.Query.GroupBy(p => p.Category, g => g.Key);
+        mixedSelectManySpec.Query.SelectMany(p => new[] { p.Category });
+
+        var preOrderSpec = new Specification<Product, string>();
+        preOrderSpec.Query.OrderBy(p => p.Name).GroupBy(p => p.Category, g => g.Key);
+
+        var preSkipSpec = new Specification<Product, string>();
+        preSkipSpec.Query.Skip(1).GroupBy(p => p.Category, g => g.Key);
+
+        var preTakeSpec = new Specification<Product, string>();
+        preTakeSpec.Query.Take(1).GroupBy(p => p.Category, g => g.Key);
+
+        var includeIgnoredSpec = new Specification<Product, string>();
+        includeIgnoredSpec.Query.Include(p => p.Company).Include("Company").GroupBy(p => p.Category, g => g.Key);
+
+        await using var db = new GroupByContext(options);
+        var repo = new ProductRepository(db);
+        var factoryRepo = new ProductFactoryRepository(new SimpleFactory(options));
+        var activeEntities = await db.Products.Include(p => p.Company).AsNoTracking().ToListAsync();
+
+        var repoList = (await repo.ListAsync(allCatSpec)).OrderBy(x => x.Category, StringComparer.Ordinal).ToList();
+        var dbSetList = (await db.Products.ToListAsync(allCatSpec)).OrderBy(x => x.Category, StringComparer.Ordinal).ToList();
+        var dbSetEnum = (await db.Products.ToEnumerableAsync(allCatSpec)).OrderBy(x => x.Category, StringComparer.Ordinal).ToList();
+        var withSpecList = (await db.Products.WithSpecification(allCatSpec).ToListAsync()).OrderBy(x => x.Category, StringComparer.Ordinal).ToList();
+        var repoStream = new List<CategorySummary>();
+        await foreach (var item in repo.AsAsyncEnumerable(allCatSpec)) repoStream.Add(item);
+        var factoryStream = new List<CategorySummary>();
+        await foreach (var item in factoryRepo.AsAsyncEnumerable(allCatSpec)) factoryStream.Add(item);
+        var dbSetStream = new List<CategorySummary>();
+        await foreach (var item in db.Products.AsAsyncEnumerable(allCatSpec)) dbSetStream.Add(item);
+        var memAll = allCatSpec.Evaluate(activeEntities).OrderBy(x => x.Category, StringComparer.Ordinal).ToList();
+
+        var first = await repo.FirstOrDefaultAsync(singleGroupSpec);
+        var single = await repo.SingleOrDefaultAsync(singleGroupSpec);
+
+        var pagedRepo = await repo.PagedListAsync(allCatSpec, new PagingFilter { Page = 1, PageSize = 1 });
+        var pagedDbSet = await db.Products.ToPagedListAsync(distinctOnlySpec, new PagingFilter { Page = 1, PageSize = 2 });
+        var pagedOk = pagedRepo.Pagination is { TotalItems: 2, TotalPages: 2 } && pagedRepo.Items.Count == 1
+            && pagedDbSet.Pagination is { TotalItems: 2, TotalPages: 1 } && pagedDbSet.Items.OrderBy(x => x).SequenceEqual([1, 2]);
+
+        var anonList = (await repo.ListAsync(anonCompositeSpec)).OrderBy(x => x.CompanyName, StringComparer.Ordinal).ThenBy(x => x.Category, StringComparer.Ordinal).ToList();
+        var dtoList = (await repo.ListAsync(dtoCompositeSpec)).OrderBy(x => x.CompanyName, StringComparer.Ordinal).ThenBy(x => x.Category, StringComparer.Ordinal).ToList();
+        var memAnon = anonCompositeSpec.Evaluate(activeEntities).OrderBy(x => x.CompanyName, StringComparer.Ordinal).ThenBy(x => x.Category, StringComparer.Ordinal).ToList();
+        var memDto = dtoCompositeSpec.Evaluate(activeEntities).OrderBy(x => x.CompanyName, StringComparer.Ordinal).ThenBy(x => x.Category, StringComparer.Ordinal).ToList();
+
+        var postStream = new List<string>();
+        await foreach (var item in repo.AsAsyncEnumerable(postCacheSpec)) postStream.Add(item);
+        var postChainOk = distinctResultBuilder.Specification == distinctSliceSpec
+            && postCacheBuilder.Specification == postCacheSpec
+            && postCacheBuilder is not ISpecificationBuilder<Product, string>
+            && postCacheBuilder is not IGroupedSpecificationBuilder<Product, string, string>
+            && (await repo.ListAsync(distinctOnlySpec)).OrderBy(x => x).SequenceEqual([1, 2])
+            && (await repo.ListAsync(plainSkipSpec)).Count == 3
+            && plainSkipSpec.Evaluate(activeEntities).Count() == 3
+            && (await repo.ListAsync(distinctSliceSpec)).Count == 1
+            && distinctSliceSpec.Evaluate(activeEntities).Count() == 1
+            && (await repo.ListAsync(postCacheSpec)).Single() == "POST:Cat-1"
+            && (await repo.FirstOrDefaultAsync(postCacheSpec)) == "Cat-1"
+            && (await repo.SingleOrDefaultAsync(postCacheSpec)) == "Cat-1"
+            && postStream.Single() == "Cat-1"
+            && postCacheSpec.CacheKey == "ShorthandCat-Beta-1" && postCacheSpec.CacheEnabled
+            && withKeySpec.CacheKey == "ShorthandKey" && withKeySpec.CacheEnabled;
+
+        var composedSql = (await repo.ListAsync(composedSpec)).OrderBy(x => x.Category, StringComparer.Ordinal).ToList();
+        var composedMem = composedSpec.Evaluate(activeEntities).OrderBy(x => x.Category, StringComparer.Ordinal).ToList();
+        var composedOk = composedSql.Select(x => $"{x.Category}:{x.Sum}").SequenceEqual(["Cat-1:40", "Cat-2:60"])
+            && composedMem.Select(x => $"{x.Category}:{x.Sum}").SequenceEqual(["Cat-1:40", "Cat-2:60"]);
+
+        var nullAtomicOk = nullBuilderOk && nullKeyOk && nullResultOk
+            && (await repo.ListAsync(reuseAfterNullKey)).OrderBy(x => x, StringComparer.Ordinal).SequenceEqual(["Cat-1", "Cat-2"])
+            && (await repo.ListAsync(reuseAfterNullResult)).OrderBy(x => x, StringComparer.Ordinal).SequenceEqual(["Cat-1", "Cat-2"]);
+
+        var dupOk = dup22Threw && dup12Threw && dup21Threw
+            && dup22.Evaluate(activeEntities).OrderBy(x => x, StringComparer.Ordinal).SequenceEqual(["Cat-1", "Cat-2"])
+            && dup12.Evaluate(activeEntities).OrderBy(x => x, StringComparer.Ordinal).SequenceEqual(["Cat-1", "Cat-2"])
+            && dup21.Evaluate(activeEntities).OrderBy(x => x, StringComparer.Ordinal).SequenceEqual(["Cat-1", "Cat-2"]);
+
+        sqlLog.Clear();
+        var conflictsOk = Throws<ConcurrentSelectorsException>(() => mixedSelectSpec.Evaluate(activeEntities).ToList())
+            && await ThrowsAsync<ConcurrentSelectorsException>(() => repo.ListAsync(mixedSelectSpec))
+            && Throws<ConcurrentSelectorsException>(() => mixedSelectManySpec.Evaluate(activeEntities).ToList())
+            && await ThrowsAsync<ConcurrentSelectorsException>(() => repo.ListAsync(mixedSelectManySpec))
+            && Throws<NotSupportedException>(() => preOrderSpec.Evaluate(activeEntities).ToList())
+            && await ThrowsAsync<NotSupportedException>(() => repo.ListAsync(preOrderSpec))
+            && Throws<NotSupportedException>(() => preSkipSpec.Evaluate(activeEntities).ToList())
+            && await ThrowsAsync<NotSupportedException>(() => repo.ListAsync(preSkipSpec))
+            && Throws<NotSupportedException>(() => preTakeSpec.Evaluate(activeEntities).ToList())
+            && await ThrowsAsync<NotSupportedException>(() => repo.ListAsync(preTakeSpec));
+        var conflictSqlCount = sqlLog.Commands.Count;
+
+        var includeIgnoredOk = (await repo.ListAsync(includeIgnoredSpec)).OrderBy(x => x, StringComparer.Ordinal).SequenceEqual(["Cat-1", "Cat-2"])
+            && includeIgnoredSpec.Evaluate(activeEntities).OrderBy(x => x, StringComparer.Ordinal).SequenceEqual(["Cat-1", "Cat-2"]);
+
+        var singleStr = string.Join(",", repoList.Select(FormatCat));
+        var surfacesMatch = singleStr == string.Join(",", dbSetList.Select(FormatCat))
+            && singleStr == string.Join(",", dbSetEnum.Select(FormatCat))
+            && singleStr == string.Join(",", withSpecList.Select(FormatCat))
+            && singleStr == string.Join(",", repoStream.OrderBy(x => x.Category, StringComparer.Ordinal).Select(FormatCat))
+            && singleStr == string.Join(",", factoryStream.OrderBy(x => x.Category, StringComparer.Ordinal).Select(FormatCat))
+            && singleStr == string.Join(",", dbSetStream.OrderBy(x => x.Category, StringComparer.Ordinal).Select(FormatCat))
+            && singleStr == string.Join(",", memAll.Select(FormatCat));
+
+        var anonStr = string.Join(",", anonList.Select(FormatComp));
+        var compositeMatch = anonStr == string.Join(",", dtoList.Select(FormatComp))
+            && anonStr == string.Join(",", memAnon.Select(FormatComp))
+            && anonStr == string.Join(",", memDto.Select(FormatComp));
+
+        Console.WriteLine($"groupby-shorthand: single=[{singleStr}]; surfacesMatch={surfacesMatch}; first={first?.Category}:{first?.Sum}; singleRes={single?.Category}:{single?.Sum}; paged={pagedOk}; composite=[{anonStr}]; compositeMatch={compositeMatch}; postChain={postChainOk}; composed={composedOk}; nullAtomic={nullAtomicOk}; dup={dupOk}; conflicts={conflictsOk}/sql={conflictSqlCount}; includeIgnored={includeIgnoredOk}");
+    }
+
     private static string FormatCat(CategorySummary s)
         => string.Create(CultureInfo.InvariantCulture, $"{s.Category}:{s.Count}/{s.Sum}/{s.Min}/{s.Max}/{s.Avg:0}");
 
@@ -882,6 +1099,12 @@ static class GroupByDriver
     {
         try { action(); return false; }
         catch (TEx) { return true; }
+    }
+
+    private static bool ThrowsArgNull(string paramName, Action action)
+    {
+        try { action(); return false; }
+        catch (ArgumentNullException ex) { return ex.ParamName == paramName; }
     }
 
     private static bool ThrowsArgument(Action action) => Throws<ArgumentException>(action);

@@ -582,4 +582,106 @@ public class GroupByInMemoryTests
         Action evalMutatedTemplate = () => template.Evaluate(orders);
         evalMutatedTemplate.Should().Throw<DuplicateOrderChainException>();
     }
+
+    [Fact]
+    public void GroupByShorthand_EvaluatesSingleAndCompositeKeys_WithPostProjectionChainingAndWithProjectionOf()
+    {
+        var orders = new List<Order>
+        {
+            new(1, "North", "Cat-A", 10, "t1"),
+            new(2, "North", "Cat-A", 30, "t2"),
+            new(3, "North", "Cat-B", 20, "t3"),
+            new(4, "North", "Cat-B", 40, "t4"),
+            new(5, "South", "Cat-A", 50, "t5"),
+            new(6, "North", "Other", 99, "t6"),
+        };
+
+        var singleSpec = new Specification<Order, CategoryAggregate>();
+        singleSpec.Query
+            .Where(o => o.Region == "North")
+            .Search(o => o.Category, "Cat-%")
+            .Include(o => o.Tag!)
+            .Include("Tag")
+            .GroupBy(
+                o => o.Category,
+                g => new CategoryAggregate(
+                    g.Key,
+                    g.Count(),
+                    g.Sum(o => o.Amount),
+                    g.Min(o => o.Amount),
+                    g.Max(o => o.Amount),
+                    g.Average(o => o.Amount)));
+
+        singleSpec.Evaluate(orders).OrderBy(x => x.Category, StringComparer.Ordinal).Should().Equal(
+            new CategoryAggregate("Cat-A", 2, 40, 10, 30, 20),
+            new CategoryAggregate("Cat-B", 2, 60, 20, 40, 30));
+
+        var anonComposite = new Specification<Order, string>();
+        anonComposite.Query.GroupBy(
+            o => new { o.Region, o.Category },
+            g => $"{g.Key.Region}/{g.Key.Category}:{g.Count()}/{g.Sum(x => x.Amount)}");
+
+        var recordComposite = new Specification<Order, string>();
+        recordComposite.Query.GroupBy(
+            o => new CompositeKey { Region = o.Region, Category = o.Category },
+            g => $"{g.Key.Region}/{g.Key.Category}:{g.Count()}/{g.Sum(x => x.Amount)}");
+
+        anonComposite.Evaluate(orders).OrderBy(x => x, StringComparer.Ordinal)
+            .Should().Equal("North/Cat-A:2/40", "North/Cat-B:2/60", "North/Other:1/99", "South/Cat-A:1/50");
+        recordComposite.Evaluate(orders).OrderBy(x => x, StringComparer.Ordinal)
+            .Should().Equal("North/Cat-A:2/40", "North/Cat-B:2/60", "North/Other:1/99", "South/Cat-A:1/50");
+
+        var emptySpec = new Specification<Order, int>();
+        emptySpec.Query.GroupBy(o => o.Category, g => g.Count());
+        emptySpec.Evaluate([]).Should().BeEmpty();
+
+        // WithProjectionOf clones the 2-arg GroupBy plan without leaking later post-projection mutations.
+        var source = new Specification<Order>();
+        source.Query.Where(o => o.Region == "North");
+
+        var template = new Specification<Order, int>();
+        var templateResult = template.Query
+            .GroupBy(o => o.Category, g => g.Count())
+            .Distinct();
+        var composed = source.WithProjectionOf(template);
+        templateResult.Take(1);
+
+        composed.Evaluate(orders).OrderBy(x => x).Should().Equal(1, 2);
+        template.Evaluate(orders).Should().HaveCount(1);
+    }
+
+    [Fact]
+    public void GroupByShorthand_FailsFastOnConflictingSelectorsAndPreGroupOrderOrPaging()
+    {
+        var orders = new List<Order> { new(1, "North", "Cat-A", 10) };
+
+        var withSelect = new Specification<Order, string>();
+        withSelect.Query.Select(o => o.Category);
+        withSelect.Query.GroupBy(o => o.Category, g => g.Key);
+
+        var withSelectMany = new Specification<Order, string>();
+        withSelectMany.Query.GroupBy(o => o.Category, g => g.Key);
+        withSelectMany.Query.SelectMany(o => new[] { o.Category });
+
+        var withPreOrder = new Specification<Order, string>();
+        withPreOrder.Query.OrderBy(o => o.Amount).GroupBy(o => o.Category, g => g.Key);
+
+        var withPreSkip = new Specification<Order, string>();
+        withPreSkip.Query.Skip(1).GroupBy(o => o.Category, g => g.Key);
+
+        var withPreTake = new Specification<Order, string>();
+        withPreTake.Query.Take(1).GroupBy(o => o.Category, g => g.Key);
+
+        Action a1 = () => withSelect.Evaluate(orders);
+        Action a2 = () => withSelectMany.Evaluate(orders);
+        Action a3 = () => withPreOrder.Evaluate(orders);
+        Action a4 = () => withPreSkip.Evaluate(orders);
+        Action a5 = () => withPreTake.Evaluate(orders);
+
+        a1.Should().Throw<ConcurrentSelectorsException>();
+        a2.Should().Throw<ConcurrentSelectorsException>();
+        a3.Should().Throw<NotSupportedException>();
+        a4.Should().Throw<NotSupportedException>();
+        a5.Should().Throw<NotSupportedException>();
+    }
 }

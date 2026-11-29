@@ -1,5 +1,5 @@
-// Negative compile-time checks for #99, #100, and #101's isolated grouped builder stages. Every marked line must fail to compile:
-// - GROUPBY_ON_ENTITY: Query.GroupBy(...) is unavailable on ISpecificationBuilder<T>.
+// Negative compile-time checks for #99, #100, #101, and #96's isolated grouped builder stages. Every marked line must fail to compile:
+// - GROUPBY_ON_ENTITY / GROUPBY2_ON_ENTITY: Query.GroupBy(...) (1-arg and 2-arg) are unavailable on ISpecificationBuilder<T>.
 // - WHERE_AFTER_GROUPBY / INCLUDE_AFTER_GROUPBY / ORDERBY_ENTITY_AFTER_GROUPBY / SELECT_ENTITY_AFTER_GROUPBY:
 //   entity-stage clauses are unreachable on IGroupedSpecificationBuilder<T, TKey, TResult>.
 // - THENBY_WITHOUT_ORDERBY / THENBYDESC_WITHOUT_ORDERBY:
@@ -13,6 +13,8 @@
 // - WHERE_AFTER_ORDERED_GROUPBY / INCLUDE_AFTER_ORDERED_GROUPBY / SELECT_ENTITY_AFTER_ORDERED_GROUPBY:
 //   entity-stage clauses remain unreachable on IOrderedGroupedSpecificationBuilder<T, TKey, TResult>.
 // - SECOND_SELECT_AFTER_RESULT: a second Select(...) is unreachable on IGroupedResultSpecificationBuilder<T, TResult>.
+// - HAVING_AFTER_GROUPBY2 / ORDERBY_AFTER_GROUPBY2 / SECOND_SELECT_AFTER_GROUPBY2:
+//   2-arg GroupBy(keySelector, resultSelector) returns IGroupedResultSpecificationBuilder<T, TResult>, so Having, grouped OrderBy, and a second Select are unreachable.
 using OpenSpecification;
 
 static class GroupByCompileChecks
@@ -28,6 +30,7 @@ static class GroupByCompileChecks
     {
         var entitySpec = new Specification<Item>();
         _ = entitySpec.Query.GroupBy(x => x.Category); // GROUPBY_ON_ENTITY
+        _ = entitySpec.Query.GroupBy(x => x.Category, g => g.Key); // GROUPBY2_ON_ENTITY
 
         var groupedSpec = new Specification<Item, string>();
         var grouped = groupedSpec.Query.GroupBy(x => x.Category);
@@ -59,5 +62,11 @@ static class GroupByCompileChecks
 
         var result = grouped.Select(g => g.Key);
         _ = result.Select(g => g.Key); // SECOND_SELECT_AFTER_RESULT
+
+        var shorthandSpec = new Specification<Item, string>();
+        var shorthandResult = shorthandSpec.Query.GroupBy(x => x.Category, g => g.Key);
+        _ = shorthandResult.Having(g => g.Count() > 0); // HAVING_AFTER_GROUPBY2
+        _ = shorthandResult.OrderBy(g => g.Key); // ORDERBY_AFTER_GROUPBY2
+        _ = shorthandResult.Select(g => g.Key); // SECOND_SELECT_AFTER_GROUPBY2
     }
 }
