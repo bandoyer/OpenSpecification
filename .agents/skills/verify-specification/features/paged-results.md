@@ -61,11 +61,12 @@ Preconditions:
 
   The `selectmany-last` row names no items: the last page holds the two flattened rows past 48, and which two depends on the order SQL Server returns cities within a country. Read its count and pagination.
 
-- **In-memory driver (#70).** Make an EF Core consumer, swap its files for `"$S"/inmemory/*.cs`, then build and run it:
+- **In-memory driver (#70).** Make a consumer, swap its files for `"$S"/inmemory/*.cs` and point its project reference at the core `OpenSpecification` project alone (no EF Core package), then build and run it:
 
   ```bash
   C=$(verify efcore-consumer "$T" "$(basename "$T")-paged-inmemory")
   rm "$C"/*.cs && cp "$S"/inmemory/*.cs "$C/"
+  sed -i -e '/Microsoft\.EntityFrameworkCore\.SqlServer/d' -e 's|OpenSpecification\.EntityFrameworkCore/OpenSpecification\.EntityFrameworkCore\.csproj|OpenSpecification/OpenSpecification.csproj|' "$C/Consumer.csproj"
   verify build "$C" 2>&1
   verify run "$C"
   ```
