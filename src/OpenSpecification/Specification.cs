@@ -84,7 +84,10 @@ public class Specification<T, TResult> : Specification<T>, ISpecification<T, TRe
     /// <exception cref="NotSupportedException">If <see cref="Specification{T}.Evaluator"/> does not inherit from <see cref="InMemorySpecificationEvaluator"/>.</exception>
     /// <remarks>Uses <see cref="PaginationSettings.Default"/> for the default page size and limit.</remarks>
     public new virtual PagedResult<TResult> EvaluatePaged(IEnumerable<T> entities, IPagingFilter filter)
-        => EvaluatePaged(entities, filter, PaginationSettings.Default);
+    {
+        _ = entities ?? throw new ArgumentNullException(nameof(entities));
+        return GetPagedEvaluator().EvaluatePaged(entities, this, filter);
+    }
 
     /// <summary>
     /// Evaluates this projection specification against an in-memory sequence and returns the requested page and its pagination details.
@@ -163,7 +166,10 @@ public class Specification<T> : ISpecification<T>, IDistinctSpecification
     /// <exception cref="NotSupportedException">If <see cref="Evaluator"/> does not inherit from <see cref="InMemorySpecificationEvaluator"/>.</exception>
     /// <remarks>Uses <see cref="PaginationSettings.Default"/> for the default page size and limit.</remarks>
     public virtual PagedResult<T> EvaluatePaged(IEnumerable<T> entities, IPagingFilter filter)
-        => EvaluatePaged(entities, filter, PaginationSettings.Default);
+    {
+        _ = entities ?? throw new ArgumentNullException(nameof(entities));
+        return GetPagedEvaluator().EvaluatePaged(entities, this, filter);
+    }
 
     /// <summary>
     /// Evaluates this specification against an in-memory sequence and returns the requested page and its pagination details.

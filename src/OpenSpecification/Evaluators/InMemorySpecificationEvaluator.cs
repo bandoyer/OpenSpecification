@@ -197,18 +197,7 @@ public class InMemorySpecificationEvaluator : IInMemorySpecificationEvaluator
 
         if (specification.Selector is not null)
         {
-            var entityPage = SlicePage(baseQuery, filter, settings);
-            if (entityPage.Items.Count == 0)
-                return new PagedResult<TResult>([], entityPage.Pagination);
-
-            var selector = specification.Selector.Compile();
-            var items = new List<TResult>(entityPage.Items.Count);
-            foreach (var item in entityPage.Items)
-            {
-                items.Add(selector(item));
-            }
-
-            return new PagedResult<TResult>(items, entityPage.Pagination);
+            return SliceProjectedPage(baseQuery, specification.Selector, filter, settings);
         }
 
         var flattened = baseQuery.SelectMany(specification.SelectorMany!.Compile());
@@ -290,10 +279,149 @@ public class InMemorySpecificationEvaluator : IInMemorySpecificationEvaluator
             return new PagedResult<TItem>(CopySlice(readOnlyList, pagination), pagination);
         }
 
-        var materialized = sequence.ToList();
-        var page = Pagination.Create(materialized.Count, filter, settings);
-        return new PagedResult<TItem>(CopySlice(materialized, page), page);
+        var pageSize = ResolvePageSize(filter, settings);
+        var requestedPage = ResolveRequestedPage(filter);
+        var requestedSkip = (long)(requestedPage - 1) * pageSize;
+        var requestedEnd = requestedSkip + pageSize;
+
+        List<TItem>? pageItems = null;
+        List<TItem>? lastChunk = null;
+        var totalItems = 0;
+
+        foreach (var item in sequence)
+        {
+            var index = totalItems++;
+            if (index >= requestedSkip && index < requestedEnd)
+            {
+                if (pageItems is null)
+                {
+                    pageItems = [];
+                    lastChunk = null;
+                }
+
+                pageItems.Add(item);
+            }
+            else if (pageItems is null)
+            {
+                if (index % pageSize == 0)
+                {
+                    lastChunk ??= [];
+                    lastChunk.Clear();
+                }
+
+                lastChunk!.Add(item);
+            }
+        }
+
+        var page = Pagination.Create(totalItems, filter, settings);
+        var items = totalItems == 0
+            ? []
+            : pageItems ?? lastChunk ?? [];
+        return new PagedResult<TItem>(items, page);
     }
+
+    private static PagedResult<TResult> SliceProjectedPage<T, TResult>(
+        IEnumerable<T> sequence,
+        Expression<Func<T, TResult>> selectorExpression,
+        IPagingFilter filter,
+        PaginationSettings settings)
+    {
+        if (sequence is IList<T> list)
+        {
+            var pagination = Pagination.Create(list.Count, filter, settings);
+            if (list.Count == 0)
+                return new PagedResult<TResult>([], pagination);
+
+            var start = pagination.Skip;
+            var count = Math.Min(pagination.PageSize, list.Count - start);
+            var selector = selectorExpression.Compile();
+            var items = new List<TResult>(count);
+            for (var i = 0; i < count; i++)
+            {
+                items.Add(selector(list[start + i]));
+            }
+
+            return new PagedResult<TResult>(items, pagination);
+        }
+
+        if (sequence is IReadOnlyList<T> readOnlyList)
+        {
+            var pagination = Pagination.Create(readOnlyList.Count, filter, settings);
+            if (readOnlyList.Count == 0)
+                return new PagedResult<TResult>([], pagination);
+
+            var start = pagination.Skip;
+            var count = Math.Min(pagination.PageSize, readOnlyList.Count - start);
+            var selector = selectorExpression.Compile();
+            var items = new List<TResult>(count);
+            for (var i = 0; i < count; i++)
+            {
+                items.Add(selector(readOnlyList[start + i]));
+            }
+
+            return new PagedResult<TResult>(items, pagination);
+        }
+
+        var pageSize = ResolvePageSize(filter, settings);
+        var requestedPage = ResolveRequestedPage(filter);
+        var requestedSkip = (long)(requestedPage - 1) * pageSize;
+        var requestedEnd = requestedSkip + pageSize;
+
+        Func<T, TResult>? compiledSelector = null;
+        List<TResult>? pageItems = null;
+        List<T>? lastChunk = null;
+        var totalItems = 0;
+
+        foreach (var item in sequence)
+        {
+            var index = totalItems++;
+            if (index >= requestedSkip && index < requestedEnd)
+            {
+                if (pageItems is null)
+                {
+                    pageItems = [];
+                    lastChunk = null;
+                    compiledSelector = selectorExpression.Compile();
+                }
+
+                pageItems.Add(compiledSelector!(item));
+            }
+            else if (pageItems is null)
+            {
+                if (index % pageSize == 0)
+                {
+                    lastChunk ??= [];
+                    lastChunk.Clear();
+                }
+
+                lastChunk!.Add(item);
+            }
+        }
+
+        var page = Pagination.Create(totalItems, filter, settings);
+        if (totalItems == 0)
+            return new PagedResult<TResult>([], page);
+
+        if (pageItems is not null)
+            return new PagedResult<TResult>(pageItems, page);
+
+        compiledSelector = selectorExpression.Compile();
+        var fallback = new List<TResult>(lastChunk!.Count);
+        foreach (var item in lastChunk)
+        {
+            fallback.Add(compiledSelector(item));
+        }
+
+        return new PagedResult<TResult>(fallback, page);
+    }
+
+    private static int ResolvePageSize(IPagingFilter filter, PaginationSettings settings)
+        => filter.PageSize is not int size || size <= 0
+            ? settings.DefaultPageSize
+            : Math.Min(size, settings.PageSizeLimit);
+
+    private static int ResolveRequestedPage(IPagingFilter filter)
+        => filter.Page is not int number || number <= 0 ? 1 : number;
 
     private static List<TItem> CopySlice<TItem>(List<TItem> items, Pagination pagination)
     {

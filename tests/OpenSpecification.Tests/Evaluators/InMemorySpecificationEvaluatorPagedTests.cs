@@ -582,6 +582,71 @@ public class InMemorySpecificationEvaluatorPagedTests
         act.Should().Throw<NotSupportedException>();
     }
 
+    [Fact]
+    public void EvaluatePaged_ProjectsStreamingPlainSelectLive_AndHandlesClampedAndExtremeFilters()
+    {
+        var selectorCalls = 0;
+        Action onSelect = () => selectorCalls++;
+
+        var spec = new Specification<int[], int>();
+        spec.Query.Select(row => ReadBufferedRow(row, onSelect));
+
+        var interior = spec.EvaluatePaged(BufferedRows(5), new PagingFilter { Page = 2, PageSize = 2 });
+        interior.Items.Should().Equal(3, 4);
+        interior.Pagination.Should().BeEquivalentTo(new Pagination(2, 2, 5, 3, true, true));
+        selectorCalls.Should().Be(2);
+
+        selectorCalls = 0;
+        var singlePass = new SinglePassEnumerable<int[]>([[1], [2], [3], [4], [5]]);
+        var clamped = spec.EvaluatePaged(singlePass, new PagingFilter { Page = 99, PageSize = 2 });
+        clamped.Items.Should().Equal(5);
+        clamped.Pagination.Should().BeEquivalentTo(new Pagination(3, 2, 5, 3, true, false));
+        singlePass.EnumerationCount.Should().Be(1);
+        selectorCalls.Should().Be(1);
+
+        var maxSettings = new PaginationSettings(10, int.MaxValue);
+        var extreme = spec.EvaluatePaged(new SinglePassEnumerable<int[]>([[1], [2], [3]]), new PagingFilter { Page = int.MaxValue, PageSize = int.MaxValue }, maxSettings);
+        extreme.Items.Should().Equal(1, 2, 3);
+        extreme.Pagination.Should().BeEquivalentTo(new Pagination(1, int.MaxValue, 3, 1, false, false));
+
+        static IEnumerable<int[]> BufferedRows(int count)
+        {
+            var buffer = new int[1];
+            for (var i = 1; i <= count; i++)
+            {
+                buffer[0] = i;
+                yield return buffer;
+            }
+        }
+    }
+
+    [Fact]
+    public void EvaluatePaged_FilterOnlySpecificationOverloads_DispatchToEvaluatorsFilterOnlyOverride()
+    {
+        int[] rows = [1, 2, 3];
+        var filter = new PagingFilter();
+
+        var entitySpec = new SmallPagesEntitySpec();
+        var directEntity = SmallPagesEvaluator.Instance.EvaluatePaged(rows, entitySpec, filter);
+        var viaEntitySpec = entitySpec.EvaluatePaged(rows, filter);
+        directEntity.Items.Should().Equal(1);
+        viaEntitySpec.Items.Should().Equal(1);
+        viaEntitySpec.Pagination.Should().BeEquivalentTo(directEntity.Pagination);
+
+        var projSpec = new SmallPagesProjectionSpec();
+        var directProj = SmallPagesEvaluator.Instance.EvaluatePaged(rows, projSpec, filter);
+        var viaProjSpec = projSpec.EvaluatePaged(rows, filter);
+        directProj.Items.Should().Equal("1");
+        viaProjSpec.Items.Should().Equal("1");
+        viaProjSpec.Pagination.Should().BeEquivalentTo(directProj.Pagination);
+    }
+
+    private static int ReadBufferedRow(int[] row, Action onSelect)
+    {
+        onSelect();
+        return row[0];
+    }
+
     private static string RecordSelect(Customer c, Action onSelect)
     {
         onSelect();
@@ -666,5 +731,27 @@ public class InMemorySpecificationEvaluatorPagedTests
     {
         protected override IInMemorySpecificationEvaluator Evaluator { get; } = new OverridingInMemoryEvaluator();
         public OverridingEvaluatorProjectionSpec() => Query.Select(x => x.FirstName);
+    }
+
+    private sealed class SmallPagesEvaluator : InMemorySpecificationEvaluator
+    {
+        public static SmallPagesEvaluator Instance { get; } = new();
+
+        public override PagedResult<T> EvaluatePaged<T>(IEnumerable<T> source, ISpecification<T> specification, IPagingFilter filter)
+            => base.EvaluatePaged(source, specification, filter, new PaginationSettings(1, 1));
+
+        public override PagedResult<TResult> EvaluatePaged<T, TResult>(IEnumerable<T> source, ISpecification<T, TResult> specification, IPagingFilter filter)
+            => base.EvaluatePaged(source, specification, filter, new PaginationSettings(1, 1));
+    }
+
+    private sealed class SmallPagesEntitySpec : Specification<int>
+    {
+        protected override IInMemorySpecificationEvaluator Evaluator => SmallPagesEvaluator.Instance;
+    }
+
+    private sealed class SmallPagesProjectionSpec : Specification<int, string>
+    {
+        public SmallPagesProjectionSpec() => Query.Select(x => x.ToString());
+        protected override IInMemorySpecificationEvaluator Evaluator => SmallPagesEvaluator.Instance;
     }
 }
