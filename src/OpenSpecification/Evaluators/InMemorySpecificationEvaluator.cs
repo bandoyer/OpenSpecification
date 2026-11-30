@@ -1,4 +1,6 @@
-﻿namespace OpenSpecification;
+﻿using OpenSpecification.Paging;
+
+namespace OpenSpecification;
 
 /// <inheritdoc cref="IInMemorySpecificationEvaluator"/>
 public class InMemorySpecificationEvaluator : IInMemorySpecificationEvaluator
@@ -111,6 +113,228 @@ public class InMemorySpecificationEvaluator : IInMemorySpecificationEvaluator
         return specification.PostProcessingAction is null
             ? source
             : specification.PostProcessingAction(source);
+    }
+
+    /// <summary>
+    /// Evaluates the projection specification against an in-memory sequence and returns the requested page and its pagination details.
+    /// <para>
+    /// <see cref="Pagination.TotalItems"/> counts the rows the pages hold: one per matching entity for <c>Select</c>,
+    /// flattened rows for <c>SelectMany</c>, deduplicated projected values when <c>Distinct</c> is enabled, and surviving
+    /// (or distinct projected) groups for <c>GroupBy</c>. Both entity-level and projection-level <c>PostProcessingAction</c>
+    /// delegates are ignored so the page agrees with the total count, matching the EF Core and EF6 providers.
+    /// </para>
+    /// </summary>
+    /// <typeparam name="T">The type of the entity.</typeparam>
+    /// <typeparam name="TResult">The type of the projected result.</typeparam>
+    /// <param name="source">The enumerable source.</param>
+    /// <param name="specification">The specification to evaluate. It cannot define <c>Skip</c> (&gt; 0) or <c>Take</c> (&gt;= 0), including group-level <c>Skip</c> or <c>Take</c>.</param>
+    /// <param name="filter">The page and page size requested.</param>
+    /// <returns>The page's projected items and pagination details.</returns>
+    /// <exception cref="ArgumentNullException">If <paramref name="source"/>, <paramref name="specification"/>, or <paramref name="filter"/> is null.</exception>
+    /// <exception cref="ArgumentException">If <paramref name="specification"/> defines <c>Skip</c> (&gt; 0) or <c>Take</c> (&gt;= 0), including group-level <c>Skip</c> or <c>Take</c>.</exception>
+    /// <remarks>Uses <see cref="PaginationSettings.Default"/> for the default page size and limit.</remarks>
+    public virtual PagedResult<TResult> EvaluatePaged<T, TResult>(IEnumerable<T> source, ISpecification<T, TResult> specification, IPagingFilter filter)
+        => EvaluatePaged(source, specification, filter, PaginationSettings.Default);
+
+    /// <summary>
+    /// Evaluates the projection specification against an in-memory sequence and returns the requested page and its pagination details.
+    /// <para>
+    /// <see cref="Pagination.TotalItems"/> counts the rows the pages hold: one per matching entity for <c>Select</c>,
+    /// flattened rows for <c>SelectMany</c>, deduplicated projected values when <c>Distinct</c> is enabled, and surviving
+    /// (or distinct projected) groups for <c>GroupBy</c>. Both entity-level and projection-level <c>PostProcessingAction</c>
+    /// delegates are ignored so the page agrees with the total count, matching the EF Core and EF6 providers.
+    /// </para>
+    /// </summary>
+    /// <typeparam name="T">The type of the entity.</typeparam>
+    /// <typeparam name="TResult">The type of the projected result.</typeparam>
+    /// <param name="source">The enumerable source.</param>
+    /// <param name="specification">The specification to evaluate. It cannot define <c>Skip</c> (&gt; 0) or <c>Take</c> (&gt;= 0), including group-level <c>Skip</c> or <c>Take</c>.</param>
+    /// <param name="filter">The page and page size requested.</param>
+    /// <param name="settings">The default page size and the page size limit.</param>
+    /// <returns>The page's projected items and pagination details.</returns>
+    /// <exception cref="ArgumentNullException">If <paramref name="source"/>, <paramref name="specification"/>, <paramref name="filter"/>, or <paramref name="settings"/> is null.</exception>
+    /// <exception cref="ArgumentException">If <paramref name="specification"/> defines <c>Skip</c> (&gt; 0) or <c>Take</c> (&gt;= 0), including group-level <c>Skip</c> or <c>Take</c>.</exception>
+    public virtual PagedResult<TResult> EvaluatePaged<T, TResult>(IEnumerable<T> source, ISpecification<T, TResult> specification, IPagingFilter filter, PaginationSettings settings)
+    {
+        _ = source ?? throw new ArgumentNullException(nameof(source));
+        specification.EnsurePageable(filter, settings);
+
+        if (GroupByHelper.GetPlan(specification) is { } groupByPlan)
+        {
+            GroupByHelper.Validate(specification, groupByPlan);
+
+            var criteriaSource = source;
+            foreach (var evaluator in Evaluators)
+            {
+                if (evaluator is IEvaluator { IsCriteriaEvaluator: false } or DistinctEvaluator)
+                    continue;
+
+                criteriaSource = evaluator.Evaluate(criteriaSource, specification);
+            }
+
+            var groupedQuery = groupByPlan.Apply(
+                criteriaSource,
+                DistinctEvaluator.IsDistinctSpecification(specification),
+                ResultOrderHelper.GetSteps(specification));
+
+            return SlicePage(groupedQuery, filter, settings);
+        }
+
+        if (specification.Selector is null && specification.SelectorMany is null) throw new SelectorNotFoundException();
+        if (specification.Selector != null && specification.SelectorMany != null) throw new ConcurrentSelectorsException();
+
+        if (DistinctEvaluator.IsDistinctSpecification(specification) || ResultOrderHelper.HasOrdering(specification))
+        {
+            ResultOrderHelper.ValidateNonGroupedProjection(specification);
+
+            var projectionInput = EvaluateProjectionInput(source, specification);
+            var postProjected = ResultOrderHelper.ApplyPostProjection(projectionInput, specification);
+
+            return SlicePage(postProjected, filter, settings);
+        }
+
+        var baseQuery = EvaluateWithoutPagination(source, (ISpecification<T>)specification);
+
+        if (specification.Selector is not null)
+        {
+            var entityPage = SlicePage(baseQuery, filter, settings);
+            if (entityPage.Items.Count == 0)
+                return new PagedResult<TResult>([], entityPage.Pagination);
+
+            var selector = specification.Selector.Compile();
+            var items = new List<TResult>(entityPage.Items.Count);
+            foreach (var item in entityPage.Items)
+            {
+                items.Add(selector(item));
+            }
+
+            return new PagedResult<TResult>(items, entityPage.Pagination);
+        }
+
+        var flattened = baseQuery.SelectMany(specification.SelectorMany!.Compile());
+        return SlicePage(flattened, filter, settings);
+    }
+
+    /// <summary>
+    /// Evaluates the specification against an in-memory sequence and returns the requested page and its pagination details.
+    /// <para>
+    /// <see cref="ISpecification{T}.PostProcessingAction"/> is ignored so the page agrees with the total count, matching
+    /// the EF Core and EF6 providers.
+    /// </para>
+    /// </summary>
+    /// <typeparam name="T">The type of the entity.</typeparam>
+    /// <param name="source">The enumerable source.</param>
+    /// <param name="specification">The specification to evaluate. It cannot define <c>Skip</c> (&gt; 0) or <c>Take</c> (&gt;= 0).</param>
+    /// <param name="filter">The page and page size requested.</param>
+    /// <returns>The page's items and pagination details.</returns>
+    /// <exception cref="ArgumentNullException">If <paramref name="source"/>, <paramref name="specification"/>, or <paramref name="filter"/> is null.</exception>
+    /// <exception cref="ArgumentException">If <paramref name="specification"/> defines <c>Skip</c> (&gt; 0) or <c>Take</c> (&gt;= 0).</exception>
+    /// <remarks>Uses <see cref="PaginationSettings.Default"/> for the default page size and limit.</remarks>
+    public virtual PagedResult<T> EvaluatePaged<T>(IEnumerable<T> source, ISpecification<T> specification, IPagingFilter filter)
+        => EvaluatePaged(source, specification, filter, PaginationSettings.Default);
+
+    /// <summary>
+    /// Evaluates the specification against an in-memory sequence and returns the requested page and its pagination details.
+    /// <para>
+    /// <see cref="ISpecification{T}.PostProcessingAction"/> is ignored so the page agrees with the total count, matching
+    /// the EF Core and EF6 providers.
+    /// </para>
+    /// </summary>
+    /// <typeparam name="T">The type of the entity.</typeparam>
+    /// <param name="source">The enumerable source.</param>
+    /// <param name="specification">The specification to evaluate. It cannot define <c>Skip</c> (&gt; 0) or <c>Take</c> (&gt;= 0).</param>
+    /// <param name="filter">The page and page size requested.</param>
+    /// <param name="settings">The default page size and the page size limit.</param>
+    /// <returns>The page's items and pagination details.</returns>
+    /// <exception cref="ArgumentNullException">If <paramref name="source"/>, <paramref name="specification"/>, <paramref name="filter"/>, or <paramref name="settings"/> is null.</exception>
+    /// <exception cref="ArgumentException">If <paramref name="specification"/> defines <c>Skip</c> (&gt; 0) or <c>Take</c> (&gt;= 0).</exception>
+    public virtual PagedResult<T> EvaluatePaged<T>(IEnumerable<T> source, ISpecification<T> specification, IPagingFilter filter, PaginationSettings settings)
+    {
+        _ = source ?? throw new ArgumentNullException(nameof(source));
+        specification.EnsurePageable(filter, settings);
+
+        var query = EvaluateWithoutPagination(source, specification);
+        return SlicePage(query, filter, settings);
+    }
+
+    private IEnumerable<T> EvaluateWithoutPagination<T>(IEnumerable<T> source, ISpecification<T> specification)
+    {
+        foreach (var evaluator in Evaluators)
+        {
+            if (evaluator is PaginationEvaluator)
+                continue;
+
+            source = evaluator.Evaluate(source, specification);
+        }
+
+        return source;
+    }
+
+    private static PagedResult<TItem> SlicePage<TItem>(IEnumerable<TItem> sequence, IPagingFilter filter, PaginationSettings settings)
+    {
+        if (sequence is List<TItem> concreteList)
+        {
+            var pagination = Pagination.Create(concreteList.Count, filter, settings);
+            return new PagedResult<TItem>(CopySlice(concreteList, pagination), pagination);
+        }
+
+        if (sequence is IList<TItem> list)
+        {
+            var pagination = Pagination.Create(list.Count, filter, settings);
+            return new PagedResult<TItem>(CopySlice(list, pagination), pagination);
+        }
+
+        if (sequence is IReadOnlyList<TItem> readOnlyList)
+        {
+            var pagination = Pagination.Create(readOnlyList.Count, filter, settings);
+            return new PagedResult<TItem>(CopySlice(readOnlyList, pagination), pagination);
+        }
+
+        var materialized = sequence.ToList();
+        var page = Pagination.Create(materialized.Count, filter, settings);
+        return new PagedResult<TItem>(CopySlice(materialized, page), page);
+    }
+
+    private static List<TItem> CopySlice<TItem>(List<TItem> items, Pagination pagination)
+    {
+        if (items.Count == 0)
+            return [];
+
+        var start = pagination.Skip;
+        var count = Math.Min(pagination.PageSize, items.Count - start);
+        return items.GetRange(start, count);
+    }
+
+    private static List<TItem> CopySlice<TItem>(IList<TItem> items, Pagination pagination)
+    {
+        if (items.Count == 0)
+            return [];
+
+        var start = pagination.Skip;
+        var count = Math.Min(pagination.PageSize, items.Count - start);
+        var result = new List<TItem>(count);
+        for (var i = 0; i < count; i++)
+        {
+            result.Add(items[start + i]);
+        }
+
+        return result;
+    }
+
+    private static List<TItem> CopySlice<TItem>(IReadOnlyList<TItem> items, Pagination pagination)
+    {
+        if (items.Count == 0)
+            return [];
+
+        var start = pagination.Skip;
+        var count = Math.Min(pagination.PageSize, items.Count - start);
+        var result = new List<TItem>(count);
+        for (var i = 0; i < count; i++)
+        {
+            result.Add(items[start + i]);
+        }
+
+        return result;
     }
 
     private IEnumerable<T> EvaluateProjectionInput<T>(IEnumerable<T> source, ISpecification<T> specification)
