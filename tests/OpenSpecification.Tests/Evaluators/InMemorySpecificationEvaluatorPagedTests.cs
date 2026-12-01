@@ -641,6 +641,51 @@ public class InMemorySpecificationEvaluatorPagedTests
         viaProjSpec.Pagination.Should().BeEquivalentTo(directProj.Pagination);
     }
 
+    [Fact]
+    public void EvaluatePaged_SnapshotsFilterOnceBeforeEnumerating_AcrossEntityAndPlainSelect()
+    {
+        var entityFilter = new CountingPagingFilter { Page = 1, PageSize = 2 };
+        var entityResult = new Specification<int>().EvaluatePaged(MutatingRows(entityFilter), entityFilter);
+
+        entityFilter.PageReads.Should().Be(1);
+        entityFilter.PageSizeReads.Should().Be(1);
+        entityResult.Items.Should().Equal(1, 2);
+        entityResult.Pagination.Should().BeEquivalentTo(new Pagination(1, 2, 6, 3, false, true));
+
+        var selectFilter = new CountingPagingFilter { Page = 1, PageSize = 2 };
+        var selectSpec = new Specification<int, int>();
+        selectSpec.Query.Select(x => x * 10);
+        var selectResult = selectSpec.EvaluatePaged(MutatingRows(selectFilter), selectFilter);
+
+        selectFilter.PageReads.Should().Be(1);
+        selectFilter.PageSizeReads.Should().Be(1);
+        selectResult.Items.Should().Equal(10, 20);
+        selectResult.Pagination.Should().BeEquivalentTo(new Pagination(1, 2, 6, 3, false, true));
+
+        static IEnumerable<int> MutatingRows(CountingPagingFilter filter)
+        {
+            for (var i = 1; i <= 6; i++)
+                yield return i;
+            filter.Page = 3;
+            filter.PageSize = 5;
+        }
+    }
+
+    [Fact]
+    public void EvaluatePaged_ThrowsOverflowException_WhenStreamingCountExceedsIntMaxValue()
+    {
+        var filter = new PagingFilter { Page = 1, PageSize = 2 };
+
+        var entitySpec = new Specification<int>();
+        Action entityAct = () => entitySpec.EvaluatePaged(new OverflowEnumerable(), filter);
+        entityAct.Should().Throw<OverflowException>();
+
+        var selectSpec = new Specification<int, int>();
+        selectSpec.Query.Select(x => x);
+        Action selectAct = () => selectSpec.EvaluatePaged(new OverflowEnumerable(), filter);
+        selectAct.Should().Throw<OverflowException>();
+    }
+
     private static int ReadBufferedRow(int[] row, Action onSelect)
     {
         onSelect();
@@ -753,5 +798,59 @@ public class InMemorySpecificationEvaluatorPagedTests
     {
         public SmallPagesProjectionSpec() => Query.Select(x => x.ToString());
         protected override IInMemorySpecificationEvaluator Evaluator => SmallPagesEvaluator.Instance;
+    }
+
+    private sealed class CountingPagingFilter : IPagingFilter
+    {
+        private int? _page;
+        private int? _pageSize;
+
+        public int PageReads { get; private set; }
+        public int PageSizeReads { get; private set; }
+
+        public int? Page
+        {
+            get
+            {
+                PageReads++;
+                return _page;
+            }
+            set => _page = value;
+        }
+
+        public int? PageSize
+        {
+            get
+            {
+                PageSizeReads++;
+                return _pageSize;
+            }
+            set => _pageSize = value;
+        }
+    }
+
+    private sealed class OverflowEnumerable : IEnumerable<int>
+    {
+        public IEnumerator<int> GetEnumerator() => new Enumerator();
+        IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+
+        private sealed class Enumerator : IEnumerator<int>
+        {
+            private long _remaining = (long)int.MaxValue + 1;
+
+            public int Current => 0;
+            object IEnumerator.Current => 0;
+
+            public bool MoveNext()
+            {
+                if (_remaining <= 0)
+                    return false;
+                _remaining--;
+                return true;
+            }
+
+            public void Reset() => _remaining = (long)int.MaxValue + 1;
+            public void Dispose() { }
+        }
     }
 }

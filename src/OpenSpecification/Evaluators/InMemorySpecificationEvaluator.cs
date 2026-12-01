@@ -279,8 +279,7 @@ public class InMemorySpecificationEvaluator : IInMemorySpecificationEvaluator
             return new PagedResult<TItem>(CopySlice(readOnlyList, pagination), pagination);
         }
 
-        var pageSize = ResolvePageSize(filter, settings);
-        var requestedPage = ResolveRequestedPage(filter);
+        var (requestedPage, pageSize) = Pagination.ResolveRequest(filter, settings);
         var requestedSkip = (long)(requestedPage - 1) * pageSize;
         var requestedEnd = requestedSkip + pageSize;
 
@@ -290,7 +289,8 @@ public class InMemorySpecificationEvaluator : IInMemorySpecificationEvaluator
 
         foreach (var item in sequence)
         {
-            var index = totalItems++;
+            var index = totalItems;
+            totalItems = checked(totalItems + 1);
             if (index >= requestedSkip && index < requestedEnd)
             {
                 if (pageItems is null)
@@ -313,7 +313,7 @@ public class InMemorySpecificationEvaluator : IInMemorySpecificationEvaluator
             }
         }
 
-        var page = Pagination.Create(totalItems, filter, settings);
+        var page = Pagination.CreateFromResolved(totalItems, requestedPage, pageSize);
         var items = totalItems == 0
             ? []
             : pageItems ?? lastChunk ?? [];
@@ -329,7 +329,7 @@ public class InMemorySpecificationEvaluator : IInMemorySpecificationEvaluator
         if (sequence is IList<T> list)
         {
             var pagination = Pagination.Create(list.Count, filter, settings);
-            if (list.Count == 0)
+            if (pagination.TotalItems == 0)
                 return new PagedResult<TResult>([], pagination);
 
             var start = pagination.Skip;
@@ -347,7 +347,7 @@ public class InMemorySpecificationEvaluator : IInMemorySpecificationEvaluator
         if (sequence is IReadOnlyList<T> readOnlyList)
         {
             var pagination = Pagination.Create(readOnlyList.Count, filter, settings);
-            if (readOnlyList.Count == 0)
+            if (pagination.TotalItems == 0)
                 return new PagedResult<TResult>([], pagination);
 
             var start = pagination.Skip;
@@ -362,8 +362,7 @@ public class InMemorySpecificationEvaluator : IInMemorySpecificationEvaluator
             return new PagedResult<TResult>(items, pagination);
         }
 
-        var pageSize = ResolvePageSize(filter, settings);
-        var requestedPage = ResolveRequestedPage(filter);
+        var (requestedPage, pageSize) = Pagination.ResolveRequest(filter, settings);
         var requestedSkip = (long)(requestedPage - 1) * pageSize;
         var requestedEnd = requestedSkip + pageSize;
 
@@ -374,7 +373,8 @@ public class InMemorySpecificationEvaluator : IInMemorySpecificationEvaluator
 
         foreach (var item in sequence)
         {
-            var index = totalItems++;
+            var index = totalItems;
+            totalItems = checked(totalItems + 1);
             if (index >= requestedSkip && index < requestedEnd)
             {
                 if (pageItems is null)
@@ -398,7 +398,7 @@ public class InMemorySpecificationEvaluator : IInMemorySpecificationEvaluator
             }
         }
 
-        var page = Pagination.Create(totalItems, filter, settings);
+        var page = Pagination.CreateFromResolved(totalItems, requestedPage, pageSize);
         if (totalItems == 0)
             return new PagedResult<TResult>([], page);
 
@@ -415,17 +415,9 @@ public class InMemorySpecificationEvaluator : IInMemorySpecificationEvaluator
         return new PagedResult<TResult>(fallback, page);
     }
 
-    private static int ResolvePageSize(IPagingFilter filter, PaginationSettings settings)
-        => filter.PageSize is not int size || size <= 0
-            ? settings.DefaultPageSize
-            : Math.Min(size, settings.PageSizeLimit);
-
-    private static int ResolveRequestedPage(IPagingFilter filter)
-        => filter.Page is not int number || number <= 0 ? 1 : number;
-
     private static List<TItem> CopySlice<TItem>(List<TItem> items, Pagination pagination)
     {
-        if (items.Count == 0)
+        if (pagination.TotalItems == 0)
             return [];
 
         var start = pagination.Skip;
@@ -435,7 +427,7 @@ public class InMemorySpecificationEvaluator : IInMemorySpecificationEvaluator
 
     private static List<TItem> CopySlice<TItem>(IList<TItem> items, Pagination pagination)
     {
-        if (items.Count == 0)
+        if (pagination.TotalItems == 0)
             return [];
 
         var start = pagination.Skip;
@@ -451,7 +443,7 @@ public class InMemorySpecificationEvaluator : IInMemorySpecificationEvaluator
 
     private static List<TItem> CopySlice<TItem>(IReadOnlyList<TItem> items, Pagination pagination)
     {
-        if (items.Count == 0)
+        if (pagination.TotalItems == 0)
             return [];
 
         var start = pagination.Skip;
