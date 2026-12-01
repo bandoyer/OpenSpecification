@@ -1,4 +1,5 @@
 ﻿using System.ComponentModel;
+using OpenSpecification.Paging;
 
 namespace OpenSpecification;
 
@@ -67,6 +68,46 @@ public class Specification<T, TResult> : Specification<T>, ISpecification<T, TRe
         var evaluator = Evaluator;
         return evaluator.Evaluate(entities, this);
     }
+
+    /// <summary>
+    /// Evaluates this projection specification against an in-memory sequence and returns the requested page and its pagination details.
+    /// <para>
+    /// Both entity-level and projection-level <c>PostProcessingAction</c> delegates are ignored so the page agrees with the
+    /// total count, matching the EF Core and EF6 providers.
+    /// </para>
+    /// </summary>
+    /// <param name="entities">The entities to evaluate.</param>
+    /// <param name="filter">The page and page size requested.</param>
+    /// <returns>The page's projected items and pagination details.</returns>
+    /// <exception cref="ArgumentNullException">If <paramref name="entities"/> or <paramref name="filter"/> is null.</exception>
+    /// <exception cref="ArgumentException">If this specification defines <c>Skip</c> (&gt; 0) or <c>Take</c> (&gt;= 0), including group-level <c>Skip</c> or <c>Take</c>.</exception>
+    /// <exception cref="NotSupportedException">If <see cref="Specification{T}.Evaluator"/> does not inherit from <see cref="InMemorySpecificationEvaluator"/>.</exception>
+    /// <remarks>Uses <see cref="PaginationSettings.Default"/> for the default page size and limit.</remarks>
+    public new virtual PagedResult<TResult> EvaluatePaged(IEnumerable<T> entities, IPagingFilter filter)
+    {
+        _ = entities ?? throw new ArgumentNullException(nameof(entities));
+        return GetPagedEvaluator().EvaluatePaged(entities, this, filter);
+    }
+
+    /// <summary>
+    /// Evaluates this projection specification against an in-memory sequence and returns the requested page and its pagination details.
+    /// <para>
+    /// Both entity-level and projection-level <c>PostProcessingAction</c> delegates are ignored so the page agrees with the
+    /// total count, matching the EF Core and EF6 providers.
+    /// </para>
+    /// </summary>
+    /// <param name="entities">The entities to evaluate.</param>
+    /// <param name="filter">The page and page size requested.</param>
+    /// <param name="settings">The default page size and the page size limit.</param>
+    /// <returns>The page's projected items and pagination details.</returns>
+    /// <exception cref="ArgumentNullException">If <paramref name="entities"/>, <paramref name="filter"/>, or <paramref name="settings"/> is null.</exception>
+    /// <exception cref="ArgumentException">If this specification defines <c>Skip</c> (&gt; 0) or <c>Take</c> (&gt;= 0), including group-level <c>Skip</c> or <c>Take</c>.</exception>
+    /// <exception cref="NotSupportedException">If <see cref="Specification{T}.Evaluator"/> does not inherit from <see cref="InMemorySpecificationEvaluator"/>.</exception>
+    public new virtual PagedResult<TResult> EvaluatePaged(IEnumerable<T> entities, IPagingFilter filter, PaginationSettings settings)
+    {
+        _ = entities ?? throw new ArgumentNullException(nameof(entities));
+        return GetPagedEvaluator().EvaluatePaged(entities, this, filter, settings);
+    }
 }
 
 /// <inheritdoc cref="ISpecification{T}"/>
@@ -110,6 +151,49 @@ public class Specification<T> : ISpecification<T>, IDistinctSpecification
         var evaluator = Evaluator;
         return evaluator.Evaluate(entities, this);
     }
+
+    /// <summary>
+    /// Evaluates this specification against an in-memory sequence and returns the requested page and its pagination details.
+    /// <para>
+    /// <see cref="PostProcessingAction"/> is ignored so the page agrees with the total count, matching the EF Core and EF6 providers.
+    /// </para>
+    /// </summary>
+    /// <param name="entities">The entities to evaluate.</param>
+    /// <param name="filter">The page and page size requested.</param>
+    /// <returns>The page's items and pagination details.</returns>
+    /// <exception cref="ArgumentNullException">If <paramref name="entities"/> or <paramref name="filter"/> is null.</exception>
+    /// <exception cref="ArgumentException">If this specification defines <c>Skip</c> (&gt; 0) or <c>Take</c> (&gt;= 0).</exception>
+    /// <exception cref="NotSupportedException">If <see cref="Evaluator"/> does not inherit from <see cref="InMemorySpecificationEvaluator"/>.</exception>
+    /// <remarks>Uses <see cref="PaginationSettings.Default"/> for the default page size and limit.</remarks>
+    public virtual PagedResult<T> EvaluatePaged(IEnumerable<T> entities, IPagingFilter filter)
+    {
+        _ = entities ?? throw new ArgumentNullException(nameof(entities));
+        return GetPagedEvaluator().EvaluatePaged(entities, this, filter);
+    }
+
+    /// <summary>
+    /// Evaluates this specification against an in-memory sequence and returns the requested page and its pagination details.
+    /// <para>
+    /// <see cref="PostProcessingAction"/> is ignored so the page agrees with the total count, matching the EF Core and EF6 providers.
+    /// </para>
+    /// </summary>
+    /// <param name="entities">The entities to evaluate.</param>
+    /// <param name="filter">The page and page size requested.</param>
+    /// <param name="settings">The default page size and the page size limit.</param>
+    /// <returns>The page's items and pagination details.</returns>
+    /// <exception cref="ArgumentNullException">If <paramref name="entities"/>, <paramref name="filter"/>, or <paramref name="settings"/> is null.</exception>
+    /// <exception cref="ArgumentException">If this specification defines <c>Skip</c> (&gt; 0) or <c>Take</c> (&gt;= 0).</exception>
+    /// <exception cref="NotSupportedException">If <see cref="Evaluator"/> does not inherit from <see cref="InMemorySpecificationEvaluator"/>.</exception>
+    public virtual PagedResult<T> EvaluatePaged(IEnumerable<T> entities, IPagingFilter filter, PaginationSettings settings)
+    {
+        _ = entities ?? throw new ArgumentNullException(nameof(entities));
+        return GetPagedEvaluator().EvaluatePaged(entities, this, filter, settings);
+    }
+
+    private protected InMemorySpecificationEvaluator GetPagedEvaluator()
+        => Evaluator as InMemorySpecificationEvaluator
+            ?? throw new NotSupportedException(
+                $"Paged in-memory evaluation requires {nameof(Evaluator)} to inherit from {nameof(InMemorySpecificationEvaluator)}.");
 
     /// <inheritdoc/>
     public virtual bool IsSatisfiedBy(T entity)

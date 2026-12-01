@@ -71,21 +71,33 @@ public sealed class Pagination
     /// <exception cref="ArgumentNullException">If <paramref name="filter"/> or <paramref name="settings"/> is null.</exception>
     public static Pagination Create(int totalItems, IPagingFilter filter, PaginationSettings settings)
     {
+        var (requestedPage, pageSize) = ResolveRequest(filter, settings);
+        return CreateFromResolved(totalItems, requestedPage, pageSize);
+    }
+
+    internal static (int RequestedPage, int PageSize) ResolveRequest(IPagingFilter filter, PaginationSettings settings)
+    {
         _ = filter ?? throw new ArgumentNullException(nameof(filter));
         _ = settings ?? throw new ArgumentNullException(nameof(settings));
-
-        if (totalItems < 0) totalItems = 0;
 
         var pageSize = filter.PageSize is not int size || size <= 0
             ? settings.DefaultPageSize
             : Math.Min(size, settings.PageSizeLimit);
 
+        var requestedPage = filter.Page is not int number || number <= 0
+            ? 1
+            : number;
+
+        return (requestedPage, pageSize);
+    }
+
+    internal static Pagination CreateFromResolved(int totalItems, int requestedPage, int pageSize)
+    {
+        if (totalItems < 0) totalItems = 0;
+
         // (totalItems - 1) / pageSize + 1 rounds up without overflowing near int.MaxValue.
         var totalPages = totalItems == 0 ? 1 : (totalItems - 1) / pageSize + 1;
-
-        var page = filter.Page is not int number || number <= 0
-            ? 1
-            : Math.Min(number, totalPages);
+        var page = Math.Min(requestedPage, totalPages);
 
         return new Pagination(page, pageSize, totalItems, totalPages, page > 1, page < totalPages);
     }

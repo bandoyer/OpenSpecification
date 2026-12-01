@@ -28,6 +28,21 @@ var spec = new CustomerByAgeSpec(18);
 IEnumerable<Customer> filteredCustomers = spec.Evaluate(customers);
 ```
 
+## Paged evaluation
+
+To return a single page with `Pagination` details in memory, call `EvaluatePaged` on the specification or on `InMemorySpecificationEvaluator.Default` (each with an optional `PaginationSettings` parameter):
+
+```csharp
+var filter = new PagingFilter { Page = 2, PageSize = 20 };
+var page = spec.EvaluatePaged(customers, filter);
+var custom = spec.EvaluatePaged(customers, filter, new PaginationSettings(5, 25));
+
+// Or via the evaluator when holding an ISpecification<T> / ISpecification<T, TResult>:
+var fromEvaluator = InMemorySpecificationEvaluator.Default.EvaluatePaged(customers, spec, filter);
+```
+
+`EvaluatePaged` follows the same rules as `PagedListAsync` and `ToPagedListAsync`: it rejects specifications with `Skip > 0` or `Take >= 0` (including group-level `Skip`/`Take`), clamps out-of-range page and page size values, and ignores `PostProcessingAction` so counts and pages match EF Core and EF6. See [How to get a page of results](./use-paged-results.md) for all supported shapes.
+
 <strong>Note</strong>
 
 The in-memory evaluation will ignore the ORM specific features in the specification. Please refer to the [Features](../features/index.md) section for the list of base and ORM specific functions.
