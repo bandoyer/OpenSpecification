@@ -39,15 +39,15 @@ await using (var db = new DistinctContext(options))
 
     var products = new List<Product>
     {
-        new() { Name = "P01", Category = "Cat-1", CompanyId = alpha.Id, Tags = [new() { Label = "Tag-A" }, new() { Label = "Tag-B" }] },
-        new() { Name = "P02", Category = "Cat-1", CompanyId = alpha.Id, Tags = [new() { Label = "Tag-A" }, new() { Label = "Tag-C" }] },
-        new() { Name = "P03", Category = "Cat-2", CompanyId = alpha.Id, Tags = [new() { Label = "Tag-B" }, new() { Label = "Tag-D" }] },
-        new() { Name = "P04", Category = "Cat-2", CompanyId = alpha.Id, Tags = [new() { Label = "Tag-C" }] },
-        new() { Name = "P05", Category = "Cat-3", CompanyId = alpha.Id, Tags = [new() { Label = "Tag-D" }, new() { Label = "Tag-E" }] },
-        new() { Name = "P06", Category = "Cat-4", CompanyId = alpha.Id, Tags = [new() { Label = "Tag-E" }] },
-        new() { Name = "P07", Category = "Cat-1", CompanyId = beta.Id,  Tags = [new() { Label = "Tag-A" }] },
-        new() { Name = "P08", Category = "Cat-5", CompanyId = beta.Id,  Tags = [new() { Label = "Tag-E" }] },
-        new() { Name = "P09", Category = "Cat-6", CompanyId = beta.Id,  Tags = [new() { Label = "Tag-B" }] },
+        new() { Name = "P01", Category = "Cat-1", Region = "North", CompanyId = alpha.Id, Location = new() { Aisle = "A1", Bin = "B1" }, Tags = [new() { Label = "Tag-A" }, new() { Label = "Tag-B" }] },
+        new() { Name = "P02", Category = "Cat-1", Region = "North", CompanyId = alpha.Id, Location = new() { Aisle = "A1", Bin = "B1" }, Tags = [new() { Label = "Tag-A" }, new() { Label = "Tag-C" }] },
+        new() { Name = "P03", Category = "Cat-2", Region = null,    CompanyId = alpha.Id, Location = new() { Aisle = "A2", Bin = "B2" }, Tags = [new() { Label = "Tag-B" }, new() { Label = "Tag-D" }] },
+        new() { Name = "P04", Category = "Cat-2", Region = null,    CompanyId = alpha.Id, Location = new() { Aisle = "A2", Bin = "B2" }, Tags = [new() { Label = "Tag-C" }] },
+        new() { Name = "P05", Category = "Cat-3", Region = "South", CompanyId = alpha.Id, Location = new() { Aisle = "A3", Bin = null }, Tags = [new() { Label = "Tag-D" }, new() { Label = "Tag-E" }] },
+        new() { Name = "P06", Category = "Cat-4", Region = "West",  CompanyId = alpha.Id, Location = new() { Aisle = null, Bin = null }, Tags = [new() { Label = "Tag-E" }] },
+        new() { Name = "P07", Category = "Cat-1", Region = "North", CompanyId = beta.Id,  Location = new() { Aisle = "A1", Bin = "B1" }, Tags = [new() { Label = "Tag-A" }] },
+        new() { Name = "P08", Category = "Cat-5", Region = null,    CompanyId = beta.Id,  Location = new() { Aisle = "A2", Bin = "B2" }, Tags = [new() { Label = "Tag-E" }] },
+        new() { Name = "P09", Category = "Cat-6", Region = "East",  CompanyId = beta.Id,  Location = new() { Aisle = "A4", Bin = "B4" }, Tags = [new() { Label = "Tag-B" }] },
     };
     db.Products.AddRange(products);
     await db.SaveChangesAsync();
@@ -78,6 +78,10 @@ static class DistinctDriver
         await RunUpcastCriteriaOnlyAndPropagation(options, sqlLog);
         await RunPagedDistinctSelect(options, sqlLog);
         await RunPagedDistinctSelectMany(options);
+        await RunPagedDistinctPositionalSelect(options);
+        await RunPagedDistinctPositionalSelectManyAndGroupBy(options);
+        await RunPagedDistinctNonParameterizedRegressions(options);
+        await RunPagedDistinctPositionalFailures(options, sqlLog);
     }
 
     private static void RunContractAndInMemory()
@@ -327,6 +331,141 @@ static class DistinctDriver
         Console.WriteLine($"paged-distinct-selectmany: p1={p1.Items.Count}/{p1.Pagination.TotalItems}/tp{p1.Pagination.TotalPages}; p2={p2.Items.Count}; p3={p3.Items.Count}/hasNext={p3.Pagination.HasNext}; factoryTotal={factoryP1.Pagination.TotalItems}; dbSetP3={dbSetP3.Items.Count}/{dbSetP3.Pagination.TotalItems}");
     }
 
+    private static async Task RunPagedDistinctPositionalSelect(DbContextOptions<DistinctContext> options)
+    {
+        var spec = new Specification<Product, RegionCompanyRecord>();
+        spec.Query
+            .Distinct()
+            .Select(p => new RegionCompanyRecord(p.Region, p.CompanyId));
+
+        var emptySpec = new Specification<Product, RegionCompanyRecord>();
+        emptySpec.Query
+            .Where(p => p.Name == "NO-SUCH-PRODUCT")
+            .Distinct()
+            .Select(p => new RegionCompanyRecord(p.Region, p.CompanyId));
+
+        await using var db = new DistinctContext(options);
+        var repo = new ProductRepository(db);
+        var factoryRepo = new ProductFactoryRepository(new SimpleFactory(options));
+        var alphaOnlyRepo = new AlphaTenantProductRepository(db);
+
+        var p1 = await repo.PagedListAsync(spec, new PagingFilter { Page = 1, PageSize = 3 });
+        var p2 = await repo.PagedListAsync(spec, new PagingFilter { Page = 2, PageSize = 3 });
+        var p99 = await repo.PagedListAsync(spec, new PagingFilter { Page = 99, PageSize = 3 });
+        var empty = await repo.PagedListAsync(emptySpec, new PagingFilter { Page = 1, PageSize = 3 });
+        var factoryP1 = await factoryRepo.PagedListAsync(spec, new PagingFilter { Page = 1, PageSize = 3 });
+        var dbSetP2 = await db.Products.ToPagedListAsync(spec, new PagingFilter { Page = 2, PageSize = 3 });
+        var tenantP1 = await alphaOnlyRepo.PagedListAsync(spec, new PagingFilter { Page = 1, PageSize = 2 });
+
+        Console.WriteLine($"paged-distinct-positional-select: p1={p1.Items.Count}/{p1.Pagination.TotalItems}/tp{p1.Pagination.TotalPages}; p2={p2.Items.Count}/p{p2.Pagination.Page}; p99=p{p99.Pagination.Page}/{p99.Items.Count}; empty={empty.Items.Count}/{empty.Pagination.TotalItems}; factoryTotal={factoryP1.Pagination.TotalItems}; dbSetP2={dbSetP2.Items.Count}/{dbSetP2.Pagination.TotalItems}; tenantTotal={tenantP1.Pagination.TotalItems}/tp{tenantP1.Pagination.TotalPages}");
+    }
+
+    private static async Task RunPagedDistinctPositionalSelectManyAndGroupBy(DbContextOptions<DistinctContext> options)
+    {
+        var smSpec = new Specification<Product, TagCompanyRecord>();
+        smSpec.Query
+            .Distinct()
+            .SelectMany(p => p.Tags.Select(t => new TagCompanyRecord(t.Label, p.CompanyId)));
+
+        var gbSpec = new Specification<Product, BucketSummaryRecord>();
+        gbSpec.Query
+            .GroupBy(p => p.Category)
+            .Select(g => new BucketSummaryRecord(g.Count(), g.Count() > 1 ? "multi" : "single"))
+            .Distinct();
+
+        await using var db = new DistinctContext(options);
+        var repo = new ProductRepository(db);
+        var factoryRepo = new ProductFactoryRepository(new SimpleFactory(options));
+
+        var smP1 = await repo.PagedListAsync(smSpec, new PagingFilter { Page = 1, PageSize = 3 });
+        var smP2 = await repo.PagedListAsync(smSpec, new PagingFilter { Page = 2, PageSize = 3 });
+        var smP3 = await repo.PagedListAsync(smSpec, new PagingFilter { Page = 3, PageSize = 3 });
+        var smFactory = await factoryRepo.PagedListAsync(smSpec, new PagingFilter { Page = 1, PageSize = 3 });
+        var smDbSet = await db.Products.ToPagedListAsync(smSpec, new PagingFilter { Page = 3, PageSize = 3 });
+
+        var gbP1 = await repo.PagedListAsync(gbSpec, new PagingFilter { Page = 1, PageSize = 2 });
+        var gbP2 = await repo.PagedListAsync(gbSpec, new PagingFilter { Page = 2, PageSize = 2 });
+        var gbFactory = await factoryRepo.PagedListAsync(gbSpec, new PagingFilter { Page = 1, PageSize = 2 });
+        var gbDbSet = await db.Products.ToPagedListAsync(gbSpec, new PagingFilter { Page = 2, PageSize = 2 });
+
+        Console.WriteLine($"paged-distinct-positional-selectmany-groupby: smP1={smP1.Items.Count}/{smP1.Pagination.TotalItems}/tp{smP1.Pagination.TotalPages}; smP2={smP2.Items.Count}; smP3={smP3.Items.Count}/hasNext={smP3.Pagination.HasNext}; smFactory={smFactory.Pagination.TotalItems}; smDbSet={smDbSet.Items.Count}/{smDbSet.Pagination.TotalItems}; gbP1={gbP1.Items.Count}/{gbP1.Pagination.TotalItems}/tp{gbP1.Pagination.TotalPages}; gbP2={gbP2.Items.Count}/hasNext={gbP2.Pagination.HasNext}; gbFactory={gbFactory.Pagination.TotalItems}; gbDbSet={gbDbSet.Items.Count}/{gbDbSet.Pagination.TotalItems}");
+    }
+
+    private static async Task RunPagedDistinctNonParameterizedRegressions(DbContextOptions<DistinctContext> options)
+    {
+        var ownedSpec = new Specification<Product, ProductLocation>();
+        ownedSpec.Query.AsNoTracking().Distinct().Select(p => p.Location);
+        var anonEntitySpec = CreateDistinctSpec(p => new { p.Region, p.Company });
+        var initDtoSpec = CreateDistinctSpec(p => new RegionCompanyDto { Region = p.Region, CompanyId = p.CompanyId });
+        var scalarNullSpec = CreateDistinctSpec(p => p.Region);
+
+        await using var db = new DistinctContext(options);
+        var repo = new ProductRepository(db);
+
+        var ownedP1 = await repo.PagedListAsync(ownedSpec, new PagingFilter { Page = 1, PageSize = 2 });
+        var anonP1 = await repo.PagedListAsync(anonEntitySpec, new PagingFilter { Page = 1, PageSize = 3 });
+        var initP1 = await repo.PagedListAsync(initDtoSpec, new PagingFilter { Page = 1, PageSize = 3 });
+        var scalarP1 = await db.Products.ToPagedListAsync(scalarNullSpec, new PagingFilter { Page = 1, PageSize = 3 });
+
+        Console.WriteLine($"paged-distinct-nonparam-regressions: owned={ownedP1.Items.Count}/{ownedP1.Pagination.TotalItems}; anonEntity={anonP1.Items.Count}/{anonP1.Pagination.TotalItems}; initDto={initP1.Items.Count}/{initP1.Pagination.TotalItems}; scalarNull={scalarP1.Items.Count}/{scalarP1.Pagination.TotalItems}");
+    }
+
+    private static Specification<Product, TResult> CreateDistinctSpec<TResult>(System.Linq.Expressions.Expression<Func<Product, TResult>> selector)
+    {
+        var spec = new Specification<Product, TResult>();
+        spec.Query.Distinct().Select(selector);
+        return spec;
+    }
+
+    private static async Task RunPagedDistinctPositionalFailures(DbContextOptions<DistinctContext> options, SqlCaptureInterceptor sqlLog)
+    {
+        var entityInPosSpec = new Specification<Product, RegionWithCompanyRecord>();
+        entityInPosSpec.Query.Distinct().Select(p => new RegionWithCompanyRecord(p.Region, p.Company));
+
+        var posSpec = new Specification<Product, RegionCompanyRecord>();
+        posSpec.Query.Distinct().Select(p => new RegionCompanyRecord(p.Region, p.CompanyId));
+
+        var skipPosSpec = new Specification<Product, RegionCompanyRecord>();
+        skipPosSpec.Query.Distinct().Skip(1).Select(p => new RegionCompanyRecord(p.Region, p.CompanyId));
+
+        await using var db = new DistinctContext(options);
+        var repo = new ProductRepository(db);
+
+        sqlLog.Clear();
+        var entityInPosOriginal = false;
+        try
+        {
+            await repo.PagedListAsync(entityInPosSpec, new PagingFilter { Page = 1, PageSize = 2 });
+        }
+        catch (InvalidOperationException ex) when (ex.GetType() == typeof(InvalidOperationException))
+        {
+            entityInPosOriginal = !ex.Message.Contains("GroupBy", StringComparison.OrdinalIgnoreCase)
+                && !ex.Message.Contains("grouping key", StringComparison.OrdinalIgnoreCase);
+        }
+        var entityInPosSql = sqlLog.Commands.Count;
+
+        var disposedDb = new DistinctContext(options);
+        var disposedRepo = new ProductRepository(disposedDb);
+        await disposedDb.DisposeAsync();
+        sqlLog.Clear();
+        var disposedThrew = false;
+        try
+        {
+            await disposedRepo.PagedListAsync(posSpec, new PagingFilter { Page = 1, PageSize = 2 });
+        }
+        catch (ObjectDisposedException)
+        {
+            disposedThrew = true;
+        }
+        var disposedSql = sqlLog.Commands.Count;
+
+        sqlLog.Clear();
+        var skipRejected = await ThrowsArgumentExceptionAsync(() => repo.PagedListAsync(skipPosSpec, new PagingFilter { Page = 1, PageSize = 2 }));
+        var skipSql = sqlLog.Commands.Count;
+
+        Console.WriteLine($"paged-distinct-positional-failures: entityInPosOriginal={entityInPosOriginal}; entityInPosSql={entityInPosSql}; disposed={disposedThrew}; disposedSql={disposedSql}; skipRejected={skipRejected}; skipSql={skipSql}");
+    }
+
     private static bool ThrowsNotSupported(Action action)
     {
         try { action(); return false; }
@@ -376,9 +515,27 @@ public sealed class Product
     public int Id { get; set; }
     public required string Name { get; set; }
     public required string Category { get; set; }
+    public string? Region { get; set; }
     public int CompanyId { get; set; }
     public Company? Company { get; set; }
+    public ProductLocation Location { get; set; } = new();
     public List<ProductTag> Tags { get; set; } = [];
+}
+
+public sealed class ProductLocation
+{
+    public string? Aisle { get; set; }
+    public string? Bin { get; set; }
+}
+
+public record RegionCompanyRecord(string? Region, int CompanyId);
+public record TagCompanyRecord(string Label, int CompanyId);
+public record BucketSummaryRecord(int Count, string SizeBucket);
+public record RegionWithCompanyRecord(string? Region, Company? Company);
+public sealed class RegionCompanyDto
+{
+    public string? Region { get; set; }
+    public int CompanyId { get; set; }
 }
 
 public sealed class ProductTag
@@ -394,6 +551,11 @@ public sealed class DistinctContext(DbContextOptions<DistinctContext> options) :
     public DbSet<Company> Companies => Set<Company>();
     public DbSet<Product> Products => Set<Product>();
     public DbSet<ProductTag> ProductTags => Set<ProductTag>();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<Product>().OwnsOne(p => p.Location);
+    }
 }
 
 public sealed class SimpleFactory(DbContextOptions<DistinctContext> options) : IDbContextFactory<DistinctContext>

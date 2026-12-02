@@ -3,6 +3,7 @@ namespace OpenSpecification;
 internal interface IGroupByPlan<T, TResult>
 {
     bool HasResultSelector { get; }
+    LambdaExpression? ResultSelectorExpression { get; }
     bool HasOrdering { get; }
     int Skip { get; }
     int Take { get; }
@@ -11,6 +12,7 @@ internal interface IGroupByPlan<T, TResult>
     IQueryable<TResult> Apply(IQueryable<T> criteriaSource, bool isDistinct, OneOrMany<ResultOrderStep<TResult>> resultOrderSteps);
     IEnumerable<TResult> Apply(IEnumerable<T> criteriaSource, bool isDistinct, OneOrMany<ResultOrderStep<TResult>> resultOrderSteps);
     IQueryable<int> ApplyCount(IQueryable<T> criteriaSource);
+    IQueryable<TResult> ApplyGroupProjection(IQueryable<T> criteriaSource);
     IQueryable<TResult> ApplyDistinctCount(IQueryable<T> criteriaSource);
     IGroupByPlan<T, TResult> Clone();
 }
@@ -345,11 +347,16 @@ internal sealed class GroupingStagePlan<T, TKey, TResult> : IGroupByPlan<T, TRes
     public IQueryable<int> ApplyCount(IQueryable<T> criteriaSource)
         => ApplyGroupAndHaving(criteriaSource).Select(_ => 1);
 
-    public IQueryable<TResult> ApplyDistinctCount(IQueryable<T> criteriaSource)
+    public LambdaExpression? ResultSelectorExpression => _resultSelector;
+
+    public IQueryable<TResult> ApplyGroupProjection(IQueryable<T> criteriaSource)
     {
         var resultSelector = _resultSelector ?? throw new SelectorNotFoundException();
-        return ApplyGroupAndHaving(criteriaSource).Select(resultSelector).Distinct();
+        return ApplyGroupAndHaving(criteriaSource).Select(resultSelector);
     }
+
+    public IQueryable<TResult> ApplyDistinctCount(IQueryable<T> criteriaSource)
+        => ApplyGroupProjection(criteriaSource).Distinct();
 
     public IGroupByPlan<T, TResult> Clone()
         => new GroupingStagePlan<T, TKey, TResult>(
