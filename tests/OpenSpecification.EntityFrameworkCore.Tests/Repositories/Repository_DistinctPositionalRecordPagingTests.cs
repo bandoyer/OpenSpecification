@@ -1,0 +1,377 @@
+using System.Data.Common;
+using System.Linq.Expressions;
+using System.Threading;
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using OpenSpecification.Paging;
+
+namespace Tests.Repositories;
+
+[Collection("SharedCollection")]
+public class Repository_DistinctPositionalRecordPagingTests(TestFactory factory) : IntegrationTest(factory)
+{
+    private readonly IDbContextFactory<TestDbContext> _contextFactory = new RecordingContextFactory(factory.DbContextOptions);
+
+    [Fact]
+    public async Task PagedListAsync_CountsAndPagesDistinctPositionalRecordSelect_AcrossAllEntryPointsNullsAndEmpty()
+    {
+        await SeedStoresWithNullCitiesAsync();
+        var repo = new Repository<Store>(DbContext);
+        var factoryRepo = new StoreFactoryRepository(_contextFactory);
+        var customRepo = new AlphaCompanyStoreRepository(DbContext);
+
+        var spec = new Specification<Store, CityCompanyRecord>();
+        spec.Query
+            .Distinct()
+            .Select(s => new CityCompanyRecord(s.City, s.CompanyId));
+
+        var emptySpec = new Specification<Store, CityCompanyRecord>();
+        emptySpec.Query
+            .Where(s => s.Name == "NO-SUCH-STORE")
+            .Distinct()
+            .Select(s => new CityCompanyRecord(s.City, s.CompanyId));
+
+        // 5 distinct pairs: (NYC, Alpha), (null, Alpha), (LA, Alpha), (NYC, Beta), (null, Beta)
+        var p1 = await repo.PagedListAsync(spec, new PagingFilter { Page = 1, PageSize = 2 });
+        var p2 = await repo.PagedListAsync(spec, new PagingFilter { Page = 2, PageSize = 2 });
+        var clamped = await repo.PagedListAsync(spec, new PagingFilter { Page = 99, PageSize = 2 });
+        var empty = await repo.PagedListAsync(emptySpec, new PagingFilter { Page = 1, PageSize = 2 });
+        var factoryP1 = await factoryRepo.PagedListAsync(spec, new PagingFilter { Page = 1, PageSize = 2 });
+        var dbSetP2 = await DbContext.Stores.ToPagedListAsync(spec, new PagingFilter { Page = 2, PageSize = 2 });
+        var customP1 = await customRepo.PagedListAsync(spec, new PagingFilter { Page = 1, PageSize = 2 });
+
+        p1.Pagination.TotalItems.Should().Be(5);
+        p1.Pagination.TotalPages.Should().Be(3);
+        p1.Items.Should().HaveCount(2);
+        p2.Pagination.Page.Should().Be(2);
+        p2.Items.Should().HaveCount(2);
+        clamped.Pagination.Page.Should().Be(3);
+        clamped.Pagination.HasNext.Should().BeFalse();
+        clamped.Items.Should().HaveCount(1);
+
+        empty.Pagination.TotalItems.Should().Be(0);
+        empty.Pagination.TotalPages.Should().Be(1);
+        empty.Items.Should().BeEmpty();
+
+        factoryP1.Pagination.TotalItems.Should().Be(5);
+        dbSetP2.Pagination.TotalItems.Should().Be(5);
+        dbSetP2.Items.Should().HaveCount(2);
+
+        // Alpha has 3 distinct pairs: (NYC, Alpha), (null, Alpha), (LA, Alpha)
+        customP1.Pagination.TotalItems.Should().Be(3);
+        customP1.Pagination.TotalPages.Should().Be(2);
+        customP1.Items.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task PagedListAsync_CountsAndPagesDistinctPositionalRecordSelectManyAndGroupBy()
+    {
+        await SeedStoresWithNullCitiesAsync();
+        var companyRepo = new Repository<Company>(DbContext);
+        var companyFactoryRepo = new CompanyFactoryRepository(_contextFactory);
+        var storeRepo = new Repository<Store>(DbContext);
+        var storeFactoryRepo = new StoreFactoryRepository(_contextFactory);
+
+        var smSpec = new Specification<Company, CityCompanyRecord>();
+        smSpec.Query
+            .Distinct()
+            .SelectMany(c => c.Stores.Select(s => new CityCompanyRecord(s.City, c.Id)));
+
+        var smP1 = await companyRepo.PagedListAsync(smSpec, new PagingFilter { Page = 1, PageSize = 2 });
+        var smP2 = await companyRepo.PagedListAsync(smSpec, new PagingFilter { Page = 2, PageSize = 2 });
+        var smP3 = await companyRepo.PagedListAsync(smSpec, new PagingFilter { Page = 3, PageSize = 2 });
+        var smFactory = await companyFactoryRepo.PagedListAsync(smSpec, new PagingFilter { Page = 1, PageSize = 2 });
+        var smDbSet = await DbContext.Companies.ToPagedListAsync(smSpec, new PagingFilter { Page = 3, PageSize = 2 });
+
+        smP1.Pagination.TotalItems.Should().Be(5);
+        smP1.Pagination.TotalPages.Should().Be(3);
+        smP1.Items.Should().HaveCount(2);
+        smP2.Items.Should().HaveCount(2);
+        smP3.Items.Should().HaveCount(1);
+        smP3.Pagination.HasNext.Should().BeFalse();
+        smFactory.Pagination.TotalItems.Should().Be(5);
+        smDbSet.Pagination.TotalItems.Should().Be(5);
+        smDbSet.Items.Should().HaveCount(1);
+
+        // Group by (City, CompanyId): counts are (NYC,Alpha)=2, (null,Alpha)=2, (LA,Alpha)=1, (NYC,Beta)=1, (null,Beta)=2
+        // Bucket summary: (2, "multi"), (1, "single") -> 2 distinct summaries
+        var gbSpec = new Specification<Store, BucketSummaryRecord>();
+        gbSpec.Query
+            .GroupBy(s => new { s.City, s.CompanyId })
+            .Select(g => new BucketSummaryRecord(g.Count(), g.Count() > 1 ? "multi" : "single"))
+            .Distinct();
+
+        var gbP1 = await storeRepo.PagedListAsync(gbSpec, new PagingFilter { Page = 1, PageSize = 1 });
+        var gbP2 = await storeRepo.PagedListAsync(gbSpec, new PagingFilter { Page = 2, PageSize = 1 });
+        var gbFactory = await storeFactoryRepo.PagedListAsync(gbSpec, new PagingFilter { Page = 1, PageSize = 1 });
+        var gbDbSet = await DbContext.Stores.ToPagedListAsync(gbSpec, new PagingFilter { Page = 2, PageSize = 1 });
+
+        gbP1.Pagination.TotalItems.Should().Be(2);
+        gbP1.Pagination.TotalPages.Should().Be(2);
+        gbP1.Items.Should().HaveCount(1);
+        gbP2.Items.Should().HaveCount(1);
+        gbP2.Pagination.HasNext.Should().BeFalse();
+        gbFactory.Pagination.TotalItems.Should().Be(2);
+        gbDbSet.Pagination.TotalItems.Should().Be(2);
+        gbDbSet.Items.Should().HaveCount(1);
+    }
+
+    [Fact]
+    public async Task PagedListAsync_CountsAndPagesOtherParameterizedConstructorShapes()
+    {
+        await SeedStoresWithNullCitiesAsync();
+        var repo = new Repository<Store>(DbContext);
+
+        var structSpec = new Specification<Store, CityCompanyRecordStruct>();
+        structSpec.Query.Distinct().Select(s => new CityCompanyRecordStruct(s.City, s.CompanyId));
+
+        var classSpec = new Specification<Store, PlainCtorCityCompany>();
+        classSpec.Query.Distinct().Select(s => new PlainCtorCityCompany(s.City, s.CompanyId));
+
+        var mixedSpec = new Specification<Store, MixedCityCompanyRecord>();
+        mixedSpec.Query.Distinct().Select(s => new MixedCityCompanyRecord(s.City) { CompanyId = s.CompanyId });
+
+        var structPage = await repo.PagedListAsync(structSpec, new PagingFilter { Page = 1, PageSize = 2 });
+        var classPage = await repo.PagedListAsync(classSpec, new PagingFilter { Page = 1, PageSize = 2 });
+        var mixedPage = await repo.PagedListAsync(mixedSpec, new PagingFilter { Page = 1, PageSize = 2 });
+
+        structPage.Pagination.TotalItems.Should().Be(5);
+        structPage.Items.Should().HaveCount(2);
+        classPage.Pagination.TotalItems.Should().Be(5);
+        classPage.Items.Should().HaveCount(2);
+        mixedPage.Pagination.TotalItems.Should().Be(5);
+        mixedPage.Items.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task PagedListAsync_PreservesNonParameterizedDistinctProjectionsIncludingAnonymousWithEntityAndOwnedType()
+    {
+        await SeedStoresWithNullCitiesAsync();
+        var repo = new Repository<Store>(DbContext);
+
+        var anonEntitySpec = CreateDistinctSpec(s => new { s.City, s.Company });
+        var initDtoSpec = CreateDistinctSpec(s => new InitCityCompanyDto { City = s.City, CompanyId = s.CompanyId });
+        var scalarNullSpec = CreateDistinctSpec(s => s.City);
+
+        var anonPage = await repo.PagedListAsync(anonEntitySpec, new PagingFilter { Page = 1, PageSize = 2 });
+        var initPage = await repo.PagedListAsync(initDtoSpec, new PagingFilter { Page = 1, PageSize = 2 });
+        var scalarPage = await DbContext.Stores.ToPagedListAsync(scalarNullSpec, new PagingFilter { Page = 1, PageSize = 2 });
+
+        anonPage.Pagination.TotalItems.Should().Be(5);
+        anonPage.Items.Should().HaveCount(2);
+        initPage.Pagination.TotalItems.Should().Be(5);
+        initPage.Items.Should().HaveCount(2);
+        scalarPage.Pagination.TotalItems.Should().Be(3); // NYC, null, LA
+        scalarPage.Items.Should().HaveCount(2);
+
+        // Owned entity (OwnsOne) fails GroupBy translation in EF Core 10, so this proves Distinct().CountAsync() runs first.
+        var baseConn = DbContext.Database.GetConnectionString()!;
+        var ownedConn = new SqlConnectionStringBuilder(baseConn)
+        {
+            InitialCatalog = $"SpecificationTestDB_Owned_{Guid.NewGuid():N}",
+        }.ToString();
+        var ownedOptions = new DbContextOptionsBuilder<OwnedTestDbContext>().UseSqlServer(ownedConn).Options;
+
+        await using var ownedDb = new OwnedTestDbContext(ownedOptions);
+        try
+        {
+            await ownedDb.Database.EnsureCreatedAsync();
+            ownedDb.Warehouses.AddRange(
+                new Warehouse { Name = "W1", Location = new WarehouseLocation { Aisle = "A1", Bin = "B1" } },
+                new Warehouse { Name = "W2", Location = new WarehouseLocation { Aisle = "A1", Bin = "B1" } },
+                new Warehouse { Name = "W3", Location = new WarehouseLocation { Aisle = null, Bin = null } });
+            await ownedDb.SaveChangesAsync();
+
+            var ownedRepo = new WarehouseRepository(ownedDb);
+            var ownedSpec = new Specification<Warehouse, WarehouseLocation>();
+            ownedSpec.Query.AsNoTracking().Distinct().Select(w => w.Location);
+
+            var ownedPage = await ownedRepo.PagedListAsync(ownedSpec, new PagingFilter { Page = 1, PageSize = 2 });
+            ownedPage.Pagination.TotalItems.Should().Be(3);
+            ownedPage.Items.Should().HaveCount(2);
+        }
+        finally
+        {
+            SqlConnection.ClearAllPools();
+            await ownedDb.Database.EnsureDeletedAsync();
+        }
+    }
+
+    [Fact]
+    public async Task PagedListAsync_FailurePaths_RethrowOriginalInvalidOperationPreserveObjectDisposedAndRejectSkipTake()
+    {
+        await SeedStoresWithNullCitiesAsync();
+
+        var sqlLog = new SqlCaptureInterceptor();
+        var loggedOptions = new DbContextOptionsBuilder<TestDbContext>()
+            .UseSqlServer(DbContext.Database.GetConnectionString()!)
+            .AddInterceptors(sqlLog)
+            .Options;
+
+        await using var loggedDb = new TestDbContext(loggedOptions);
+        var repo = new Repository<Store>(loggedDb);
+
+        // 1. Positional record embedding a navigation entity fails both Distinct().CountAsync() and GroupBy(x => x).CountAsync();
+        // PagedQuery must rethrow the original Distinct().CountAsync() InvalidOperationException with 0 SQL commands sent.
+        var entityInPosSpec = new Specification<Store, CityWithCompanyRecord>();
+        entityInPosSpec.Query.Distinct().Select(s => new CityWithCompanyRecord(s.City, s.Company));
+
+        sqlLog.Clear();
+        var entityInPosAct = () => repo.PagedListAsync(entityInPosSpec, new PagingFilter { Page = 1, PageSize = 2 });
+        var entityInPosEx = (await entityInPosAct.Should().ThrowAsync<InvalidOperationException>()).Which;
+        entityInPosEx.GetType().Should().Be(typeof(InvalidOperationException));
+        entityInPosEx.Message.Should().NotContainEquivalentOf("GroupBy");
+        entityInPosEx.Message.Should().NotContainEquivalentOf("grouping key");
+        sqlLog.Commands.Should().BeEmpty();
+
+        // 2. Conditional returning a positional record likewise preserves the original InvalidOperationException with 0 SQL.
+        var conditionalPosSpec = new Specification<Store, CityCompanyRecord>();
+        conditionalPosSpec.Query.Distinct().Select(s => s.City != null
+            ? new CityCompanyRecord(s.City, s.CompanyId)
+            : new CityCompanyRecord("NONE", s.CompanyId));
+
+        sqlLog.Clear();
+        var conditionalAct = () => repo.PagedListAsync(conditionalPosSpec, new PagingFilter { Page = 1, PageSize = 2 });
+        var conditionalEx = (await conditionalAct.Should().ThrowAsync<InvalidOperationException>()).Which;
+        conditionalEx.GetType().Should().Be(typeof(InvalidOperationException));
+        conditionalEx.Message.Should().NotContainEquivalentOf("GroupBy");
+        sqlLog.Commands.Should().BeEmpty();
+
+        // 3. Disposed DbContext throws ObjectDisposedException (subclass of InvalidOperationException) without invoking fallback.
+        var posSpec = new Specification<Store, CityCompanyRecord>();
+        posSpec.Query.Distinct().Select(s => new CityCompanyRecord(s.City, s.CompanyId));
+
+        var disposedDb = new TestDbContext(loggedOptions);
+        var disposedRepo = new Repository<Store>(disposedDb);
+        await disposedDb.DisposeAsync();
+
+        sqlLog.Clear();
+        var disposedAct = () => disposedRepo.PagedListAsync(posSpec, new PagingFilter { Page = 1, PageSize = 2 });
+        await disposedAct.Should().ThrowAsync<ObjectDisposedException>();
+        sqlLog.Commands.Should().BeEmpty();
+
+        // 4. Skip/Take on a positional-record Distinct() spec throws ArgumentException with 0 SQL commands sent.
+        var skipSpec = new Specification<Store, CityCompanyRecord>();
+        skipSpec.Query.Distinct().Skip(1).Select(s => new CityCompanyRecord(s.City, s.CompanyId));
+
+        sqlLog.Clear();
+        var skipAct = () => repo.PagedListAsync(skipSpec, new PagingFilter { Page = 1, PageSize = 2 });
+        await skipAct.Should().ThrowAsync<ArgumentException>().WithParameterName("specification");
+        sqlLog.Commands.Should().BeEmpty();
+    }
+
+    private static Specification<Store, TResult> CreateDistinctSpec<TResult>(Expression<Func<Store, TResult>> selector)
+    {
+        var spec = new Specification<Store, TResult>();
+        spec.Query.Distinct().Select(selector);
+        return spec;
+    }
+
+    private Task SeedStoresWithNullCitiesAsync()
+    {
+        var country = new Country { Name = "US" };
+        var alpha = new Company
+        {
+            Name = "Alpha",
+            Country = country,
+            Stores =
+            [
+                new Store { Name = "S1", City = "NYC" },
+                new Store { Name = "S2", City = "NYC" },
+                new Store { Name = "S3", City = null },
+                new Store { Name = "S4", City = null },
+                new Store { Name = "S5", City = "LA" },
+            ],
+        };
+        var beta = new Company
+        {
+            Name = "Beta",
+            Country = country,
+            Stores =
+            [
+                new Store { Name = "S6", City = "NYC" },
+                new Store { Name = "S7", City = null },
+                new Store { Name = "S8", City = null },
+            ],
+        };
+
+        return SeedRangeAsync([alpha, beta]);
+    }
+
+    private sealed record CityCompanyRecord(string? City, int CompanyId);
+    private readonly record struct CityCompanyRecordStruct(string? City, int CompanyId);
+    private sealed class PlainCtorCityCompany(string? city, int companyId)
+    {
+        public string? City { get; } = city;
+        public int CompanyId { get; } = companyId;
+    }
+    private sealed record MixedCityCompanyRecord(string? City)
+    {
+        public int CompanyId { get; init; }
+    }
+    private sealed record BucketSummaryRecord(int Count, string SizeBucket);
+    private sealed record CityWithCompanyRecord(string? City, Company Company);
+    private sealed class InitCityCompanyDto
+    {
+        public string? City { get; set; }
+        public int CompanyId { get; set; }
+    }
+
+    private sealed class Warehouse
+    {
+        public int Id { get; set; }
+        public string Name { get; set; } = "";
+        public WarehouseLocation Location { get; set; } = new();
+    }
+
+    private sealed class WarehouseLocation
+    {
+        public string? Aisle { get; set; }
+        public string? Bin { get; set; }
+    }
+
+    private sealed class OwnedTestDbContext(DbContextOptions<OwnedTestDbContext> options) : DbContext(options)
+    {
+        public DbSet<Warehouse> Warehouses => Set<Warehouse>();
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            modelBuilder.Entity<Warehouse>().OwnsOne(w => w.Location);
+        }
+    }
+
+    private sealed class WarehouseRepository(OwnedTestDbContext context) : RepositoryBase<Warehouse>(context);
+
+    private sealed class SqlCaptureInterceptor : DbCommandInterceptor
+    {
+        public List<string> Commands { get; } = [];
+        public void Clear() => Commands.Clear();
+
+        public override InterceptionResult<DbDataReader> ReaderExecuting(DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result)
+        {
+            Commands.Add(command.CommandText);
+            return base.ReaderExecuting(command, eventData, result);
+        }
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            Commands.Add(command.CommandText);
+            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+        }
+    }
+
+    private sealed class StoreFactoryRepository(IDbContextFactory<TestDbContext> dbContextFactory)
+        : ContextFactoryRepositoryBaseOfT<Store, TestDbContext>(dbContextFactory);
+
+    private sealed class CompanyFactoryRepository(IDbContextFactory<TestDbContext> dbContextFactory)
+        : ContextFactoryRepositoryBaseOfT<Company, TestDbContext>(dbContextFactory);
+
+    private sealed class AlphaCompanyStoreRepository(TestDbContext context) : RepositoryBase<Store>(context)
+    {
+        protected override IQueryable<Store> ApplySpecification(ISpecification<Store> specification, bool evaluateCriteriaOnly = false)
+            => SpecificationEvaluator.GetQuery(DbContext.Set<Store>().Where(s => s.Company.Name == "Alpha"), specification, evaluateCriteriaOnly);
+
+        protected override IQueryable<TResult> ApplySpecification<TResult>(ISpecification<Store, TResult> specification)
+            => SpecificationEvaluator.GetQuery(DbContext.Set<Store>().Where(s => s.Company.Name == "Alpha"), specification);
+    }
+}
