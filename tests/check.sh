@@ -87,3 +87,8 @@ done
 
 echo "=== .agents/skills/formal-builder-chains/scripts/check regressions"
 "$root/.agents/skills/formal-builder-chains/scripts/check" regressions
+
+for test in "$root"/.agents/skills/formal-builder-chains/tests/*.sh; do
+  echo "=== ${test#"$root"/}"
+  "$test"
+done

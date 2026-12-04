@@ -155,6 +155,16 @@ def write_evidence(out_dir: Path | None, rel: str, content: str) -> None:
     dest.write_text(content, encoding="utf-8")
 
 
+def publish_generated_files(src_dir: Path, out_dir: Path | None, rel: str) -> None:
+    if out_dir is None or not src_dir.is_dir():
+        return
+    dest_dir = out_dir / rel
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    for generated in src_dir.iterdir():
+        if generated.is_file():
+            shutil.copy2(generated, dest_dir / generated.name)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run formal-builder-chains regression suite.")
     parser.add_argument("--spec-dir", type=Path, help="Path to spec/ directory (defaults to this skill's spec/).")
@@ -207,16 +217,15 @@ def main(argv: list[str] | None = None) -> int:
 
         # 3. /statechart renders (both configs, within 500-state budget, readable labels)
         for mode, cfg in (("full", full_cfg), ("linear", linear_cfg)):
-            sc_out = (out_dir / f"statechart-{mode}") if out_dir else (tmp / f"statechart-{mode}")
-            if sc_out.exists():
-                shutil.rmtree(sc_out)
+            sc_tmp = tmp / f"statechart-{mode}"
             res = subprocess.run(
-                [str(statechart_bin), str(tla_path), "--config", str(cfg), "--view", str(view_path), "--out", str(sc_out)],
+                [str(statechart_bin), str(tla_path), "--config", str(cfg), "--view", str(view_path), "--out", str(sc_tmp)],
                 capture_output=True,
                 text=True,
             )
-            chart_file = sc_out / "chart.mmd"
-            report_file = sc_out / "report.md"
+            publish_generated_files(sc_tmp, out_dir, f"statechart-{mode}")
+            chart_file = sc_tmp / "chart.mmd"
+            report_file = sc_tmp / "report.md"
             chart_text = chart_file.read_text(encoding="utf-8") if chart_file.is_file() else ""
             report_text = report_file.read_text(encoding="utf-8") if report_file.is_file() else ""
             bad_labels = [tok for tok in ("undefined", "ﬂ°°38¶ß") if tok in chart_text]
