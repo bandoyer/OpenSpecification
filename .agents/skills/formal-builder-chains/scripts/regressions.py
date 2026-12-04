@@ -194,6 +194,16 @@ def write_evidence(out_dir: Path | None, rel: str, content: str) -> None:
     dest.write_text(content, encoding="utf-8")
 
 
+def publish_generated_files(src_dir: Path, out_dir: Path | None, rel: str) -> None:
+    if out_dir is None or not src_dir.is_dir():
+        return
+    dest_dir = out_dir / rel
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    for generated in src_dir.iterdir():
+        if generated.is_file():
+            shutil.copy2(generated, dest_dir / generated.name)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run formal-builder-chains regression suite.")
     parser.add_argument("--spec-dir", type=Path, help="Path to spec/ directory (defaults to this skill's spec/).")
@@ -271,12 +281,7 @@ def main(argv: list[str] | None = None) -> int:
                 capture_output=True,
                 text=True,
             )
-            if out_dir is not None and sc_tmp.is_dir():
-                sc_dest = out_dir / f"statechart-{label}"
-                sc_dest.mkdir(parents=True, exist_ok=True)
-                for generated in sc_tmp.iterdir():
-                    if generated.is_file():
-                        shutil.copy2(generated, sc_dest / generated.name)
+            publish_generated_files(sc_tmp, out_dir, f"statechart-{label}")
             chart_file = sc_tmp / "chart.mmd"
             report_file = sc_tmp / "report.md"
             chart_text = chart_file.read_text(encoding="utf-8") if chart_file.is_file() else ""
