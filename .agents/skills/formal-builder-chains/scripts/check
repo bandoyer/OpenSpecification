@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run TLC on BuilderChains.tla for the full model (default), linear-only chains, or the full regression suite.
+# Run TLC on BuilderChains.tla and ResultOrderChains.tla for full (default), linear-only, or the regression suite.
 # Usage: scripts/check [full|linear|regressions [--out DIR] [--spec-dir DIR]]
 set -euo pipefail
 
@@ -8,8 +8,14 @@ script_dir=$(cd "$(dirname "$0")" && pwd)
 spec_dir="$script_dir/../spec"
 
 case "$mode" in
-  full)   cfg="$spec_dir/BuilderChains.cfg" ;;
-  linear) cfg="$spec_dir/LinearChains.cfg" ;;
+  full)
+    builder_cfg="$spec_dir/BuilderChains.cfg"
+    result_cfg="$spec_dir/ResultOrderChains.cfg"
+    ;;
+  linear)
+    builder_cfg="$spec_dir/LinearChains.cfg"
+    result_cfg="$spec_dir/LinearResultOrderChains.cfg"
+    ;;
   regressions)
     shift
     exec python3 "$script_dir/regressions.py" "$@"
@@ -45,10 +51,18 @@ fi
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/formal-builder-chains.XXXXXX")
 trap 'rm -rf -- "$tmp"' EXIT
 
-echo "Mode: $mode ($cfg)"
-echo "Jar: $jar"
-java -XX:+UseParallelGC -cp "$jar" tlc2.TLC \
-  -workers 1 \
-  -metadir "$tmp/states" \
-  -config "$cfg" \
-  "$spec_dir/BuilderChains.tla"
+run_tlc() {
+  local tla="$1"
+  local cfg="$2"
+  local tag="$3"
+  echo "Mode: $mode ($cfg)"
+  echo "Jar: $jar"
+  java -XX:+UseParallelGC -cp "$jar" tlc2.TLC \
+    -workers 1 \
+    -metadir "$tmp/states-$tag" \
+    -config "$cfg" \
+    "$tla"
+}
+
+run_tlc "$spec_dir/BuilderChains.tla" "$builder_cfg" builder
+run_tlc "$spec_dir/ResultOrderChains.tla" "$result_cfg" result
