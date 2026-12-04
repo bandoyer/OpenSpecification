@@ -297,9 +297,10 @@ GroupBy1ArgFromResult ==
                    orphanEmitted, activeDropped>>
 
 \* grp.Select(selector) — Builder_GroupBy.cs:344-354
-\* Transitions IGroupedSpecificationBuilder -> IGroupedResultSpecificationBuilder ("selected").
+\* Transitions IGroupedSpecificationBuilder ("grouped") -> IGroupedResultSpecificationBuilder ("selected").
+\* Enabled only when 1-arg GroupBy has supplied a pre-select grouped handle (never after 2-arg GroupBy alone).
 GroupSelect ==
-    /\ grpStage \in {"grouped", "selected"}
+    /\ grpStage = "grouped"
     /\ grpStage' = "selected"
     /\ UNCHANGED <<entState, entFlag, resOrdState, resOrdFlag, resOrdBranchState, resOrdBranchFlag,
                    grpResOrdState, grpResOrdFlag, grpResOrdBranchState, grpResOrdBranchFlag,

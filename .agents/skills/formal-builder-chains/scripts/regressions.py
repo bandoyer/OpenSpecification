@@ -68,7 +68,7 @@ MUTATIONS: tuple[MutationCase, ...] = (
     MutationCase("grouped-result-sibling-true-clears-saved-flag", "ResultOrderChains.tla", "ResultOrderChains.cfg", "SiblingGroupedResultOrderByTrue", "set-var", "NoOrphanContinuation", (("grpResOrdFlag", "FALSE"),)),
     MutationCase("grouped-result-strip-clobbers-saved-flag", "ResultOrderChains.tla", "ResultOrderChains.cfg", "StripGroupedResultKeepSaved", "set-var", "NoSilentDrop", (("grpResOrdFlag", "TRUE"),)),
     MutationCase("groupby1arg-from-result-discards-grouped-result-branch", "ResultOrderChains.tla", "ResultOrderChains.cfg", "GroupBy1ArgFromResult", "set-var", "NoSilentDrop", (("grpResOrdBranchFlag", "TRUE"),)),
-    MutationCase("group-select-discards-grouped-result-primary", "ResultOrderChains.tla", "ResultOrderChains.cfg", "GroupSelect", "set-var", "NoSilentDrop", (("grpResOrdFlag", "TRUE"),)),
+    MutationCase("group-select-discards-result-primary", "ResultOrderChains.tla", "ResultOrderChains.cfg", "GroupSelect", "set-var", "NoSilentDrop", (("resOrdFlag", "TRUE"),)),
     MutationCase("groupby2arg-from-result-discards-grouped-result-primary", "ResultOrderChains.tla", "ResultOrderChains.cfg", "GroupBy2ArgFromResult", "set-var", "NoSilentDrop", (("grpResOrdFlag", "TRUE"),)),
     MutationCase(
         "groupby2arg-from-result-inherits-result-flag",
@@ -265,16 +265,20 @@ def main(argv: list[str] | None = None) -> int:
             if not tla_path.is_file() or not cfg.is_file() or not view_path.is_file():
                 record(False, f"statechart-{label}", f"missing {tla_path.name}, {cfg.name}, or {view_path.name}")
                 continue
-            sc_out = (out_dir / f"statechart-{label}") if out_dir else (tmp / f"statechart-{label}")
-            if sc_out.exists():
-                shutil.rmtree(sc_out)
+            sc_tmp = tmp / f"statechart-{label}"
             res = subprocess.run(
-                [str(statechart_bin), str(tla_path), "--config", str(cfg), "--view", str(view_path), "--out", str(sc_out)],
+                [str(statechart_bin), str(tla_path), "--config", str(cfg), "--view", str(view_path), "--out", str(sc_tmp)],
                 capture_output=True,
                 text=True,
             )
-            chart_file = sc_out / "chart.mmd"
-            report_file = sc_out / "report.md"
+            if out_dir is not None and sc_tmp.is_dir():
+                sc_dest = out_dir / f"statechart-{label}"
+                sc_dest.mkdir(parents=True, exist_ok=True)
+                for generated in sc_tmp.iterdir():
+                    if generated.is_file():
+                        shutil.copy2(generated, sc_dest / generated.name)
+            chart_file = sc_tmp / "chart.mmd"
+            report_file = sc_tmp / "report.md"
             chart_text = chart_file.read_text(encoding="utf-8") if chart_file.is_file() else ""
             report_text = report_file.read_text(encoding="utf-8") if report_file.is_file() else ""
             bad_labels = [tok for tok in ("undefined", "ﬂ°°38¶ß") if tok in chart_text]
@@ -371,9 +375,25 @@ def main(argv: list[str] | None = None) -> int:
         # 6. Stage-entry and monotonicity properties on ResultOrderChains.tla
         result_text = tla_texts.get("ResultOrderChains.tla", "")
         res_stage_logs: list[str] = []
-        for mode, cfg, expected_2arg, expected_1arg, expected_ord in (
-            ("full", result_full_cfg, "GroupBy2Arg", "GroupBy1Arg", "GroupedResultOrderByTrue"),
-            ("linear", result_linear_cfg, "LinearGroupBy2Arg", "LinearGroupBy1Arg", "LinearGroupedResultOrderByTrue"),
+        for mode, cfg, expected_2arg, expected_1arg, expected_select, expected_ord, shorthand_actions in (
+            (
+                "full",
+                result_full_cfg,
+                "GroupBy2Arg",
+                "GroupBy1Arg",
+                "GroupSelect",
+                "GroupedResultOrderByTrue",
+                ("GroupBy2Arg", "GroupBy2ArgFromEntity", "GroupBy2ArgFromResult"),
+            ),
+            (
+                "linear",
+                result_linear_cfg,
+                "LinearGroupBy2Arg",
+                "LinearGroupBy1Arg",
+                "LinearGroupSelect",
+                "LinearGroupedResultOrderByTrue",
+                ("LinearGroupBy2Arg",),
+            ),
         ):
             if "grpStage" not in result_text or not cfg.is_file():
                 res_stage_logs.append(f"[{mode}] FAIL: ResultOrderChains.tla or grpStage missing\n")
@@ -410,26 +430,37 @@ def main(argv: list[str] | None = None) -> int:
                 f"exit={res.returncode}, state2={s2.group(1) if s2 else None}, state3={s3.group(1) if s3 else None}",
             )
 
-            # 6b. 1-arg GroupBy enters the intermediate "grouped" stage before Select
+            # 6b. With 2-arg shorthand disabled, shortest path to grpResOrdState /= "none" must pass through
+            #     1-arg GroupBy -> Select -> post-select OrderBy (catches broken Select stage advancement)
+            no_2arg_text = result_text
+            for action in shorthand_actions:
+                a_start, a_end, _ = parse_action_block(no_2arg_text, action, "ResultOrderChains.tla")
+                no_2arg_text = no_2arg_text[:a_start] + f"{action} ==\n    FALSE\n\n" + no_2arg_text[a_end:]
             aug_tla.write_text(
-                result_text.replace("\n====", '\nNotGroupedStage == grpStage /= "grouped"\n\n====', 1),
+                no_2arg_text.replace("\n====", '\nBeforeGroupedResultOrder == grpResOrdState = "none"\n\n====', 1),
                 encoding="utf-8",
             )
-            aug_cfg.write_text(cfg.read_text(encoding="utf-8").rstrip() + "\nINVARIANT NotGroupedStage\n", encoding="utf-8")
+            aug_cfg.write_text(cfg.read_text(encoding="utf-8").rstrip() + "\nINVARIANT BeforeGroupedResultOrder\n", encoding="utf-8")
             res_1arg = run_tlc(jar, aug_tla, aug_cfg, case_dir / "m-1arg")
             combined_1arg = res_1arg.stdout + res_1arg.stderr
-            res_stage_logs.append(f"=== NotGroupedStage ({mode}) exit={res_1arg.returncode} ===\n{combined_1arg}\n")
+            res_stage_logs.append(f"=== BeforeGroupedResultOrder 1-arg ({mode}) exit={res_1arg.returncode} ===\n{combined_1arg}\n")
             s2_1arg = re.search(r"State 2: <([A-Za-z0-9_]+)\b", combined_1arg)
+            s3_1arg = re.search(r"State 3: <([A-Za-z0-9_]+)\b", combined_1arg)
+            s4_1arg = re.search(r"State 4: <([A-Za-z0-9_]+)\b", combined_1arg)
             ok_1arg = (
                 res_1arg.returncode == 12
-                and "Invariant NotGroupedStage is violated." in combined_1arg
+                and "Invariant BeforeGroupedResultOrder is violated." in combined_1arg
                 and s2_1arg is not None
+                and s3_1arg is not None
+                and s4_1arg is not None
                 and s2_1arg.group(1) == expected_1arg
+                and s3_1arg.group(1) == expected_select
+                and s4_1arg.group(1) == expected_ord
             )
             record(
                 ok_1arg,
                 f"grouped-result-entry-1arg-{mode}",
-                f"exit={res_1arg.returncode}, state2={s2_1arg.group(1) if s2_1arg else None}",
+                f"exit={res_1arg.returncode}, state2={s2_1arg.group(1) if s2_1arg else None}, state3={s3_1arg.group(1) if s3_1arg else None}, state4={s4_1arg.group(1) if s4_1arg else None}",
             )
 
             # 6c. Post-select grouped OrderBy cannot exist before grpStage = "selected"
