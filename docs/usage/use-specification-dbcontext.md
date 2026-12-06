@@ -141,3 +141,24 @@ await foreach (string customerName in dbContext.Customers.AsAsyncEnumerable(name
     Console.WriteLine(customerName);
 }
 ```
+
+## Bulk operations on a DbSet (EF Core only)
+
+`OpenSpecification.EntityFrameworkCore` also adds `ExecuteDeleteAsync` and `ExecuteUpdateAsync` extensions to `DbSet<T>` that apply the full entity specification (`evaluateCriteriaOnly: false`, honoring `Where`, `Search`, `OrderBy`, `Skip`, `Take`, `IgnoreQueryFilters`, and `TagWith`, ignoring `PostProcessingAction`, and rejecting projection specifications `ISpecification<T, TResult>` with `NotSupportedException`) and run set-based SQL directly without loading entities into the change tracker.
+
+```csharp
+var inactiveSpec = new InactiveCustomersSpec(cutoffUtc);
+
+int deleted = await dbContext.Customers.ExecuteDeleteAsync(inactiveSpec, cancellationToken);
+
+// On net10.0+ (EF Core 10): Action<UpdateSettersBuilder<T>>.
+int updated = await dbContext.Customers.ExecuteUpdateAsync(
+    inactiveSpec,
+    setters => setters.SetProperty(c => c.Status, "Archived"),
+    cancellationToken);
+
+// On net8.0 and net9.0 (EF Core 8/9): Expression<Func<SetPropertyCalls<T>, SetPropertyCalls<T>>>.
+// Same single-expression lambda syntax works across both; statement blocks require net10.0+.
+```
+
+Calling `dbContext.Customers.ExecuteDeleteAsync()` or `dbContext.Customers.ExecuteDeleteAsync(cancellationToken)` continues binding to EF Core's built-in overloads. As with `FirstOrDefaultAsync`, `SingleOrDefaultAsync`, `CountAsync`, and `AnyAsync`, calling `dbContext.Customers.ExecuteDeleteAsync(default)` with `OpenSpecification.EntityFrameworkCore` in scope binds to the specification overload, produces `CS8625` with nullable enabled, and throws `ArgumentNullException` for `specification`; leave the argument out or pass `CancellationToken.None` instead. For a custom `ISpecificationEvaluator`, compose with `WithSpecification(spec, evaluator)` before calling EF Core's `ExecuteDeleteAsync` or `ExecuteUpdateAsync`.

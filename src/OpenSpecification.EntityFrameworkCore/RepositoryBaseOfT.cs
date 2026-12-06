@@ -1,4 +1,5 @@
-﻿using OpenSpecification.Paging;
+﻿using Microsoft.EntityFrameworkCore.Query;
+using OpenSpecification.Paging;
 
 namespace OpenSpecification.EntityFrameworkCore;
 
@@ -95,6 +96,66 @@ public abstract class RepositoryBase<T> : IRepositoryBase<T> where T : class
         return AutoSaveChanges
             ? await SaveChangesAsync(cancellationToken)
             : 0;
+    }
+
+    /// <summary>
+    /// Deletes all entities of <typeparamref name="T" /> that match the <paramref name="specification" /> directly in the
+    /// database without loading them into the change tracker.
+    /// <para>
+    /// Evaluates the full specification (including <c>Where</c>, <c>Search</c>, <c>OrderBy</c>, <c>Skip</c>, <c>Take</c>,
+    /// <c>IgnoreQueryFilters</c>, and <c>TagWith</c>) and ignores <c>PostProcessingAction</c>. Executes immediately
+    /// against the database regardless of <see cref="AutoSaveChanges" /> and does not call <see cref="SaveChangesAsync" />,
+    /// while enlisting in any active <see cref="DbContext" /> transaction.
+    /// </para>
+    /// </summary>
+    /// <param name="specification">The encapsulated query logic.</param>
+    /// <param name="cancellationToken">A <see cref="CancellationToken" /> to observe while waiting for the task to complete.</param>
+    /// <returns>
+    /// A task that represents the asynchronous operation. The task result contains the total number of rows deleted in the database.
+    /// </returns>
+    /// <exception cref="ArgumentNullException">If <paramref name="specification" /> is <see langword="null" />.</exception>
+    /// <exception cref="NotSupportedException">If <paramref name="specification" /> is a projection specification (<see cref="ISpecification{T, TResult}" />).</exception>
+    public virtual async Task<int> ExecuteDeleteAsync(ISpecification<T> specification, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(specification);
+        BulkSpecificationGuard.EnsureEntitySpecification(specification);
+        return await ApplySpecification(specification).ExecuteDeleteAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// Updates all entities of <typeparamref name="T" /> that match the <paramref name="specification" /> directly in the
+    /// database without loading them into the change tracker.
+    /// <para>
+    /// Evaluates the full specification (including <c>Where</c>, <c>Search</c>, <c>OrderBy</c>, <c>Skip</c>, <c>Take</c>,
+    /// <c>IgnoreQueryFilters</c>, and <c>TagWith</c>) and ignores <c>PostProcessingAction</c>. Executes immediately
+    /// against the database regardless of <see cref="AutoSaveChanges" /> and does not call <see cref="SaveChangesAsync" />,
+    /// while enlisting in any active <see cref="DbContext" /> transaction.
+    /// </para>
+    /// </summary>
+    /// <param name="specification">The encapsulated query logic.</param>
+    /// <param name="setPropertyCalls">A collection of set property statements specifying properties to update.</param>
+    /// <param name="cancellationToken">A <see cref="CancellationToken" /> to observe while waiting for the task to complete.</param>
+    /// <returns>
+    /// A task that represents the asynchronous operation. The task result contains the total number of rows updated in the database.
+    /// </returns>
+    /// <exception cref="ArgumentNullException">If <paramref name="specification" /> or <paramref name="setPropertyCalls" /> is <see langword="null" />.</exception>
+    /// <exception cref="NotSupportedException">If <paramref name="specification" /> is a projection specification (<see cref="ISpecification{T, TResult}" />).</exception>
+#if NET10_0_OR_GREATER
+    public virtual async Task<int> ExecuteUpdateAsync(
+        ISpecification<T> specification,
+        Action<UpdateSettersBuilder<T>> setPropertyCalls,
+        CancellationToken cancellationToken = default)
+#else
+    public virtual async Task<int> ExecuteUpdateAsync(
+        ISpecification<T> specification,
+        Expression<Func<SetPropertyCalls<T>, SetPropertyCalls<T>>> setPropertyCalls,
+        CancellationToken cancellationToken = default)
+#endif
+    {
+        ArgumentNullException.ThrowIfNull(specification);
+        ArgumentNullException.ThrowIfNull(setPropertyCalls);
+        BulkSpecificationGuard.EnsureEntitySpecification(specification);
+        return await ApplySpecification(specification).ExecuteUpdateAsync(setPropertyCalls, cancellationToken);
     }
 
     /// <inheritdoc/>
