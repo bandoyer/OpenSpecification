@@ -1,7 +1,9 @@
-// Drives #73's EF Core bulk operations (ExecuteDeleteAsync and ExecuteUpdateAsync) through RepositoryBase<T>,
-// ContextFactoryRepositoryBaseOfT<TEntity, TContext>, and DbSetExtensions across net10.0 (UpdateSettersBuilder<T>)
-// and net8.0/net9.0 (SetPropertyCalls<T>). Also includes a direct IRepositoryBase<T> implementation to confirm no
-// breaking interface changes. Seeds its own SQL Server database, prints deterministic "label: result" lines, and drops it.
+// Self-checking driver for #73's EF Core bulk operations (ExecuteDeleteAsync and ExecuteUpdateAsync) through
+// RepositoryBase<T>, ContextFactoryRepositoryBaseOfT<TEntity, TContext>, and DbSetExtensions across net10.0
+// (UpdateSettersBuilder<T>) and net8.0/net9.0 (SetPropertyCalls<T>). Covers entity criteria/paging/query filters/tags,
+// projection rejection (ISpecification<T, TResult>), cross-entity specification acceptance, required-navigation Include
+// join behavior, AutoSaveChanges bypass + transaction rollback, eager null guards, and IRepositoryBase<T> compatibility.
+// Prints deterministic "label: result" lines and exits non-zero on any assertion mismatch.
 using System.Data.Common;
 using System.Linq.Expressions;
 using Microsoft.Data.SqlClient;
@@ -33,9 +35,15 @@ await using (var db = new BulkContext(options))
     await db.Database.EnsureCreatedAsync();
 }
 
+var exitCode = 0;
 try
 {
     await BulkDriver.Run(options, sqlCapture);
+}
+catch (Exception ex)
+{
+    Console.Error.WriteLine($"FAIL: {ex.Message}");
+    exitCode = 1;
 }
 finally
 {
@@ -44,16 +52,28 @@ finally
     await db.Database.EnsureDeletedAsync();
 }
 
-return 0;
+return exitCode;
 
 static class BulkDriver
 {
+    private static void Check(string label, string actual, string expected)
+    {
+        Console.WriteLine($"{label}: {actual}");
+        if (!string.Equals(actual, expected, StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException($"{label} mismatch.\n  Expected: {expected}\n  Actual:   {actual}");
+        }
+    }
+
     public static async Task Run(DbContextOptions<BulkContext> options, SqlCaptureInterceptor sqlCapture)
     {
         await RunRepositoryBaseTests(options, sqlCapture);
         await RunContextFactoryAndDbSetTests(options);
         await RunAutoSaveOverrideAndTransactionTests(options);
         await RunNullGuardsTests(options, sqlCapture);
+        await RunProjectionGuardTests(options, sqlCapture);
+        await RunCrossEntityAcceptanceTests(options);
+        await RunRequiredNavigationIncludeJoinTests(options);
     }
 
     private static async Task ResetAndSeedAsync(DbContextOptions<BulkContext> options)
@@ -68,7 +88,7 @@ static class BulkDriver
             new BulkItem { Name = "Beta", Category = "Books", Price = 20, IsDeleted = false, Tags = [new BulkTag { Label = "t2" }] },
             new BulkItem { Name = "Gamma", Category = "Books", Price = 30, IsDeleted = false },
             new BulkItem { Name = "Delta", Category = "Protected", Price = 40, IsDeleted = false },
-            new BulkItem { Name = "Archive", Category = "Books", Price = 5, IsDeleted = true });
+            new BulkItem { Name = "Archive", Category = "Books", Price = 5, IsDeleted = true, Tags = [new BulkTag { Label = "t3" }] });
         await db.SaveChangesAsync();
     }
 
@@ -85,7 +105,6 @@ static class BulkDriver
 
     private static async Task RunRepositoryBaseTests(DbContextOptions<BulkContext> options, SqlCaptureInterceptor sqlCapture)
     {
-        // Delete: Where + zero tracked + zero SaveChanges
         await ResetAndSeedAsync(options);
         await using (var db = new BulkContext(options))
         {
@@ -93,10 +112,11 @@ static class BulkDriver
             var spec = new Specification<BulkItem>();
             spec.Query.Where(x => x.Name == "Alpha");
             var deleted = await repo.ExecuteDeleteAsync(spec);
-            Console.WriteLine($"repo-delete-where: count={deleted}; tracked={db.ChangeTracker.Entries().Count()}; saveCalls={repo.SaveCalls}; db={await ReadAllAsync(options)}");
+            Check("repo-delete-where",
+                $"count={deleted}; tracked={db.ChangeTracker.Entries().Count()}; saveCalls={repo.SaveCalls}; db={await ReadAllAsync(options)}",
+                "count=1; tracked=0; saveCalls=0; db=[Archive:5:del, Beta:20:act, Delta:40:act, Gamma:30:act]");
         }
 
-        // Delete: zero matches
         await ResetAndSeedAsync(options);
         await using (var db = new BulkContext(options))
         {
@@ -104,10 +124,11 @@ static class BulkDriver
             var spec = new Specification<BulkItem>();
             spec.Query.Where(x => x.Name == "NoSuchItem");
             var deleted = await repo.ExecuteDeleteAsync(spec);
-            Console.WriteLine($"repo-delete-zero: count={deleted}; db={await ReadAllAsync(options)}");
+            Check("repo-delete-zero",
+                $"count={deleted}; db={await ReadAllAsync(options)}",
+                "count=0; db=[Alpha:10:act, Archive:5:del, Beta:20:act, Delta:40:act, Gamma:30:act]");
         }
 
-        // Delete: Search
         await ResetAndSeedAsync(options);
         await using (var db = new BulkContext(options))
         {
@@ -115,10 +136,11 @@ static class BulkDriver
             var spec = new Specification<BulkItem>();
             spec.Query.Search(x => x.Name, "%mm%");
             var deleted = await repo.ExecuteDeleteAsync(spec);
-            Console.WriteLine($"repo-delete-search: count={deleted}; db={await ReadAllAsync(options)}");
+            Check("repo-delete-search",
+                $"count={deleted}; db={await ReadAllAsync(options)}",
+                "count=1; db=[Alpha:10:act, Archive:5:del, Beta:20:act, Delta:40:act]");
         }
 
-        // Delete: OrderBy + Skip + Take batch limit
         await ResetAndSeedAsync(options);
         await using (var db = new BulkContext(options))
         {
@@ -126,10 +148,11 @@ static class BulkDriver
             var spec = new Specification<BulkItem>();
             spec.Query.Where(x => x.Category == "Books").OrderBy(x => x.Price).Skip(1).Take(2);
             var deleted = await repo.ExecuteDeleteAsync(spec);
-            Console.WriteLine($"repo-delete-ordered-paged: count={deleted}; db={await ReadAllAsync(options)}");
+            Check("repo-delete-ordered-paged",
+                $"count={deleted}; db={await ReadAllAsync(options)}",
+                "count=2; db=[Alpha:10:act, Archive:5:del, Delta:40:act]");
         }
 
-        // Delete: IgnoreQueryFilters
         await ResetAndSeedAsync(options);
         await using (var db = new BulkContext(options))
         {
@@ -137,10 +160,11 @@ static class BulkDriver
             var spec = new Specification<BulkItem>();
             spec.Query.IgnoreQueryFilters().Where(x => x.IsDeleted);
             var deleted = await repo.ExecuteDeleteAsync(spec);
-            Console.WriteLine($"repo-delete-ignore-query-filters: count={deleted}; db={await ReadAllAsync(options)}");
+            Check("repo-delete-ignore-query-filters",
+                $"count={deleted}; db={await ReadAllAsync(options)}",
+                "count=1; db=[Alpha:10:act, Beta:20:act, Delta:40:act, Gamma:30:act]");
         }
 
-        // Delete: Include + TagWith + PostProcessingAction ignored
         await ResetAndSeedAsync(options);
         await using (var db = new BulkContext(options))
         {
@@ -156,10 +180,11 @@ static class BulkDriver
             sqlCapture.Clear();
             var deleted = await repo.ExecuteDeleteAsync(spec);
             var hasTag = sqlCapture.Commands.Any(c => c.Contains("bulk-del-tag", StringComparison.Ordinal));
-            Console.WriteLine($"repo-delete-include-tag-post: count={deleted}; tagInSql={hasTag}; postCalled={postCalled}; db={await ReadAllAsync(options)}");
+            Check("repo-delete-include-tag-post",
+                $"count={deleted}; tagInSql={hasTag}; postCalled={postCalled}; db={await ReadAllAsync(options)}",
+                "count=1; tagInSql=True; postCalled=False; db=[Archive:5:del, Beta:20:act, Delta:40:act, Gamma:30:act]");
         }
 
-        // Update: Where + Include + TagWith + PostProcessingAction ignored + zero tracked + zero SaveChanges
         await ResetAndSeedAsync(options);
         await using (var db = new BulkContext(options))
         {
@@ -178,14 +203,17 @@ static class BulkDriver
             sqlCapture.Clear();
             var updated = await repo.ExecuteUpdateAsync(spec, s => s.SetProperty(x => x.Price, x => x.Price + 5));
 #if NET10_0_OR_GREATER
-            Console.WriteLine($"repo-update-where-tag-post: count={updated}; tracked={db.ChangeTracker.Entries().Count()}; saveCalls={repo.SaveCalls}; tagInQuery={tagInQuery}; postCalled={postCalled}; db={await ReadAllAsync(options)}");
+            Check("repo-update-where-tag-post",
+                $"count={updated}; tracked={db.ChangeTracker.Entries().Count()}; saveCalls={repo.SaveCalls}; tagInQuery={tagInQuery}; postCalled={postCalled}; db={await ReadAllAsync(options)}",
+                "count=1; tracked=0; saveCalls=0; tagInQuery=True; postCalled=False; db=[Alpha:15:act, Archive:5:del, Beta:20:act, Delta:40:act, Gamma:30:act]");
 #else
             var tagInSql = sqlCapture.Commands.Any(c => c.Contains("bulk-upd-tag", StringComparison.Ordinal));
-            Console.WriteLine($"repo-update-where-tag-post: count={updated}; tracked={db.ChangeTracker.Entries().Count()}; saveCalls={repo.SaveCalls}; tagInQuery={tagInQuery}; tagInSql={tagInSql}; postCalled={postCalled}; db={await ReadAllAsync(options)}");
+            Check("repo-update-where-tag-post",
+                $"count={updated}; tracked={db.ChangeTracker.Entries().Count()}; saveCalls={repo.SaveCalls}; tagInQuery={tagInQuery}; tagInSql={tagInSql}; postCalled={postCalled}; db={await ReadAllAsync(options)}",
+                "count=1; tracked=0; saveCalls=0; tagInQuery=True; tagInSql=True; postCalled=False; db=[Alpha:15:act, Archive:5:del, Beta:20:act, Delta:40:act, Gamma:30:act]");
 #endif
         }
 
-        // Update: zero matches
         await ResetAndSeedAsync(options);
         await using (var db = new BulkContext(options))
         {
@@ -193,10 +221,11 @@ static class BulkDriver
             var spec = new Specification<BulkItem>();
             spec.Query.Where(x => x.Name == "NoSuchItem");
             var updated = await repo.ExecuteUpdateAsync(spec, s => s.SetProperty(x => x.Price, 999));
-            Console.WriteLine($"repo-update-zero: count={updated}; db={await ReadAllAsync(options)}");
+            Check("repo-update-zero",
+                $"count={updated}; db={await ReadAllAsync(options)}",
+                "count=0; db=[Alpha:10:act, Archive:5:del, Beta:20:act, Delta:40:act, Gamma:30:act]");
         }
 
-        // Update: Search
         await ResetAndSeedAsync(options);
         await using (var db = new BulkContext(options))
         {
@@ -204,10 +233,11 @@ static class BulkDriver
             var spec = new Specification<BulkItem>();
             spec.Query.Search(x => x.Name, "%mm%");
             var updated = await repo.ExecuteUpdateAsync(spec, s => s.SetProperty(x => x.Price, 35));
-            Console.WriteLine($"repo-update-search: count={updated}; db={await ReadAllAsync(options)}");
+            Check("repo-update-search",
+                $"count={updated}; db={await ReadAllAsync(options)}",
+                "count=1; db=[Alpha:10:act, Archive:5:del, Beta:20:act, Delta:40:act, Gamma:35:act]");
         }
 
-        // Update: OrderBy + Skip + Take
         await ResetAndSeedAsync(options);
         await using (var db = new BulkContext(options))
         {
@@ -215,10 +245,11 @@ static class BulkDriver
             var spec = new Specification<BulkItem>();
             spec.Query.Where(x => x.Category == "Books").OrderBy(x => x.Price).Skip(1).Take(2);
             var updated = await repo.ExecuteUpdateAsync(spec, s => s.SetProperty(x => x.Price, x => x.Price + 100));
-            Console.WriteLine($"repo-update-ordered-paged: count={updated}; db={await ReadAllAsync(options)}");
+            Check("repo-update-ordered-paged",
+                $"count={updated}; db={await ReadAllAsync(options)}",
+                "count=2; db=[Alpha:10:act, Archive:5:del, Beta:120:act, Delta:40:act, Gamma:130:act]");
         }
 
-        // Update: IgnoreQueryFilters
         await ResetAndSeedAsync(options);
         await using (var db = new BulkContext(options))
         {
@@ -226,11 +257,11 @@ static class BulkDriver
             var spec = new Specification<BulkItem>();
             spec.Query.IgnoreQueryFilters().Where(x => x.IsDeleted);
             var updated = await repo.ExecuteUpdateAsync(spec, s => s.SetProperty(x => x.Price, 55));
-            Console.WriteLine($"repo-update-ignore-query-filters: count={updated}; db={await ReadAllAsync(options)}");
+            Check("repo-update-ignore-query-filters",
+                $"count={updated}; db={await ReadAllAsync(options)}",
+                "count=1; db=[Alpha:10:act, Archive:55:del, Beta:20:act, Delta:40:act, Gamma:30:act]");
         }
 
-        // Update: TFM-specific signature proof (statement-block Action<UpdateSettersBuilder<T>> on net10.0+;
-        // explicit Expression<Func<SetPropertyCalls<T>, SetPropertyCalls<T>>> on net8.0/net9.0).
         await ResetAndSeedAsync(options);
         await using (var db = new BulkContext(options))
         {
@@ -249,66 +280,77 @@ static class BulkDriver
             };
             var updated = await repo.ExecuteUpdateAsync(spec, setters);
             var cat = await db.Items.Where(x => x.Name == "Alpha").Select(x => x.Category).SingleAsync();
-            Console.WriteLine($"repo-update-tfm-setter: tfm=net10+; count={updated}; category={cat}; db={await ReadAllAsync(options)}");
+            Check("repo-update-tfm-setter",
+                $"tfm=net10+; count={updated}; category={cat}; db={await ReadAllAsync(options)}",
+                "tfm=net10+; count=1; category=Featured; db=[Alpha:77:act, Archive:5:del, Beta:20:act, Delta:40:act, Gamma:30:act]");
 #else
             Expression<Func<SetPropertyCalls<BulkItem>, SetPropertyCalls<BulkItem>>> setters =
                 s => s.SetProperty(x => x.Price, 77).SetProperty(x => x.Category, "Featured");
             var updated = await repo.ExecuteUpdateAsync(spec, setters);
             var cat = await db.Items.Where(x => x.Name == "Alpha").Select(x => x.Category).SingleAsync();
-            Console.WriteLine($"repo-update-tfm-setter: tfm=net8-9; count={updated}; category={cat}; db={await ReadAllAsync(options)}");
+            Check("repo-update-tfm-setter",
+                $"tfm=net8-9; count={updated}; category={cat}; db={await ReadAllAsync(options)}",
+                "tfm=net8-9; count=1; category=Featured; db=[Alpha:77:act, Archive:5:del, Beta:20:act, Delta:40:act, Gamma:30:act]");
 #endif
         }
     }
 
     private static async Task RunContextFactoryAndDbSetTests(DbContextOptions<BulkContext> options)
     {
-        // ContextFactory: ExecuteDeleteAsync
         await ResetAndSeedAsync(options);
         var factory = new CountingContextFactory(options);
         var factoryRepo = new BulkFactoryRepository(factory);
         var delSpec = new Specification<BulkItem>();
         delSpec.Query.Where(x => x.Name == "Beta");
         var factoryDeleted = await factoryRepo.ExecuteDeleteAsync(delSpec);
-        Console.WriteLine($"factory-delete: count={factoryDeleted}; created={factory.Created}; disposed={factory.Disposed}; db={await ReadAllAsync(options)}");
+        Check("factory-delete",
+            $"count={factoryDeleted}; created={factory.Created}; disposed={factory.Disposed}; db={await ReadAllAsync(options)}",
+            "count=1; created=1; disposed=1; db=[Alpha:10:act, Archive:5:del, Delta:40:act, Gamma:30:act]");
 
-        // ContextFactory: ExecuteUpdateAsync
         await ResetAndSeedAsync(options);
         factory.Reset();
         var updSpec = new Specification<BulkItem>();
         updSpec.Query.Where(x => x.Name == "Beta");
         var factoryUpdated = await factoryRepo.ExecuteUpdateAsync(updSpec, s => s.SetProperty(x => x.Price, 22));
-        Console.WriteLine($"factory-update: count={factoryUpdated}; created={factory.Created}; disposed={factory.Disposed}; db={await ReadAllAsync(options)}");
+        Check("factory-update",
+            $"count={factoryUpdated}; created={factory.Created}; disposed={factory.Disposed}; db={await ReadAllAsync(options)}",
+            "count=1; created=1; disposed=1; db=[Alpha:10:act, Archive:5:del, Beta:22:act, Delta:40:act, Gamma:30:act]");
 
-        // DbSetExtensions: ExecuteDeleteAsync + ExecuteUpdateAsync
         await ResetAndSeedAsync(options);
         await using (var db = new BulkContext(options))
         {
             var dbSetUpdated = await db.Items.ExecuteUpdateAsync(updSpec, s => s.SetProperty(x => x.Price, 25));
-            Console.WriteLine($"dbset-update: count={dbSetUpdated}; db={await ReadAllAsync(options)}");
+            Check("dbset-update",
+                $"count={dbSetUpdated}; db={await ReadAllAsync(options)}",
+                "count=1; db=[Alpha:10:act, Archive:5:del, Beta:25:act, Delta:40:act, Gamma:30:act]");
 
             var dbSetDeleted = await db.Items.ExecuteDeleteAsync(delSpec);
-            Console.WriteLine($"dbset-delete: count={dbSetDeleted}; db={await ReadAllAsync(options)}");
+            Check("dbset-delete",
+                $"count={dbSetDeleted}; db={await ReadAllAsync(options)}",
+                "count=1; db=[Alpha:10:act, Archive:5:del, Delta:40:act, Gamma:30:act]");
         }
 
-        // DbSetExtensions: EF Core built-in ExecuteDeleteAsync() and ExecuteDeleteAsync(CancellationToken.None) still bind to EF Core
         await ResetAndSeedAsync(options);
         await using (var db = new BulkContext(options))
         {
             var allDeleted = await db.Items.ExecuteDeleteAsync();
-            Console.WriteLine($"dbset-efcore-noarg: count={allDeleted}; db={await ReadAllAsync(options)}");
+            Check("dbset-efcore-noarg",
+                $"count={allDeleted}; db={await ReadAllAsync(options)}",
+                "count=4; db=[Archive:5:del]");
         }
 
         await ResetAndSeedAsync(options);
         await using (var db = new BulkContext(options))
         {
             var allDeletedCt = await db.Items.ExecuteDeleteAsync(CancellationToken.None);
-            Console.WriteLine($"dbset-efcore-ct: count={allDeletedCt}; db={await ReadAllAsync(options)}");
+            Check("dbset-efcore-ct",
+                $"count={allDeletedCt}; db={await ReadAllAsync(options)}",
+                "count=4; db=[Archive:5:del]");
         }
     }
 
     private static async Task RunAutoSaveOverrideAndTransactionTests(DbContextOptions<BulkContext> options)
     {
-        // AutoSaveChanges => false + ApplySpecification override
         await ResetAndSeedAsync(options);
         await using (var db = new BulkContext(options))
         {
@@ -316,13 +358,16 @@ static class BulkDriver
             var allSpec = new Specification<BulkItem>();
 
             var updated = await repo.ExecuteUpdateAsync(allSpec, s => s.SetProperty(x => x.Price, x => x.Price + 1));
-            Console.WriteLine($"deferred-override-update: count={updated}; saveCalls={repo.SaveCalls}; db={await ReadAllAsync(options)}");
+            Check("deferred-override-update",
+                $"count={updated}; saveCalls={repo.SaveCalls}; db={await ReadAllAsync(options)}",
+                "count=3; saveCalls=0; db=[Alpha:11:act, Archive:5:del, Beta:21:act, Delta:40:act, Gamma:31:act]");
 
             var deleted = await repo.ExecuteDeleteAsync(allSpec);
-            Console.WriteLine($"deferred-override-delete: count={deleted}; saveCalls={repo.SaveCalls}; db={await ReadAllAsync(options)}");
+            Check("deferred-override-delete",
+                $"count={deleted}; saveCalls={repo.SaveCalls}; db={await ReadAllAsync(options)}",
+                "count=3; saveCalls=0; db=[Archive:5:del, Delta:40:act]");
         }
 
-        // Ambient transaction rollback
         await ResetAndSeedAsync(options);
         await using (var db = new BulkContext(options))
         {
@@ -337,7 +382,9 @@ static class BulkDriver
             var delCount = await repo.ExecuteDeleteAsync(betaSpec);
             await tx.RollbackAsync();
 
-            Console.WriteLine($"transaction-rollback: upd={updCount}; del={delCount}; db={await ReadAllAsync(options)}");
+            Check("transaction-rollback",
+                $"upd={updCount}; del={delCount}; db={await ReadAllAsync(options)}",
+                "upd=1; del=1; db=[Alpha:10:act, Archive:5:del, Beta:20:act, Delta:40:act, Gamma:30:act]");
         }
     }
 
@@ -352,32 +399,143 @@ static class BulkDriver
         await using (var db = new BulkContext(options))
         {
             var repo = new TrackingBulkRepository(db);
-            var r1 = await CaptureArgNullAsync(() => repo.ExecuteDeleteAsync(null!));
-            var r2 = await CaptureArgNullAsync(() => repo.ExecuteUpdateAsync(null!, s => s.SetProperty(x => x.Price, 1)));
-            var r3 = await CaptureArgNullAsync(() => repo.ExecuteUpdateAsync(spec, null!));
-            Console.WriteLine($"null-guards-repo: delNull={r1}; updSpecNull={r2}; updSetNull={r3}; sqlCount={sqlCapture.Commands.Count}; unchanged={before == await ReadAllAsync(options)}");
+            var r1 = await CaptureExceptionAsync(() => repo.ExecuteDeleteAsync(null!));
+            var r2 = await CaptureExceptionAsync(() => repo.ExecuteUpdateAsync(null!, s => s.SetProperty(x => x.Price, 1)));
+            var r3 = await CaptureExceptionAsync(() => repo.ExecuteUpdateAsync(spec, null!));
+            Check("null-guards-repo",
+                $"delNull={r1}; updSpecNull={r2}; updSetNull={r3}; sqlCount={sqlCapture.Commands.Count}; unchanged={before == await ReadAllAsync(options)}",
+                "delNull=ArgumentNullException(specification); updSpecNull=ArgumentNullException(specification); updSetNull=ArgumentNullException(setPropertyCalls); sqlCount=0; unchanged=True");
         }
 
         var factory = new CountingContextFactory(options);
         var factoryRepo = new BulkFactoryRepository(factory);
         sqlCapture.Clear();
-        var f1 = await CaptureArgNullAsync(() => factoryRepo.ExecuteDeleteAsync(null!));
-        var f2 = await CaptureArgNullAsync(() => factoryRepo.ExecuteUpdateAsync(null!, s => s.SetProperty(x => x.Price, 1)));
-        var f3 = await CaptureArgNullAsync(() => factoryRepo.ExecuteUpdateAsync(spec, null!));
-        Console.WriteLine($"null-guards-factory: delNull={f1}; updSpecNull={f2}; updSetNull={f3}; created={factory.Created}; sqlCount={sqlCapture.Commands.Count}; unchanged={before == await ReadAllAsync(options)}");
+        var f1 = await CaptureExceptionAsync(() => factoryRepo.ExecuteDeleteAsync(null!));
+        var f2 = await CaptureExceptionAsync(() => factoryRepo.ExecuteUpdateAsync(null!, s => s.SetProperty(x => x.Price, 1)));
+        var f3 = await CaptureExceptionAsync(() => factoryRepo.ExecuteUpdateAsync(spec, null!));
+        Check("null-guards-factory",
+            $"delNull={f1}; updSpecNull={f2}; updSetNull={f3}; created={factory.Created}; sqlCount={sqlCapture.Commands.Count}; unchanged={before == await ReadAllAsync(options)}",
+            "delNull=ArgumentNullException(specification); updSpecNull=ArgumentNullException(specification); updSetNull=ArgumentNullException(setPropertyCalls); created=0; sqlCount=0; unchanged=True");
 
         sqlCapture.Clear();
         await using (var db = new BulkContext(options))
         {
-            var d1 = await CaptureArgNullAsync(() => db.Items.ExecuteDeleteAsync(null!));
-            var d2 = await CaptureArgNullAsync(() => db.Items.ExecuteDeleteAsync(default!));
-            var d3 = await CaptureArgNullAsync(() => db.Items.ExecuteUpdateAsync(null!, s => s.SetProperty(x => x.Price, 1)));
-            var d4 = await CaptureArgNullAsync(() => db.Items.ExecuteUpdateAsync(spec, null!));
-            Console.WriteLine($"null-guards-dbset: delNull={d1}; delDefault={d2}; updSpecNull={d3}; updSetNull={d4}; sqlCount={sqlCapture.Commands.Count}; unchanged={before == await ReadAllAsync(options)}");
+            var d1 = await CaptureExceptionAsync(() => db.Items.ExecuteDeleteAsync(null!));
+            var d2 = await CaptureExceptionAsync(() => db.Items.ExecuteDeleteAsync(default!));
+            var d3 = await CaptureExceptionAsync(() => db.Items.ExecuteUpdateAsync(null!, s => s.SetProperty(x => x.Price, 1)));
+            var d4 = await CaptureExceptionAsync(() => db.Items.ExecuteUpdateAsync(spec, null!));
+            Check("null-guards-dbset",
+                $"delNull={d1}; delDefault={d2}; updSpecNull={d3}; updSetNull={d4}; sqlCount={sqlCapture.Commands.Count}; unchanged={before == await ReadAllAsync(options)}",
+                "delNull=ArgumentNullException(specification); delDefault=ArgumentNullException(specification); updSpecNull=ArgumentNullException(specification); updSetNull=ArgumentNullException(setPropertyCalls); sqlCount=0; unchanged=True");
         }
     }
 
-    private static async Task<string> CaptureArgNullAsync(Func<Task> action)
+    private static async Task RunProjectionGuardTests(DbContextOptions<BulkContext> options, SqlCaptureInterceptor sqlCapture)
+    {
+        await ResetAndSeedAsync(options);
+        var before = await ReadAllAsync(options);
+
+        var groupedSpec = new Specification<BulkItem, BulkItem>();
+        groupedSpec.Query.GroupBy(x => x.Id).Having(g => g.Count() > 1).Select(g => g.First());
+
+        var resultOrderedSpec = new Specification<BulkItem, BulkItem>();
+        resultOrderedSpec.Query.OrderByResultDescending(x => x.Price).Take(1).Select(x => x);
+
+        var selectSpec = new Specification<BulkItem, string>();
+        selectSpec.Query.Where(x => x.Name == "Alpha").Select(x => x.Name);
+
+        var factory = new CountingContextFactory(options);
+        var factoryRepo = new BulkFactoryRepository(factory);
+
+        sqlCapture.Clear();
+        await using (var db = new BulkContext(options))
+        {
+            var repo = new TrackingBulkRepository(db);
+            var outcomes = new List<string>();
+            foreach (ISpecification<BulkItem> spec in new ISpecification<BulkItem>[] { groupedSpec, resultOrderedSpec, selectSpec })
+            {
+                outcomes.Add(await CaptureExceptionAsync(() => repo.ExecuteDeleteAsync(spec)));
+                outcomes.Add(await CaptureExceptionAsync(() => repo.ExecuteUpdateAsync(spec, s => s.SetProperty(x => x.Price, 999))));
+                outcomes.Add(await CaptureExceptionAsync(() => factoryRepo.ExecuteDeleteAsync(spec)));
+                outcomes.Add(await CaptureExceptionAsync(() => factoryRepo.ExecuteUpdateAsync(spec, s => s.SetProperty(x => x.Price, 999))));
+                outcomes.Add(await CaptureExceptionAsync(() => db.Items.ExecuteDeleteAsync(spec)));
+                outcomes.Add(await CaptureExceptionAsync(() => db.Items.ExecuteUpdateAsync(spec, s => s.SetProperty(x => x.Price, 999))));
+            }
+
+            var allNotSupported = outcomes.All(o => o == "NotSupportedException");
+            Check("projection-guards-all-apis",
+                $"allNotSupported={allNotSupported}; count={outcomes.Count}; created={factory.Created}; sqlCount={sqlCapture.Commands.Count}; unchanged={before == await ReadAllAsync(options)}",
+                "allNotSupported=True; count=18; created=0; sqlCount=0; unchanged=True");
+        }
+    }
+
+    private static async Task RunCrossEntityAcceptanceTests(DbContextOptions<BulkContext> options)
+    {
+        await ResetAndSeedAsync(options);
+        var spec = new CrossEntityBulkItemSpec();
+        spec.Query.Where(x => x.Name == "Alpha");
+
+        await using (var db = new BulkContext(options))
+        {
+            var repo = new TrackingBulkRepository(db);
+            var repoUpd = await repo.ExecuteUpdateAsync(spec, s => s.SetProperty(x => x.Price, 111));
+            var repoDel = await repo.ExecuteDeleteAsync(spec);
+            Check("cross-entity-repo",
+                $"upd={repoUpd}; del={repoDel}; db={await ReadAllAsync(options)}",
+                "upd=1; del=1; db=[Archive:5:del, Beta:20:act, Delta:40:act, Gamma:30:act]");
+        }
+
+        await ResetAndSeedAsync(options);
+        var factory = new CountingContextFactory(options);
+        var factoryRepo = new BulkFactoryRepository(factory);
+        var facUpd = await factoryRepo.ExecuteUpdateAsync(spec, s => s.SetProperty(x => x.Price, 112));
+        var facDel = await factoryRepo.ExecuteDeleteAsync(spec);
+        Check("cross-entity-factory",
+            $"upd={facUpd}; del={facDel}; created={factory.Created}; disposed={factory.Disposed}; db={await ReadAllAsync(options)}",
+            "upd=1; del=1; created=2; disposed=2; db=[Archive:5:del, Beta:20:act, Delta:40:act, Gamma:30:act]");
+
+        await ResetAndSeedAsync(options);
+        await using (var db = new BulkContext(options))
+        {
+            var setUpd = await db.Items.ExecuteUpdateAsync(spec, s => s.SetProperty(x => x.Price, 113));
+            var setDel = await db.Items.ExecuteDeleteAsync(spec);
+            Check("cross-entity-dbset",
+                $"upd={setUpd}; del={setDel}; db={await ReadAllAsync(options)}",
+                "upd=1; del=1; db=[Archive:5:del, Beta:20:act, Delta:40:act, Gamma:30:act]");
+        }
+    }
+
+    private static async Task RunRequiredNavigationIncludeJoinTests(DbContextOptions<BulkContext> options)
+    {
+        // BulkTag.BulkItem is a required navigation whose target BulkItem has HasQueryFilter(x => !x.IsDeleted).
+        // Seed has 3 tags: t1 (Alpha, active), t2 (Beta, active), t3 (Archive, soft-deleted).
+        // On EF Core 10, ExecuteUpdateAsync emits no join (updates all 3) while ExecuteDeleteAsync emits an INNER JOIN
+        // on filtered BulkItems (deletes only the 2 active tags, leaving t3!). On EF Core 9, both emit the INNER JOIN
+        // (updating 2 and deleting 2, leaving t3).
+        await ResetAndSeedAsync(options);
+        await using (var db = new BulkContext(options))
+        {
+            var tagRepo = new TrackingTagRepository(db);
+            var includeSpec = new Specification<BulkTag>();
+            includeSpec.Query.Where(x => x.Label.StartsWith("t")).Include(x => x.BulkItem);
+
+            var updated = await tagRepo.ExecuteUpdateAsync(includeSpec, s => s.SetProperty(x => x.Label, x => x.Label + "!"));
+            var deleted = await tagRepo.ExecuteDeleteAsync(includeSpec);
+            var remaining = await db.Tags.OrderBy(x => x.Label).Select(x => x.Label).ToListAsync();
+
+#if NET10_0_OR_GREATER
+            Check("required-nav-include-join",
+                $"upd={updated}; del={deleted}; remaining=[{string.Join(", ", remaining)}]",
+                "upd=3; del=2; remaining=[t3!]");
+#else
+            Check("required-nav-include-join",
+                $"upd={updated}; del={deleted}; remaining=[{string.Join(", ", remaining)}]",
+                "upd=2; del=2; remaining=[t3]");
+#endif
+        }
+    }
+
+    private static async Task<string> CaptureExceptionAsync(Func<Task> action)
     {
         try
         {
@@ -470,6 +628,8 @@ sealed class TrackingBulkRepository(BulkContext context) : RepositoryBase<BulkIt
     }
 }
 
+sealed class TrackingTagRepository(BulkContext context) : RepositoryBase<BulkTag>(context);
+
 sealed class DeferredProtectedRepository(BulkContext context) : RepositoryBase<BulkItem>(context)
 {
     public int SaveCalls { get; private set; }
@@ -507,6 +667,21 @@ sealed class CountingContextFactory(DbContextOptions<BulkContext> options) : IDb
 
 sealed class BulkFactoryRepository(IDbContextFactory<BulkContext> factory)
     : ContextFactoryRepositoryBaseOfT<BulkItem, BulkContext>(factory);
+
+// Valid entity specification for BulkItem that also implements a projection interface for a different entity type.
+sealed class CrossEntityBulkItemSpec : Specification<BulkItem>, ISpecification<BulkTag, string?>
+{
+    public Expression<Func<BulkTag, string?>>? Selector => x => x.Label;
+    public Expression<Func<BulkTag, IEnumerable<string?>>>? SelectorMany => null;
+    Func<IEnumerable<string?>, IEnumerable<string?>>? ISpecification<BulkTag, string?>.PostProcessingAction => null;
+    IEnumerable<string?> ISpecification<BulkTag, string?>.Evaluate(IEnumerable<BulkTag> entities) => entities.Select(x => x.Label);
+    IEnumerable<WhereExpressionInfo<BulkTag>> ISpecification<BulkTag>.WhereExpressions => [];
+    IEnumerable<OrderExpressionInfo<BulkTag>> ISpecification<BulkTag>.OrderExpressions => [];
+    IEnumerable<SearchExpressionInfo<BulkTag>> ISpecification<BulkTag>.SearchCriterias => [];
+    Func<IEnumerable<BulkTag>, IEnumerable<BulkTag>>? ISpecification<BulkTag>.PostProcessingAction => null;
+    IEnumerable<BulkTag> ISpecification<BulkTag>.Evaluate(IEnumerable<BulkTag> entities) => entities;
+    bool ISpecification<BulkTag>.IsSatisfiedBy(BulkTag entity) => true;
+}
 
 // Non-breaking 10.x contract check: direct IRepositoryBase<T> implementation compiles without adding bulk methods.
 sealed class HandImplementedBulkRepository : IRepositoryBase<BulkItem>
