@@ -372,6 +372,41 @@ public class Repository_BulkOperationsTests(TestFactory factory) : IntegrationTe
         (await ReadAllCountriesFreshAsync()).Select(x => (x.Name, x.No)).Should().Equal(("Low", 1), ("High", 2));
     }
 
+    [Fact]
+    public async Task ExecuteDeleteAndUpdate_AllowEntitySpecification_WhenObjectAlsoImplementsProjectionForOtherEntity()
+    {
+        await SeedRangeAsync<Country>([
+            new() { Name = "Target", No = 1 },
+            new() { Name = "Keep", No = 2 },
+        ]);
+
+        var repo = new Repository<Country>(DbContext);
+        var spec = new CrossEntitySpec();
+        spec.Query.Where(x => x.No == 1);
+
+        var updated = await repo.ExecuteUpdateAsync(spec, s => s.SetProperty(x => x.Name, "Changed"));
+        updated.Should().Be(1);
+        (await ReadAllCountriesFreshAsync()).Select(x => x.Name).Should().Equal("Changed", "Keep");
+
+        var deleted = await repo.ExecuteDeleteAsync(spec);
+        deleted.Should().Be(1);
+        (await ReadAllCountriesFreshAsync()).Select(x => x.Name).Should().Equal("Keep");
+    }
+
+    private sealed class CrossEntitySpec : Specification<Country>, ISpecification<Company, string?>
+    {
+        public Expression<Func<Company, string?>>? Selector => x => x.Name;
+        public Expression<Func<Company, IEnumerable<string?>>>? SelectorMany => null;
+        Func<IEnumerable<string?>, IEnumerable<string?>>? ISpecification<Company, string?>.PostProcessingAction => null;
+        IEnumerable<string?> ISpecification<Company, string?>.Evaluate(IEnumerable<Company> entities) => entities.Select(x => x.Name);
+        IEnumerable<WhereExpressionInfo<Company>> ISpecification<Company>.WhereExpressions => [];
+        IEnumerable<OrderExpressionInfo<Company>> ISpecification<Company>.OrderExpressions => [];
+        IEnumerable<SearchExpressionInfo<Company>> ISpecification<Company>.SearchCriterias => [];
+        Func<IEnumerable<Company>, IEnumerable<Company>>? ISpecification<Company>.PostProcessingAction => null;
+        IEnumerable<Company> ISpecification<Company>.Evaluate(IEnumerable<Company> entities) => entities;
+        bool ISpecification<Company>.IsSatisfiedBy(Company entity) => true;
+    }
+
     private sealed class CustomProjectionCountrySpec : Specification<Country>, ISpecification<Country, string?>
     {
         public Expression<Func<Country, string?>>? Selector => x => x.Name;

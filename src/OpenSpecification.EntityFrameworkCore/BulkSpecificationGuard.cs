@@ -20,7 +20,9 @@ internal static class BulkSpecificationGuard
 
         foreach (var iface in specification.GetType().GetInterfaces())
         {
-            if (iface.IsGenericType && iface.GetGenericTypeDefinition() == typeof(ISpecification<,>))
+            if (iface.IsGenericType
+                && iface.GetGenericTypeDefinition() == typeof(ISpecification<,>)
+                && iface.GetGenericArguments()[0] == typeof(T))
             {
                 return true;
             }
