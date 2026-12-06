@@ -1,8 +1,8 @@
 ﻿namespace OpenSpecification.EntityFrameworkCore;
 
 /// <summary>
-/// This evaluator applies EF Core's IgnoreQueryFilters feature to a given query
-/// See: https://docs.microsoft.com/en-us/ef/core/querying/filters
+/// This evaluator applies EF Core's IgnoreQueryFilters feature to a given query.
+/// See: https://learn.microsoft.com/ef/core/querying/filters
 /// </summary>
 public class IgnoreQueryFiltersEvaluator : IEvaluator
 {
@@ -15,9 +15,57 @@ public class IgnoreQueryFiltersEvaluator : IEvaluator
     {
         if (specification.IgnoreQueryFilters)
         {
-            query = query.IgnoreQueryFilters();
+            return query.IgnoreQueryFilters();
+        }
+
+        if (specification is Specification<T> spec)
+        {
+            var ignoredFilters = spec.OneOrManyIgnoredQueryFilters;
+            if (ignoredFilters.IsEmpty)
+            {
+                return query;
+            }
+
+#if NET10_0_OR_GREATER
+            return ignoredFilters.HasSingleItem
+                ? query.IgnoreQueryFilters([ignoredFilters.Single])
+                : query.IgnoreQueryFilters(ignoredFilters.List);
+#else
+            throw CreateNamedQueryFiltersNotSupportedException();
+#endif
+        }
+
+        if (specification is IIgnoredQueryFiltersSpecification { IgnoredQueryFilters: { } filterKeys })
+        {
+            List<string>? collected = null;
+            foreach (var key in filterKeys)
+            {
+                if (string.IsNullOrWhiteSpace(key))
+                {
+                    throw new ArgumentException("Filter key cannot be null or whitespace.", nameof(specification));
+                }
+
+                collected ??= [];
+                collected.Add(key);
+            }
+
+            if (collected is null)
+            {
+                return query;
+            }
+
+#if NET10_0_OR_GREATER
+            return query.IgnoreQueryFilters(collected);
+#else
+            throw CreateNamedQueryFiltersNotSupportedException();
+#endif
         }
 
         return query;
     }
+
+#if !NET10_0_OR_GREATER
+    private static NotSupportedException CreateNamedQueryFiltersNotSupportedException()
+        => new("Named query filters (IgnoredQueryFilters) require Entity Framework Core 10 (net10.0 or later).");
+#endif
 }

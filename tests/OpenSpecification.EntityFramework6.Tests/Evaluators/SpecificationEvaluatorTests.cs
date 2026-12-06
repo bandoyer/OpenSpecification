@@ -177,6 +177,20 @@ public class SpecificationEvaluatorTests
         public List<IEvaluator> EvaluatorList => Evaluators;
     }
 
+    [Fact]
+    public void TreatsNamedIgnoreQueryFiltersAsNoOp()
+    {
+        var spec = new Specification<Country>();
+        spec.Query
+            .Where(x => x.Name == "A")
+            .IgnoreQueryFilters("SoftDelete", "MultiTenant");
+
+        var countries = new[] { new Country { Name = "A" }, new Country { Name = "B" } }.AsQueryable();
+        var actual = _evaluator.GetQuery(countries, spec).ToList();
+
+        actual.Should().ContainSingle().Which.Name.Should().Be("A");
+    }
+
     private sealed class TenantFilteringEvaluator : SpecificationEvaluator
     {
         public override IQueryable<T> GetQuery<T>(IQueryable<T> query, ISpecification<T> specification, bool evaluateCriteriaOnly = false)

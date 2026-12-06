@@ -111,7 +111,7 @@ public class Specification<T, TResult> : Specification<T>, ISpecification<T, TRe
 }
 
 /// <inheritdoc cref="ISpecification{T}"/>
-public class Specification<T> : ISpecification<T>, IDistinctSpecification
+public class Specification<T> : ISpecification<T>, IDistinctSpecification, IIgnoredQueryFiltersSpecification
 {
     // Retained unused for 10.x binary compatibility; chain-discarding state is tracked per builder instance.
     [ThreadStatic]
@@ -126,7 +126,9 @@ public class Specification<T> : ISpecification<T>, IDistinctSpecification
     private OneOrMany<OrderExpressionInfo<T>> _orderExpressions = new();
     private OneOrMany<IncludeExpressionInfo> _includeExpressions = new();
     private OneOrMany<string> _includeStrings = new();
-    private OneOrMany<string> _queryTags = new();
+    // Stores OneOrMany<string>.RawValue for QueryTags directly (null, string, or List<string>),
+    // or a QueryMetadata box once IgnoredQueryFilters is populated, keeping empty Specification<T> at 104 bytes.
+    private object? _queryMetadata;
     private Dictionary<string, object>? _items;
 
     /// <summary>
@@ -264,21 +266,82 @@ public class Specification<T> : ISpecification<T>, IDistinctSpecification
     public IEnumerable<string> IncludeStrings => _includeStrings.Values;
 
     /// <inheritdoc/>
-    public IEnumerable<string> QueryTags => _queryTags.Values;
+    public IEnumerable<string> QueryTags => OneOrManyQueryTags.Values;
+
+    /// <inheritdoc/>
+    public IEnumerable<string> IgnoredQueryFilters => OneOrManyIgnoredQueryFilters.Values;
 
     internal OneOrMany<WhereExpressionInfo<T>> OneOrManyWhereExpressions => _whereExpressions;
     internal OneOrMany<SearchExpressionInfo<T>> OneOrManySearchExpressions => _searchExpressions;
     internal OneOrMany<OrderExpressionInfo<T>> OneOrManyOrderExpressions => _orderExpressions;
     internal OneOrMany<IncludeExpressionInfo> OneOrManyIncludeExpressions => _includeExpressions;
     internal OneOrMany<string> OneOrManyIncludeStrings => _includeStrings;
-    internal OneOrMany<string> OneOrManyQueryTags => _queryTags;
+    internal OneOrMany<string> OneOrManyQueryTags
+        => _queryMetadata is QueryMetadata metadata
+            ? metadata.QueryTags
+            : OneOrMany<string>.FromRaw(_queryMetadata);
+    internal OneOrMany<string> OneOrManyIgnoredQueryFilters
+        => _queryMetadata is QueryMetadata metadata
+            ? metadata.IgnoredQueryFilters
+            : default;
 
     internal void Add(WhereExpressionInfo<T> whereExpression) => _whereExpressions.Add(whereExpression);
     internal void Add(SearchExpressionInfo<T> searchExpression) => _searchExpressions.AddSorted(searchExpression, SearchExpressionComparer<T>.Default);
     internal void Add(OrderExpressionInfo<T> orderExpression) => _orderExpressions.Add(orderExpression);
     internal void Add(IncludeExpressionInfo includeExpression) => _includeExpressions.Add(includeExpression);
     internal void Add(string includeString) => _includeStrings.Add(includeString);
-    internal void AddQueryTag(string queryTag) => _queryTags.Add(queryTag);
+    internal void AddQueryTag(string queryTag)
+    {
+        if (_queryMetadata is QueryMetadata metadata)
+        {
+            metadata.QueryTags.Add(queryTag);
+            return;
+        }
+
+        var tags = OneOrMany<string>.FromRaw(_queryMetadata);
+        tags.Add(queryTag);
+        _queryMetadata = tags.RawValue;
+    }
+
+    internal void AddIgnoredQueryFilter(string filterKey)
+    {
+        if (_queryMetadata is not QueryMetadata metadata)
+        {
+            metadata = new QueryMetadata
+            {
+                QueryTags = OneOrMany<string>.FromRaw(_queryMetadata),
+            };
+            _queryMetadata = metadata;
+        }
+
+        if (metadata.IgnoredQueryFilters.IsEmpty)
+        {
+            metadata.IgnoredQueryFilters.Add(filterKey);
+            return;
+        }
+
+        if (metadata.IgnoredQueryFilters.HasSingleItem)
+        {
+            if (string.Equals(metadata.IgnoredQueryFilters.Single, filterKey, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            metadata.IgnoredQueryFilters.Add(filterKey);
+            return;
+        }
+
+        var list = metadata.IgnoredQueryFilters.List;
+        for (var i = 0; i < list.Count; i++)
+        {
+            if (string.Equals(list[i], filterKey, StringComparison.Ordinal))
+            {
+                return;
+            }
+        }
+
+        list.Add(filterKey);
+    }
 
     internal Specification<T> Clone()
     {
@@ -312,10 +375,25 @@ public class Specification<T> : ISpecification<T>, IDistinctSpecification
         target._orderExpressions = source._orderExpressions.Clone();
         target._includeExpressions = source._includeExpressions.Clone();
         target._includeStrings = source._includeStrings.Clone();
-        target._queryTags = source._queryTags.Clone();
+        target._queryMetadata = source._queryMetadata switch
+        {
+            null => null,
+            QueryMetadata metadata => new QueryMetadata
+            {
+                QueryTags = metadata.QueryTags.Clone(),
+                IgnoredQueryFilters = metadata.IgnoredQueryFilters.Clone(),
+            },
+            var raw => OneOrMany<string>.FromRaw(raw).Clone().RawValue,
+        };
         if (source._items is not null)
         {
             target._items = new Dictionary<string, object>(source._items);
         }
+    }
+
+    private sealed class QueryMetadata
+    {
+        public OneOrMany<string> QueryTags;
+        public OneOrMany<string> IgnoredQueryFilters;
     }
 }

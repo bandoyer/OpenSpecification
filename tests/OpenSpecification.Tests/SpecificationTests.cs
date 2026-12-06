@@ -16,6 +16,7 @@ public class SpecificationTests
         spec.OrderExpressions.Should().BeSameAs(Enumerable.Empty<OrderExpressionInfo<Customer>>());
         spec.IncludeExpressions.Should().BeSameAs(Enumerable.Empty<IncludeExpressionInfo>());
         spec.IncludeStrings.Should().BeSameAs(Enumerable.Empty<string>());
+        spec.IgnoredQueryFilters.Should().BeSameAs(Enumerable.Empty<string>());
     }
 
     [Fact]
@@ -33,7 +34,7 @@ public class SpecificationTests
             .Skip(3)
             .WithCacheKey("testKey")
             .IgnoreQueryFilters()
-            .IgnoreQueryFilters()
+            .IgnoreQueryFilters("SoftDelete", "MultiTenant")
             .AsSplitQuery()
             .AsNoTracking()
             .Distinct()
@@ -69,6 +70,8 @@ public class SpecificationTests
         newSpec.Skip.Should().Be(spec.Skip);
         newSpec.CacheKey.Should().Be(spec.CacheKey);
         newSpec.IgnoreQueryFilters.Should().Be(spec.IgnoreQueryFilters);
+        newSpec.IgnoredQueryFilters.Should().NotBeSameAs(spec.IgnoredQueryFilters);
+        newSpec.IgnoredQueryFilters.Should().Equal(spec.IgnoredQueryFilters);
         newSpec.IgnoreAutoIncludes.Should().Be(spec.IgnoreAutoIncludes);
         newSpec.AsSplitQuery.Should().Be(spec.AsSplitQuery);
         newSpec.AsNoTracking.Should().Be(spec.AsNoTracking);
@@ -92,7 +95,7 @@ public class SpecificationTests
             .Skip(3)
             .WithCacheKey("testKey")
             .IgnoreQueryFilters()
-            .IgnoreQueryFilters()
+            .IgnoreQueryFilters("SoftDelete", "MultiTenant")
             .AsSplitQuery()
             .AsNoTracking()
             .Distinct()
@@ -128,6 +131,8 @@ public class SpecificationTests
         newSpec.Skip.Should().Be(spec.Skip);
         newSpec.CacheKey.Should().Be(spec.CacheKey);
         newSpec.IgnoreQueryFilters.Should().Be(spec.IgnoreQueryFilters);
+        newSpec.IgnoredQueryFilters.Should().NotBeSameAs(spec.IgnoredQueryFilters);
+        newSpec.IgnoredQueryFilters.Should().Equal(spec.IgnoredQueryFilters);
         newSpec.IgnoreAutoIncludes.Should().Be(spec.IgnoreAutoIncludes);
         newSpec.AsSplitQuery.Should().Be(spec.AsSplitQuery);
         newSpec.AsNoTracking.Should().Be(spec.AsNoTracking);
@@ -148,6 +153,49 @@ public class SpecificationTests
     {
         typeof(ISpecification<Customer>).GetProperty(nameof(Specification<Customer>.IsDistinct)).Should().BeNull();
         typeof(ISpecification<Customer, string>).GetProperty(nameof(Specification<Customer, string>.IsDistinct)).Should().BeNull();
+    }
+
+    [Fact]
+    public void Interfaces_DoNotDeclareIgnoredQueryFilters()
+    {
+        typeof(ISpecification<Customer>).GetProperty(nameof(Specification<Customer>.IgnoredQueryFilters)).Should().BeNull();
+        typeof(ISpecification<Customer, string>).GetProperty(nameof(Specification<Customer, string>.IgnoredQueryFilters)).Should().BeNull();
+    }
+
+    [Fact]
+    public void Clone_IsolatesIgnoredQueryFiltersMutations()
+    {
+        var spec = new Specification<Customer>();
+        spec.Query.IgnoreQueryFilters("SoftDelete");
+
+        var clone = spec.Clone();
+        clone.Query.IgnoreQueryFilters("MultiTenant");
+
+        spec.IgnoredQueryFilters.Should().Equal("SoftDelete");
+        clone.IgnoredQueryFilters.Should().Equal("SoftDelete", "MultiTenant");
+    }
+
+    [Fact]
+    public void QueryTagsAndIgnoredQueryFilters_CoexistAndCloneIndependentlyInEitherOrder()
+    {
+        var tagFirst = new Specification<Customer>();
+        tagFirst.Query.TagWith("t1").IgnoreQueryFilters("SoftDelete").TagWith("t2");
+
+        var filterFirst = new Specification<Customer>();
+        filterFirst.Query.IgnoreQueryFilters("SoftDelete").TagWith("t1").IgnoreQueryFilters("MultiTenant");
+
+        tagFirst.QueryTags.Should().Equal("t1", "t2");
+        tagFirst.IgnoredQueryFilters.Should().Equal("SoftDelete");
+        filterFirst.QueryTags.Should().Equal("t1");
+        filterFirst.IgnoredQueryFilters.Should().Equal("SoftDelete", "MultiTenant");
+
+        var cloned = tagFirst.Clone();
+        cloned.Query.TagWith("t3").IgnoreQueryFilters("MultiTenant");
+
+        tagFirst.QueryTags.Should().Equal("t1", "t2");
+        tagFirst.IgnoredQueryFilters.Should().Equal("SoftDelete");
+        cloned.QueryTags.Should().Equal("t1", "t2", "t3");
+        cloned.IgnoredQueryFilters.Should().Equal("SoftDelete", "MultiTenant");
     }
 
 #if NET8_0_OR_GREATER
