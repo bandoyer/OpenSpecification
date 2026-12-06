@@ -7,7 +7,7 @@ nav_order: 2
 
 # How to use Specifications with a DbContext
 
-Specifications can be applied to any `DbSet<>` or `IQueryable<>` source using the `WithSpecification` extension method. This extension method is defined in the `OpenSpecification.EntityFrameworkCore` and `OpenSpecification.EntityFramework6` plugin packages.
+Specifications can be applied to any `DbSet<>` or `IQueryable<>` source using the `WithSpecification` extension method. This extension method is defined in the `OpenSpecification.EntityFrameworkCore` package.
 
 Let's assume we have the following setup.
 
@@ -63,7 +63,7 @@ var customer = await dbContext.Customers
 
 ## Reading from a DbSet
 
-The same plugin packages add methods to `DbSet<>` that apply a specification and run the query in one call. Each applies the specification as the repository method of the same name does.
+The `OpenSpecification.EntityFrameworkCore` package adds methods to `DbSet<>` that apply a specification and run the query in one call. Each applies the specification as the repository method of the same name does.
 
 ```csharp
 var spec = new CustomerSpec(20);
@@ -74,7 +74,6 @@ Customer? first = await dbContext.Customers.FirstOrDefaultAsync(spec);
 int count = await dbContext.Customers.CountAsync(spec);
 bool any = await dbContext.Customers.AnyAsync(spec);
 
-// EF Core only.
 await foreach (var customer in dbContext.Customers.AsAsyncEnumerable(spec))
 {
     Console.WriteLine(customer.Name);
@@ -103,7 +102,7 @@ Customer? customer = await dbContext.Customers.SingleOrDefaultAsync(new Customer
 | `SingleOrDefaultAsync(spec)` | The only match, or `null`. It throws when more than one row matches, and takes an `ISingleResultSpecification<>`. |
 | `CountAsync(spec)` | The number of matches. It evaluates the criteria only, so `Skip` and `Take` don't change the count. |
 | `AnyAsync(spec)` | Whether any row matches. It evaluates the criteria only. |
-| `AsAsyncEnumerable(spec)` | The matches as an `IAsyncEnumerable<>`. EF Core only: the EF6 package has no `AsAsyncEnumerable`. |
+| `AsAsyncEnumerable(spec)` | The matches as an `IAsyncEnumerable<>`. |
 
 Each method except `AsAsyncEnumerable` takes a `CancellationToken` after the specification. To call one without a token, leave the argument out, or pass `CancellationToken.None`. With these methods in scope, `dbContext.Customers.FirstOrDefaultAsync(default)` passes `default` as the specification and throws `ArgumentNullException`, and so do `SingleOrDefaultAsync`, `CountAsync` and `AnyAsync`.
 
@@ -135,14 +134,13 @@ IEnumerable<string> nameSequence = await dbContext.Customers.ToEnumerableAsync(n
 string? firstName = await dbContext.Customers.FirstOrDefaultAsync(namesSpec);
 string? name = await dbContext.Customers.SingleOrDefaultAsync(new CustomerNameByIdSpec(1));
 
-// EF Core only.
 await foreach (string customerName in dbContext.Customers.AsAsyncEnumerable(namesSpec))
 {
     Console.WriteLine(customerName);
 }
 ```
 
-## Bulk operations on a DbSet (EF Core only)
+## Bulk operations on a DbSet
 
 `OpenSpecification.EntityFrameworkCore` also adds `ExecuteDeleteAsync` and `ExecuteUpdateAsync` extensions to `DbSet<T>` that apply the full entity specification (`evaluateCriteriaOnly: false`, honoring `Where`, `Search`, `OrderBy`, `Skip`, `Take`, `IgnoreQueryFilters`, and `TagWith`, ignoring `PostProcessingAction`, and rejecting projection specifications `ISpecification<T, TResult>` with `NotSupportedException`) and run set-based SQL directly without loading entities into the change tracker.
 
@@ -151,14 +149,11 @@ var inactiveSpec = new InactiveCustomersSpec(cutoffUtc);
 
 int deleted = await dbContext.Customers.ExecuteDeleteAsync(inactiveSpec, cancellationToken);
 
-// On net10.0+ (EF Core 10): Action<UpdateSettersBuilder<T>>.
+// Action<UpdateSettersBuilder<T>> across net10.0 (EF Core 10) and net11.0 (EF Core 11).
 int updated = await dbContext.Customers.ExecuteUpdateAsync(
     inactiveSpec,
     setters => setters.SetProperty(c => c.Status, "Archived"),
     cancellationToken);
-
-// On net8.0 and net9.0 (EF Core 8/9): Expression<Func<SetPropertyCalls<T>, SetPropertyCalls<T>>>.
-// Same single-expression lambda syntax works across both; statement blocks require net10.0+.
 ```
 
 Calling `dbContext.Customers.ExecuteDeleteAsync()` or `dbContext.Customers.ExecuteDeleteAsync(cancellationToken)` continues binding to EF Core's built-in overloads. As with `FirstOrDefaultAsync`, `SingleOrDefaultAsync`, `CountAsync`, and `AnyAsync`, calling `dbContext.Customers.ExecuteDeleteAsync(default)` with `OpenSpecification.EntityFrameworkCore` in scope binds to the specification overload, produces `CS8625` with nullable enabled, and throws `ArgumentNullException` for `specification`; leave the argument out or pass `CancellationToken.None` instead. For a custom `ISpecificationEvaluator`, compose with `WithSpecification(spec, evaluator)` before calling EF Core's `ExecuteDeleteAsync` or `ExecuteUpdateAsync`.

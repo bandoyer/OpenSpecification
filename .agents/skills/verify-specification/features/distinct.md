@@ -14,7 +14,7 @@ Since #98, `Query.Distinct()` and `Query.Distinct(bool condition)` deduplicate r
 - `paged-distinct-select` / `paged-distinct-selectmany` (EF Core): `PagedListAsync` / `ToPagedListAsync` counts and pages distinct `Select` and `SelectMany` projections (including past one page, clamping out-of-range pages, preserving custom `ApplySpecification` overrides, ignoring `PostProcessingAction`, and rejecting `Skip`/`Take` with `ArgumentException` before sending SQL).
 - `paged-distinct-positional-select` / `paged-distinct-positional-selectmany-groupby` (EF Core, since #94): `PagedListAsync` / `ToPagedListAsync` counts and pages distinct positional-record projections across `Select` (with duplicates, `NULL`s, clamped out-of-range page, empty query, custom `ApplySpecification`, `ContextFactoryRepositoryBaseOfT`, and `DbSet.ToPagedListAsync`), `SelectMany`, and `GroupBy` + `Distinct()` on EF Core 10 (via targeted `GroupBy(x => x).CountAsync()` fallback) and EF Core 11 (natively).
 - `paged-distinct-nonparam-regressions` (EF Core, since #94): `PagedListAsync` / `ToPagedListAsync` keeps non-parameterized `Distinct()` projections (`OwnsOne` owned entities, anonymous types containing a navigation entity, member-initialized DTOs, nullable scalars) on `.Distinct().CountAsync()` without regressing.
-- `paged-distinct-positional-failures` (EF Core, since #94): paging a distinct positional record embedding a navigation entity rethrows the original `InvalidOperationException` from `Distinct().CountAsync()` (not a `GroupBy` error) with `0` SQL commands; a disposed `DbContext` throws `ObjectDisposedException` without invoking the fallback; `Skip`/`Take` throws `ArgumentException` with `0` SQL commands.
+- `paged-distinct-positional-failures` (EF Core, since #94): paging a distinct positional record embedding a navigation entity succeeds natively on EF Core 11 and rethrows the original `InvalidOperationException` with `0` SQL commands on EF Core 10; an untranslatable predicate on a distinct positional record rethrows the original `InvalidOperationException` (not a `GroupBy` error) with `0` SQL commands on both EF Core 10 and 11; a disposed `DbContext` throws `ObjectDisposedException` without invoking the fallback; `Skip`/`Take` throws `ArgumentException` with `0` SQL commands.
 
 ## How to get to it (user POV)
 
@@ -52,7 +52,7 @@ Preconditions:
   | `paged-distinct-positional-select` | `p1=3/7/tp3; p2=3/p2; p99=p3/1; empty=0/0; factoryTotal=7; dbSetP2=3/7; tenantTotal=4/tp2` |
   | `paged-distinct-positional-selectmany-groupby` | `smP1=3/8/tp3; smP2=3; smP3=2/hasNext=False; smFactory=8; smDbSet=2/8; gbP1=2/3/tp2; gbP2=1/hasNext=False; gbFactory=3; gbDbSet=1/3` |
   | `paged-distinct-nonparam-regressions` | `owned=2/9; anonEntity=3/7; initDto=3/7; scalarNull=3/5` |
-  | `paged-distinct-positional-failures` | `entityInPosOriginal=True; entityInPosSql=0; disposed=True; disposedSql=0; skipRejected=True; skipSql=0` |
+  | `paged-distinct-positional-failures` | `entityInPosOk=True; untranslatableOriginal=True; untranslatableSql=0; disposed=True; disposedSql=0; skipRejected=True; skipSql=0` |
 
 - **Existing queries.** Drive the default EF Core consumer on `$B` and `$T` and `diff` their `verify run` outputs, checking both hold rows.
 

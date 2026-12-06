@@ -1,6 +1,6 @@
 # NuGet audit
 
-A contributor who builds the solution sees the NuGet audit's warnings, NU1901 to NU1904, one for each package a project resolves with a known advisory. The .NET 10 and 11 SDKs audit transitive packages, so a test, benchmark or sample project also gets the advisories of packages it never names, such as SSH.NET through Testcontainers.MsSql. Since #61 the solution reports only AutoMapper 14.0.0's NU1903, GHSA-rvv3-g6hj-g44x, in the three sample apps, whose `[14.0.0]` pin is deliberate. The library packages report none.
+A contributor who builds the solution sees the NuGet audit's warnings, NU1901 to NU1904, one for each package a project resolves with a known advisory. The .NET 10 and 11 SDKs audit transitive packages, so a test, benchmark or sample project also gets the advisories of packages it never names, such as SSH.NET through Testcontainers.MsSql. Since #61 the solution reports only AutoMapper 14.0.0's NU1903 advisories in the three sample apps, whose `[14.0.0]` pin is deliberate. The library packages report none.
 
 ## Sub-features
 
@@ -25,7 +25,7 @@ Preconditions:
   done
   ```
 
-  Each project ends `build: exit 0`. Only the three `Sample.App` projects print a `NU190x` line, AutoMapper 14.0.0's NU1903 GHSA-rvv3-g6hj-g44x. The packages' own dependencies are the [target frameworks](./target-frameworks.md) feature's framework builds recipe, which reads each nuspec's dependency groups.
+  Each project ends `build: exit 0`. Only the three `Sample.App` projects print `NU190x` lines (AutoMapper 14.0.0's NU1903 advisories). The packages' own dependencies are the [target frameworks](./target-frameworks.md) feature's framework builds recipe, which reads each nuspec's dependency groups.
 
 ## Gotchas
 

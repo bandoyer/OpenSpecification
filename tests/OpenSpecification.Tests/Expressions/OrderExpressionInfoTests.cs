@@ -12,7 +12,6 @@ public class OrderExpressionInfoTests
         sut.Should().Throw<ArgumentNullException>().WithParameterName("keySelector");
     }
 
-#if NET8_0_OR_GREATER
     [Fact]
     public void Constructor_GivenValidValues()
     {
@@ -33,5 +32,4 @@ public class OrderExpressionInfoTests
         [System.Runtime.CompilerServices.UnsafeAccessor(System.Runtime.CompilerServices.UnsafeAccessorKind.Field, Name = "_keySelectorFunc")]
         public static extern ref Func<T, object?>? FuncFieldOf(OrderExpressionInfo<T> @this);
     }
-#endif
 }

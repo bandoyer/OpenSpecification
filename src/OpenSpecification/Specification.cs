@@ -73,7 +73,7 @@ public class Specification<T, TResult> : Specification<T>, ISpecification<T, TRe
     /// Evaluates this projection specification against an in-memory sequence and returns the requested page and its pagination details.
     /// <para>
     /// Both entity-level and projection-level <c>PostProcessingAction</c> delegates are ignored so the page agrees with the
-    /// total count, matching the EF Core and EF6 providers.
+    /// total count, matching the EF Core provider.
     /// </para>
     /// </summary>
     /// <param name="entities">The entities to evaluate.</param>
@@ -93,7 +93,7 @@ public class Specification<T, TResult> : Specification<T>, ISpecification<T, TRe
     /// Evaluates this projection specification against an in-memory sequence and returns the requested page and its pagination details.
     /// <para>
     /// Both entity-level and projection-level <c>PostProcessingAction</c> delegates are ignored so the page agrees with the
-    /// total count, matching the EF Core and EF6 providers.
+    /// total count, matching the EF Core provider.
     /// </para>
     /// </summary>
     /// <param name="entities">The entities to evaluate.</param>
@@ -157,7 +157,7 @@ public class Specification<T> : ISpecification<T>, IDistinctSpecification, IIgno
     /// <summary>
     /// Evaluates this specification against an in-memory sequence and returns the requested page and its pagination details.
     /// <para>
-    /// <see cref="PostProcessingAction"/> is ignored so the page agrees with the total count, matching the EF Core and EF6 providers.
+    /// <see cref="PostProcessingAction"/> is ignored so the page agrees with the total count, matching the EF Core provider.
     /// </para>
     /// </summary>
     /// <param name="entities">The entities to evaluate.</param>
@@ -176,7 +176,7 @@ public class Specification<T> : ISpecification<T>, IDistinctSpecification, IIgno
     /// <summary>
     /// Evaluates this specification against an in-memory sequence and returns the requested page and its pagination details.
     /// <para>
-    /// <see cref="PostProcessingAction"/> is ignored so the page agrees with the total count, matching the EF Core and EF6 providers.
+    /// <see cref="PostProcessingAction"/> is ignored so the page agrees with the total count, matching the EF Core provider.
     /// </para>
     /// </summary>
     /// <param name="entities">The entities to evaluate.</param>

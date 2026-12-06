@@ -13,7 +13,6 @@ grand_parent: Features
 
 Compatible with the following providers:
 - [EF Core](https://docs.microsoft.com/ef/core/querying/single-split-queries#split-queries-1)
-- EF6 - not supported
 
 Below is a specification that uses `AsSplitQuery` in order to generate several separate queries rather than a large join across the Store, Product, and Image tables:
 

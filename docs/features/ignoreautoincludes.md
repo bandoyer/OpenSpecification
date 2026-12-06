@@ -13,7 +13,6 @@ The `IgnoreAutoIncludes` feature is used to instruct `EF Core` to ignore automat
 
 Compatible with the following providers:
 - [EF Core](https://learn.microsoft.com/ef/core/querying/related-data/auto-includes#ignoring-auto-includes)
-- EF6 - not supported
 
 The following example shows how to add `IgnoreAutoIncludes` to a specification.
 

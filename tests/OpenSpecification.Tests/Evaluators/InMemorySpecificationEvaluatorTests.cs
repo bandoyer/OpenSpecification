@@ -202,7 +202,6 @@ public class InMemorySpecificationEvaluatorTests
         actual.Should().Equal(expected);
     }
 
-#if NET8_0_OR_GREATER
     [Fact]
     public void Constructor_SetsProvidedEvaluators()
     {
@@ -427,5 +426,4 @@ public class InMemorySpecificationEvaluatorTests
 
     [System.Runtime.CompilerServices.UnsafeAccessor(System.Runtime.CompilerServices.UnsafeAccessorKind.Field, Name = "<Evaluators>k__BackingField")]
     public static extern ref List<IInMemoryEvaluator> EvaluatorsOf(InMemorySpecificationEvaluator @this);
-#endif
 }

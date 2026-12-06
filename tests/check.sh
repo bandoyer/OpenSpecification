@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Runs the local verification suite (Release build across all target frameworks, net10.0 tests under the shared
-# spec-sql lock, package-contents check, and verify-specification helper tests). Pass --filter <expr> [target ...]
-# to run filtered net10.0 tests on uncommitted work without re-typing the connection string or lock command.
+# Runs the local verification suite (Release build across all target frameworks, net10.0 and net11.0 tests under the
+# shared spec-sql lock, package-contents check, and verify-specification helper tests). Pass
+# --filter <expr> [--framework <tfm>] [target ...] to run filtered tests on uncommitted work without re-typing the
+# connection string or lock command.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -13,12 +14,13 @@ export SPECIFICATION_TEST_SQL_SERVER="${SPECIFICATION_TEST_SQL_SERVER:-Server=lo
 usage() {
   cat <<'EOF'
 Usage:
-  tests/check.sh                             Run full Release build, net10.0 suite, package check, and verify tests
-  tests/check.sh --filter <expr> [target...] Run filtered net10.0 tests under the spec-sql lock (default target: ci.slnf)
+  tests/check.sh                                               Run full Release build, net10.0 & net11.0 suites, package check, and verify tests
+  tests/check.sh --filter <expr> [--framework <tfm>] [target...] Run filtered tests under the spec-sql lock (default: net11.0, ci.slnf)
 EOF
 }
 
 filter=""
+framework="net11.0"
 targets=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -32,6 +34,14 @@ while [[ $# -gt 0 ]]; do
         exit 2
       fi
       filter="$2"
+      shift 2
+      ;;
+    --framework)
+      if [[ $# -lt 2 || -z $2 ]]; then
+        echo "error: --framework requires a target framework (e.g. net10.0 or net11.0)" >&2
+        exit 2
+      fi
+      framework="$2"
       shift 2
       ;;
     --)
@@ -56,8 +66,8 @@ if [[ -n $filter ]]; then
     targets=("$root/ci.slnf")
   fi
   for target in "${targets[@]}"; do
-    echo "=== dotnet test $target --framework net10.0 --filter $filter"
-    flock --close "$lock" dotnet test "$target" --framework net10.0 --filter "$filter"
+    echo "=== dotnet test $target --framework $framework --filter $filter"
+    flock --close "$lock" dotnet test "$target" --framework "$framework" --filter "$filter"
   done
   exit 0
 fi
@@ -71,8 +81,10 @@ fi
 echo "=== dotnet build ci.slnf --configuration Release"
 dotnet build "$root/ci.slnf" --configuration Release
 
-echo "=== dotnet test ci.slnf --framework net10.0"
-flock --close "$lock" dotnet test "$root/ci.slnf" --configuration Release --no-build --framework net10.0
+for tfm in net10.0 net11.0; do
+  echo "=== dotnet test ci.slnf --framework $tfm"
+  flock --close "$lock" dotnet test "$root/ci.slnf" --configuration Release --no-build --framework "$tfm"
+done
 
 echo "=== tests/package-contents.sh"
 "$root/tests/package-contents.sh"

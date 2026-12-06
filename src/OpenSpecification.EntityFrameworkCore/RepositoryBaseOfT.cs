@@ -140,17 +140,10 @@ public abstract class RepositoryBase<T> : IRepositoryBase<T> where T : class
     /// </returns>
     /// <exception cref="ArgumentNullException">If <paramref name="specification" /> or <paramref name="setPropertyCalls" /> is <see langword="null" />.</exception>
     /// <exception cref="NotSupportedException">If <paramref name="specification" /> is a projection specification (<see cref="ISpecification{T, TResult}" />).</exception>
-#if NET10_0_OR_GREATER
     public virtual async Task<int> ExecuteUpdateAsync(
         ISpecification<T> specification,
         Action<UpdateSettersBuilder<T>> setPropertyCalls,
         CancellationToken cancellationToken = default)
-#else
-    public virtual async Task<int> ExecuteUpdateAsync(
-        ISpecification<T> specification,
-        Expression<Func<SetPropertyCalls<T>, SetPropertyCalls<T>>> setPropertyCalls,
-        CancellationToken cancellationToken = default)
-#endif
     {
         ArgumentNullException.ThrowIfNull(specification);
         ArgumentNullException.ThrowIfNull(setPropertyCalls);

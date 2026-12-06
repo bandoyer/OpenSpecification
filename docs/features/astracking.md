@@ -13,7 +13,6 @@ The `AsTracking` feature applies this method to the query executed by [EF Core](
 
 Compatible with the following providers:
 - [EF Core](https://learn.microsoft.com/en-us/dotnet/api/microsoft.entityframeworkcore.entityframeworkqueryableextensions.astracking)
-- EF6 - not supported
 
 The following example shows how to add `AsTracking` to a specification.
 

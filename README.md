@@ -4,6 +4,11 @@ A .NET library for building query specifications.
 
 OpenSpecification continues Ardalis.Specification under the MIT license. To move a project from Ardalis.Specification 9.x, follow the migration at the top of [CHANGELOG.md](CHANGELOG.md).
 
+## Supported Platforms
+
+- **v11 (`main`)**: `OpenSpecification` and `OpenSpecification.EntityFrameworkCore` target `net10.0` (EF Core 10) and `net11.0` (EF Core 11).
+- **Entity Framework 6 & older targets**: `OpenSpecification.EntityFramework6`, `netstandard2.0`, `net8.0`, and `net9.0` are frozen on the `10.x` release line (`release/10.x`, `10.3.0`). EF6 consumers should stay on `OpenSpecification.EntityFramework6` 10.x.
+
 ## Give a Star! :star:
 If you like or are using this project, please give it a star. Thanks!
 

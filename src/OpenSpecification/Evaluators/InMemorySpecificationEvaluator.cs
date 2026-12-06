@@ -121,7 +121,7 @@ public class InMemorySpecificationEvaluator : IInMemorySpecificationEvaluator
     /// <see cref="Pagination.TotalItems"/> counts the rows the pages hold: one per matching entity for <c>Select</c>,
     /// flattened rows for <c>SelectMany</c>, deduplicated projected values when <c>Distinct</c> is enabled, and surviving
     /// (or distinct projected) groups for <c>GroupBy</c>. Both entity-level and projection-level <c>PostProcessingAction</c>
-    /// delegates are ignored so the page agrees with the total count, matching the EF Core and EF6 providers.
+    /// delegates are ignored so the page agrees with the total count, matching the EF Core provider.
     /// </para>
     /// </summary>
     /// <typeparam name="T">The type of the entity.</typeparam>
@@ -142,7 +142,7 @@ public class InMemorySpecificationEvaluator : IInMemorySpecificationEvaluator
     /// <see cref="Pagination.TotalItems"/> counts the rows the pages hold: one per matching entity for <c>Select</c>,
     /// flattened rows for <c>SelectMany</c>, deduplicated projected values when <c>Distinct</c> is enabled, and surviving
     /// (or distinct projected) groups for <c>GroupBy</c>. Both entity-level and projection-level <c>PostProcessingAction</c>
-    /// delegates are ignored so the page agrees with the total count, matching the EF Core and EF6 providers.
+    /// delegates are ignored so the page agrees with the total count, matching the EF Core provider.
     /// </para>
     /// </summary>
     /// <typeparam name="T">The type of the entity.</typeparam>
@@ -208,7 +208,7 @@ public class InMemorySpecificationEvaluator : IInMemorySpecificationEvaluator
     /// Evaluates the specification against an in-memory sequence and returns the requested page and its pagination details.
     /// <para>
     /// <see cref="ISpecification{T}.PostProcessingAction"/> is ignored so the page agrees with the total count, matching
-    /// the EF Core and EF6 providers.
+    /// the EF Core provider.
     /// </para>
     /// </summary>
     /// <typeparam name="T">The type of the entity.</typeparam>
@@ -226,7 +226,7 @@ public class InMemorySpecificationEvaluator : IInMemorySpecificationEvaluator
     /// Evaluates the specification against an in-memory sequence and returns the requested page and its pagination details.
     /// <para>
     /// <see cref="ISpecification{T}.PostProcessingAction"/> is ignored so the page agrees with the total count, matching
-    /// the EF Core and EF6 providers.
+    /// the EF Core provider.
     /// </para>
     /// </summary>
     /// <typeparam name="T">The type of the entity.</typeparam>

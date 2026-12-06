@@ -16,7 +16,6 @@ public class PagedResultTests
         result.Pagination.Should().BeSameAs(pagination);
     }
 
-#if NET
     private const string Json = """{"items":["k","l"],"pagination":{"page":2,"pageSize":10,"totalItems":25,"totalPages":3,"hasPrevious":true,"hasNext":true}}""";
 
     [Fact]
@@ -35,7 +34,6 @@ public class PagedResultTests
         result.Items.Should().Equal("k", "l");
         result.Pagination.Should().BeEquivalentTo(new Pagination(2, 10, 25, 3, true, true));
     }
-#endif
 
     [Fact]
     public void EnsurePageable_RejectsGroupedSpecWithGroupSkipOrTake_AndAllowsGroupSkipZero()

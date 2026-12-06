@@ -2,6 +2,27 @@
 
 The notes for versions up to 9.3.1 are in [ardalis/Specification's GitHub Releases](https://github.com/ardalis/Specification/releases).
 
+## Unreleased
+
+### Breaking changes
+
+#### All packages
+
+- Dropped `OpenSpecification.EntityFramework6` from v11. `OpenSpecification.EntityFramework6` is frozen on the 10.x line (`release/10.x`, final baseline `10.3.0`) and is no longer built or published in v11. Consumers that depend on Entity Framework 6 should remain on `OpenSpecification.EntityFramework6` 10.x or migrate to Entity Framework Core with `OpenSpecification.EntityFrameworkCore`. [#125](https://github.com/bandoyer/OpenSpecification/issues/125)
+- Dropped `netstandard2.0`, `net8.0`, and `net9.0` target frameworks. `OpenSpecification` and `OpenSpecification.EntityFrameworkCore` now target `net10.0` and `net11.0` only. Projects targeting `netstandard2.0`, `net8.0`, `net9.0`, or `.NET Framework` fail package restore with `NU1202`; upgrade consuming projects to `net10.0` or `net11.0`, or stay on the `10.x` release line. [#125](https://github.com/bandoyer/OpenSpecification/issues/125)
+
+#### OpenSpecification
+
+- Dropped the `netstandard2.0`, `net8.0`, and `net9.0` builds (and removed the `netstandard2.0` `System.Buffers` and `System.Memory` package dependencies). `IReadRepositoryBase<T>.AsAsyncEnumerable` is now declared unconditionally across all supported target frameworks (`net10.0` and `net11.0`). Upgrade consuming projects to `net10.0` or `net11.0`, or stay on `OpenSpecification` 10.x. [#125](https://github.com/bandoyer/OpenSpecification/issues/125)
+
+#### OpenSpecification.EntityFrameworkCore
+
+- Dropped the `net8.0` and `net9.0` builds (EF Core 8 and EF Core 9) and removed the legacy `Expression<Func<SetPropertyCalls<T>, SetPropertyCalls<T>>>` overloads of `ExecuteUpdateAsync` on `RepositoryBase<T>`, `ContextFactoryRepositoryBaseOfT<TEntity, TContext>`, and `DbSetExtensions`. `OpenSpecification.EntityFrameworkCore` now targets `net10.0` (EF Core 10) and `net11.0` (EF Core 11) only, and `ExecuteUpdateAsync` uses `Action<UpdateSettersBuilder<T>>` unconditionally across all supported targets. Upgrade consuming projects to `net10.0` or `net11.0` (and update any explicit `Expression<Func<SetPropertyCalls<T>, SetPropertyCalls<T>>>` variable annotations to `Action<UpdateSettersBuilder<T>>`), or stay on `10.x`. [#125](https://github.com/bandoyer/OpenSpecification/issues/125)
+
+### Other changes
+
+- Added `.NET 11` (`net11.0`) and EF Core 11 (`11.0.0`) target framework support to `OpenSpecification` and `OpenSpecification.EntityFrameworkCore`, alongside `net10.0` (EF Core `10.0.14`). Projects targeting `net11.0` resolve the `lib/net11.0/` assemblies and EF Core 11 automatically. [#75](https://github.com/bandoyer/OpenSpecification/issues/75)
+
 ## 10.3.0 (2026-12-06)
 
 ### Other changes

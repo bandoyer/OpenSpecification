@@ -13,7 +13,6 @@ The `AsNoTrackingWithIdentityResolution` feature applies this method to the quer
 
 Compatible with the following providers:
 - [EF Core](https://docs.microsoft.com/en-us/ef/core/change-tracking/identity-resolution#identity-resolution-and-queries)
-- EF6 - not supported
 
 No-tracking queries can be forced to perform identity resolution by using `AsNoTrackingWithIdentityResolution`. The query will then keep track of returned instances (without tracking them in the normal way) and ensure no duplicates are created in the query results.
 

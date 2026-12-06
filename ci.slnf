@@ -2,8 +2,6 @@
   "solution": {
     "path": "OpenSpecification.sln",
     "projects": [
-      "src\\OpenSpecification.EntityFramework6\\OpenSpecification.EntityFramework6.csproj",
-      "tests\\OpenSpecification.EntityFramework6.Tests\\OpenSpecification.EntityFramework6.Tests.csproj",
       "src\\OpenSpecification.EntityFrameworkCore\\OpenSpecification.EntityFrameworkCore.csproj",
       "tests\\OpenSpecification.EntityFrameworkCore.Tests\\OpenSpecification.EntityFrameworkCore.Tests.csproj",
       "src\\OpenSpecification\\OpenSpecification.csproj",

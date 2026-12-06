@@ -9,7 +9,7 @@ grand_parent: Features
 
 # GroupBy
 
-The `GroupBy` feature lets a projection specification (`Specification<T, TResult>`) group matching entities, filter groups with `Having`, sort groups with `OrderBy`/`ThenBy`, slice groups with `Skip`/`Take`, and project each group into `TResult`. It works across the in-memory evaluator, `OpenSpecification.EntityFrameworkCore`, and `OpenSpecification.EntityFramework6`.
+The `GroupBy` feature lets a projection specification (`Specification<T, TResult>`) group matching entities, filter groups with `Having`, sort groups with `OrderBy`/`ThenBy`, slice groups with `Skip`/`Take`, and project each group into `TResult`. It works across the in-memory evaluator and `OpenSpecification.EntityFrameworkCore`.
 
 Because the grouping key type `TKey` is encapsulated inside the specification, a grouped specification implements `ISpecification<T, TResult>` directly and works with every existing repository method, `DbSet` extension, and `WithSpecification` call — no extra repository overloads are needed.
 
@@ -62,7 +62,7 @@ public class CustomersByCityShorthandSpec : Specification<Customer, CityCustomer
 }
 ```
 
-If you need `Having` or ordering by an aggregate not projected onto `TResult`, use the staged 1-argument `Query.GroupBy(keySelector)...Select(g => ...)` form instead. On **EF6**, `Skip(n > 0)` and `PagedListAsync`/`ToPagedListAsync` require an `OrderBy` (either group-stage `OrderBy` on the 1-argument form or post-select `OrderBy` on `IGroupedResultSpecificationBuilder<T, TResult>`). Unordered 2-argument `GroupBy` succeeds on `.Skip(0)` (omitted from SQL), `.Take(...)`, and `.Distinct()`, while `.Skip(n > 0)` throws `NotSupportedException` during query translation (0 SQL).
+If you need `Having` or ordering by an aggregate not projected onto `TResult`, use the staged 1-argument `Query.GroupBy(keySelector)...Select(g => ...)` form instead.
 
 Evaluate it through any standard `ISpecification<T, TResult>` surface:
 
@@ -76,7 +76,7 @@ IEnumerable<CityCustomerCountDto> inMemoryResults = spec.Evaluate(customers);
 
 ### Composite Keys
 
-Group by multiple columns using an anonymous type (or a record/DTO with a parameterless constructor and member initializers when targeting EF6):
+Group by multiple columns using an anonymous type or a record/DTO:
 
 ```csharp
 public class CityTierSummaryDto
@@ -171,7 +171,7 @@ Calling `Query.Distinct()` before `.GroupBy(...)` sets the same `IsDistinct` fla
 
 ## Evaluation Order
 
-Across EF Core, EF6, and In-Memory, a grouped specification evaluates in this order:
+Across EF Core and In-Memory, a grouped specification evaluates in this order:
 
 1. Entity criteria (`Where`, `Search`)
 2. `GroupBy(keySelector)`
@@ -205,13 +205,13 @@ var anyGroup = await dbContext.Orders
     .WithSpecification(new TopCitiesByRevenueSpec(minOrders: 5, orderByRevenue: false, skip: 0, take: 0))
     .AnyAsync();
 
-// Pages ordered grouped results (works on both EF Core and EF6)
+// Pages ordered grouped results
 var page = await orderRepository.PagedListAsync(
     new TopCitiesByRevenueSpec(minOrders: 5, orderByRevenue: true, skip: 0, take: 0),
     new PagingFilter { Page = 1, PageSize = 20 });
 ```
 
-See [How to get a page of results](../usage/use-paged-results.md#projections-distinct-and-groupby) for full EF Core vs EF6 grouped paging rules.
+See [How to get a page of results](../usage/use-paged-results.md#projections-distinct-and-groupby) for full grouped paging rules.
 
 ## Composition with `WithProjectionOf`
 
@@ -242,16 +242,10 @@ Both input specifications remain unchanged and isolated from later mutations. En
 | Combining active group `OrderBy` / `OrderByDescending` with active post-select `OrderBy` (or `OrderByResult`) | `NotSupportedException` | Evaluation time (0 SQL) |
 | Defining two active primary post-select `OrderBy` / `OrderByDescending` (or `OrderByResult`) chains | `DuplicateOrderChainException` | Evaluation time (0 SQL) |
 | Calling `PagedListAsync` / `ToPagedListAsync` on a grouped spec with group `Skip > 0` or `Take >= 0` | `ArgumentException` | Before query (0 SQL) |
-| EF6 `PagedListAsync` / `ToPagedListAsync` on an unordered grouped spec (neither group `OrderBy` nor post-select `OrderBy` active) | `NotSupportedException` | Before query on every page (0 SQL) |
-| EF6 `PagedListAsync` / `ToPagedListAsync` on an unordered grouped spec with post-group `Distinct()` (no active post-select `OrderBy`) | `NotSupportedException` | Before query on every page (0 SQL) |
 
-## Provider Caveats (10.x)
+## Provider Caveats
 
-- **EF Core 8–10 positional-record `Distinct().CountAsync()` / `Distinct().OrderBy(...)` caveats**: when post-group `Distinct()` is enabled and the grouped `.Select(...)` projects a positional record (a record with a parameterized primary constructor), EF Core 8, 9, and 10 (through 10.0.15) throw `InvalidOperationException` on `.Distinct().CountAsync()`. `OpenSpecification.EntityFrameworkCore`'s `PagedListAsync` / `ToPagedListAsync` works around this automatically via a targeted `GroupBy(x => x).CountAsync()` fallback (and EF Core 11.0.0 fixes `.Distinct().CountAsync()` upstream). Calling `WithSpecification(spec).CountAsync()` directly or adding post-select `OrderBy` on a positional record (including in EF Core 11.0.0) still fails EF Core translation — use scalars, anonymous types, or member-initialized records/DTOs (`new SummaryDto { ... }`) for those cases. Non-`Distinct` grouped paging counts surviving groups directly and is unaffected. See [issue #94](https://github.com/bandoyer/OpenSpecification/issues/94).
-- **EF6 parameterless constructors and member initializers**: EF6 LINQ-to-Entities requires composite keys and projected DTOs to use anonymous types (`x => new { x.City, x.Tier }`) or classes/records with a parameterless constructor and member initializers (`new CityRevenueDto { City = g.Key, Revenue = g.Sum(x => x.Amount) }`). Parameterized constructors (including positional records) fail in EF6 translation.
-- **EF6 `Sum` over all-null nullable columns**: when all values of a nullable numeric column (such as `decimal?` or `int?`) in a group are `NULL`, EF6 returns `null` from `g.Sum(x => x.NullableAmount)`, whereas EF Core 10 and LINQ-to-Objects (In-Memory) return `0`. Coalesce explicitly (`g.Sum(x => x.NullableAmount) ?? 0m`) if you need identical behavior across all three providers.
-- **EF6 paging guards**: EF6 supports paging grouped specifications on page 1 and page 2+ when ordered (via group-stage `OrderBy` for non-`Distinct` specs, or via post-select `OrderBy` for 1-arg, 2-arg, and post-group `Distinct()` specs), and fails fast with `NotSupportedException` on every page (including page 1, 0 SQL) when unordered.
-- **EF6 `Skip(n > 0)` on unordered grouped specifications**: EF6 LINQ-to-Entities requires `OrderBy` before any `Skip(n)` with `n > 0`. Unordered grouped specifications — including 2-argument `GroupBy(keySelector, resultSelector)` without post-select `OrderBy` and 1-argument `GroupBy(keySelector).Select(...)` without group or post-select `OrderBy` — succeed on `Skip(0)` (omitted from SQL) and `Take(...)`, but throw `NotSupportedException` during translation (0 SQL) on `Skip(n > 0)`. Add group-stage `OrderBy` or post-select `OrderBy` when skipping groups on EF6.
+- **EF Core 10 positional-record `Distinct().CountAsync()` / `Distinct().OrderBy(...)` caveats**: when post-group `Distinct()` is enabled and the grouped `.Select(...)` projects a positional record (a record with a parameterized primary constructor), EF Core 10 throws `InvalidOperationException` on `.Distinct().CountAsync()`. `OpenSpecification.EntityFrameworkCore`'s `PagedListAsync` / `ToPagedListAsync` works around this automatically via a targeted `GroupBy(x => x).CountAsync()` fallback, and EF Core 11 fixes `.Distinct().CountAsync()` upstream. Calling `WithSpecification(spec).CountAsync()` directly on EF Core 10 or adding post-select `OrderBy` on a positional record (including in EF Core 11) still fails EF Core translation — use scalars, anonymous types, or member-initialized records/DTOs (`new SummaryDto { ... }`) for those cases. Non-`Distinct` grouped paging counts surviving groups directly and is unaffected. See [issue #94](https://github.com/bandoyer/OpenSpecification/issues/94).
 - **In-Memory vs SQL Server equality**: `InMemorySpecificationEvaluator` groups with `EqualityComparer<TKey>.Default` and deduplicates post-group `Distinct()` with `EqualityComparer<TResult>.Default` (ordinal case-sensitive string equality; reference equality for plain classes without `Equals`/`GetHashCode`). SQL Server groups and deduplicates by column values using the column or database collation. Use scalars, anonymous types, records, or DTOs that override `Equals`/`GetHashCode` for composite keys and distinct results so In-Memory matches SQL.
 
 ---

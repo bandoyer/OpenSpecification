@@ -61,7 +61,7 @@ These methods ignore it, on the repositories and on a `DbSet<T>`:
 - `AnyAsync`
 - `FirstOrDefaultAsync`
 - `SingleOrDefaultAsync`
-- `AsAsyncEnumerable`, which only the EF Core provider implements. The EF6 provider's `RepositoryBase<T>` throws `NotImplementedException` from it.
+- `AsAsyncEnumerable`
 - `PagedListAsync` on the repositories, `ToPagedListAsync` on a `DbSet<T>`, and `EvaluatePaged` on `Specification<T>`, `Specification<T, TResult>`, and `InMemorySpecificationEvaluator`, so the page agrees with its count across in-memory and database providers. See [How to get a page of results](../usage/use-paged-results.md).
 - `DeleteRangeAsync(ISpecification<T>)` on the repositories, and EF Core's bulk `ExecuteDeleteAsync` and `ExecuteUpdateAsync` on `RepositoryBase<T>`, `ContextFactoryRepositoryBaseOfT<TEntity, TContext>`, and `DbSetExtensions`, because set-based bulk commands run directly in SQL without materializing entities.
 

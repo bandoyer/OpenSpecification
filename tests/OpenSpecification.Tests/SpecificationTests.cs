@@ -198,7 +198,6 @@ public class SpecificationTests
         cloned.IgnoredQueryFilters.Should().Equal("SoftDelete", "MultiTenant");
     }
 
-#if NET8_0_OR_GREATER
     [Fact]
     public void Items_InitializesOnFirstAccess()
     {
@@ -214,5 +213,4 @@ public class SpecificationTests
         [System.Runtime.CompilerServices.UnsafeAccessor(System.Runtime.CompilerServices.UnsafeAccessorKind.Field, Name = "_items")]
         public static extern ref Dictionary<string, object>? ItemsFieldOf(Specification<Customer> @this);
     }
-#endif
 }

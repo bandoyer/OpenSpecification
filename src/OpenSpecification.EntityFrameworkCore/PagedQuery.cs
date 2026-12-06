@@ -84,7 +84,7 @@ internal static class PagedQuery
         return new PagedResult<TResult>(items, pagination);
     }
 
-    // EF Core 8-10 throws InvalidOperationException when translating Distinct().CountAsync() over a projection that
+    // EF Core 10 throws InvalidOperationException when translating Distinct().CountAsync() over a projection that
     // instantiates a type through a parameterized constructor (such as a positional record); EF Core 11 fixes this
     // upstream. Run Distinct().CountAsync() first so unaffected projections and EF Core 11+ stay on the fast path
     // with zero regressions, and fall back to GroupBy(x => x).CountAsync() only on exact InvalidOperationException
