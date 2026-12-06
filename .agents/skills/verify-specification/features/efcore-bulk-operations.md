@@ -1,13 +1,14 @@
 # EF Core bulk operations (ExecuteDeleteAsync and ExecuteUpdateAsync)
 
-Since #73, `OpenSpecification.EntityFrameworkCore` exposes specification-backed set-based bulk writes (`ExecuteDeleteAsync` and `ExecuteUpdateAsync`) on `RepositoryBase<T>`, `ContextFactoryRepositoryBaseOfT<TEntity, TContext>`, and `DbSetExtensions`, without modifying `IRepositoryBase<T>`. Both evaluate the full specification (`evaluateCriteriaOnly: false`, preserving `OrderBy`/`Skip`/`Take` batch limits, `Where`, `Search`, `IgnoreQueryFilters`, and `TagWith`, tolerating `Include`, and ignoring `PostProcessingAction`), bypass the `ChangeTracker` and `AutoSaveChanges`, enlist in ambient `DbContext` transactions, and validate `specification` and `setPropertyCalls` eagerly. On `net10.0+`, `ExecuteUpdateAsync` takes `Action<UpdateSettersBuilder<T>>`; on `net8.0` and `net9.0`, it takes `Expression<Func<SetPropertyCalls<T>, SetPropertyCalls<T>>>`.
+Since #73, `OpenSpecification.EntityFrameworkCore` exposes specification-backed set-based bulk writes (`ExecuteDeleteAsync` and `ExecuteUpdateAsync`) on `RepositoryBase<T>`, `ContextFactoryRepositoryBaseOfT<TEntity, TContext>`, and `DbSetExtensions`, without modifying `IRepositoryBase<T>`. Both require an entity specification (`ISpecification<T>`) and throw `NotSupportedException` eagerly for projection specifications (`ISpecification<T, TResult>` for the same entity type `T`, while still accepting an `ISpecification<T>` that happens to implement `ISpecification<TOther, TResult>` for a different entity type). Both evaluate the full entity specification (`evaluateCriteriaOnly: false`, preserving `Where`, `Search`, `OrderBy`/`Skip`/`Take` batch limits, `IgnoreQueryFilters`, and `TagWith`, while ignoring `PostProcessingAction`), bypass the `ChangeTracker` and `AutoSaveChanges`, enlist in ambient `DbContext` transactions, and validate `source`, `specification`, and `setPropertyCalls` eagerly. `Include` does not throw, though EF Core can emit an `INNER JOIN` when an included required navigation targets an entity with a global query filter (on EF Core 10, `ExecuteDeleteAsync` emits the join while `ExecuteUpdateAsync` omits it; on EF Core 9, both emit it). On `net10.0+`, `ExecuteUpdateAsync` takes `Action<UpdateSettersBuilder<T>>`; on `net8.0` and `net9.0`, it takes `Expression<Func<SetPropertyCalls<T>, SetPropertyCalls<T>>>`.
 
 ## Sub-features
 
-- `repo-bulk`: `RepositoryBase<T>.ExecuteDeleteAsync` and `ExecuteUpdateAsync` across `Where`, zero matches, `Search`, `OrderBy` + `Skip`/`Take`, `IgnoreQueryFilters`, `Include`, `TagWith` (verified in executed SQL), ignored `PostProcessingAction`, zero tracked entities, and zero `SaveChangesAsync` calls.
+- `repo-bulk`: `RepositoryBase<T>.ExecuteDeleteAsync` and `ExecuteUpdateAsync` across `Where`, zero matches, `Search`, `OrderBy` + `Skip`/`Take`, `IgnoreQueryFilters`, `Include`, `TagWith` (verified in executed SQL on `DELETE` and `net9.0` `UPDATE`, and on the evaluated `IQueryable` for `net10.0` `UPDATE`), ignored `PostProcessingAction`, zero tracked entities, and zero `SaveChangesAsync` calls.
 - `factory-and-dbset-bulk`: `ContextFactoryRepositoryBaseOfT<TEntity, TContext>` (creating and disposing one `DbContext` per call) and `DbSetExtensions` (`ExecuteDeleteAsync`/`ExecuteUpdateAsync`, plus EF Core's built-in `ExecuteDeleteAsync()` and `ExecuteDeleteAsync(CancellationToken.None)` overload preservation).
 - `autosave-override-transaction`: `RepositoryBase<T>` subclass overriding `AutoSaveChanges => false` and `ApplySpecification` persists immediately without calling `SaveChangesAsync`, honors the override, and rolls back cleanly inside an uncommitted `BeginTransactionAsync()`.
 - `null-guards-and-default-probe`: eager `ArgumentNullException` (`"specification"` / `"setPropertyCalls"`) before SQL or `CreateDbContext()` on all three types and `dbSet.ExecuteDeleteAsync(default!)`, plus `CS8625` probe for `dbSet.ExecuteDeleteAsync(default)`.
+- `projection-guard-and-include`: eager `NotSupportedException` (0 SQL, 0 factory contexts, rows untouched) when passing grouped (`GroupBy`/`Having`), post-projection ordered (`OrderByResult`), or `Select` projection specifications to all six bulk methods; cross-entity acceptance when a `Specification<T>` also implements `ISpecification<TOther, TResult>`; and required-navigation `Include` join behavior on `ExecuteDeleteAsync` vs `ExecuteUpdateAsync`.
 - `multi-tfm-and-compat`: `verify warnings` across `net8.0`, `net9.0`, `net10.0`, packed `net9.0` (build + run) and `net8.0` (build) consumers compiling `Expression<Func<SetPropertyCalls<T>, SetPropertyCalls<T>>>` and a direct `IRepositoryBase<T>` implementation without bulk methods.
 
 ## How to get to it (user POV)
@@ -22,7 +23,7 @@ Preconditions:
 - `verify doctor` passes.
 - `T` is a tree from `verify tree <commit>` containing #73, and `S` is `.agents/skills/verify-specification/bulk-operations`.
 
-- **EF Core `net10.0` runtime driver.** Replace the EF Core consumer's `.cs` files with `"$S"/efcore/BulkOperations.cs`, then build (expecting 0 C# compiler warnings and `build: exit 0`; transitive `NU1902`/`NU1903` audit warnings on `Consumer.csproj` from `SqlServer` 10.0.14 are expected) and run:
+- **EF Core `net10.0` self-checking runtime driver.** Replace the EF Core consumer's `.cs` files with `"$S"/efcore/BulkOperations.cs`, then build (expecting 0 C# compiler warnings and `build: exit 0`; transitive `NU1902`/`NU1903` audit warnings on `Consumer.csproj` from `SqlServer` 10.0.14 are expected) and run:
 
   ```bash
   C=$(verify efcore-consumer "$T" "$(basename "$T")-bulk-net10")
@@ -31,34 +32,7 @@ Preconditions:
   verify run "$C"
   ```
 
-  Expected lines from `verify run "$C"`:
-
-  | Label | Expected result |
-  |---|---|
-  | `repo-delete-where` | `count=1; tracked=0; saveCalls=0; db=[Archive:5:del, Beta:20:act, Delta:40:act, Gamma:30:act]` |
-  | `repo-delete-zero` | `count=0; db=[Alpha:10:act, Archive:5:del, Beta:20:act, Delta:40:act, Gamma:30:act]` |
-  | `repo-delete-search` | `count=1; db=[Alpha:10:act, Archive:5:del, Beta:20:act, Delta:40:act]` |
-  | `repo-delete-ordered-paged` | `count=2; db=[Alpha:10:act, Archive:5:del, Delta:40:act]` |
-  | `repo-delete-ignore-query-filters` | `count=1; db=[Alpha:10:act, Beta:20:act, Delta:40:act, Gamma:30:act]` |
-  | `repo-delete-include-tag-post` | `count=1; tagInSql=True; postCalled=False; db=[Archive:5:del, Beta:20:act, Delta:40:act, Gamma:30:act]` |
-  | `repo-update-where-tag-post` | `count=1; tracked=0; saveCalls=0; tagInQuery=True; postCalled=False; db=[Alpha:15:act, Archive:5:del, Beta:20:act, Delta:40:act, Gamma:30:act]` (on `net9.0`: includes `tagInSql=True`) |
-  | `repo-update-zero` | `count=0; db=[Alpha:10:act, Archive:5:del, Beta:20:act, Delta:40:act, Gamma:30:act]` |
-  | `repo-update-search` | `count=1; db=[Alpha:10:act, Archive:5:del, Beta:20:act, Delta:40:act, Gamma:35:act]` |
-  | `repo-update-ordered-paged` | `count=2; db=[Alpha:10:act, Archive:5:del, Beta:120:act, Delta:40:act, Gamma:130:act]` |
-  | `repo-update-ignore-query-filters` | `count=1; db=[Alpha:10:act, Archive:55:del, Beta:20:act, Delta:40:act, Gamma:30:act]` |
-  | `repo-update-tfm-setter` | `tfm=net10+; count=1; category=Featured; db=[Alpha:77:act, Archive:5:del, Beta:20:act, Delta:40:act, Gamma:30:act]` (on `net9.0`: `tfm=net8-9; ...`) |
-  | `factory-delete` | `count=1; created=1; disposed=1; db=[Alpha:10:act, Archive:5:del, Delta:40:act, Gamma:30:act]` |
-  | `factory-update` | `count=1; created=1; disposed=1; db=[Alpha:10:act, Archive:5:del, Beta:22:act, Delta:40:act, Gamma:30:act]` |
-  | `dbset-update` | `count=1; db=[Alpha:10:act, Archive:5:del, Beta:25:act, Delta:40:act, Gamma:30:act]` |
-  | `dbset-delete` | `count=1; db=[Alpha:10:act, Archive:5:del, Delta:40:act, Gamma:30:act]` |
-  | `dbset-efcore-noarg` | `count=4; db=[Archive:5:del]` |
-  | `dbset-efcore-ct` | `count=4; db=[Archive:5:del]` |
-  | `deferred-override-update` | `count=3; saveCalls=0; db=[Alpha:11:act, Archive:5:del, Beta:21:act, Delta:40:act, Gamma:31:act]` |
-  | `deferred-override-delete` | `count=3; saveCalls=0; db=[Archive:5:del, Delta:40:act]` |
-  | `transaction-rollback` | `upd=1; del=1; db=[Alpha:10:act, Archive:5:del, Beta:20:act, Delta:40:act, Gamma:30:act]` |
-  | `null-guards-repo` | `delNull=ArgumentNullException(specification); updSpecNull=ArgumentNullException(specification); updSetNull=ArgumentNullException(setPropertyCalls); sqlCount=0; unchanged=True` |
-  | `null-guards-factory` | `delNull=ArgumentNullException(specification); updSpecNull=ArgumentNullException(specification); updSetNull=ArgumentNullException(setPropertyCalls); created=0; sqlCount=0; unchanged=True` |
-  | `null-guards-dbset` | `delNull=ArgumentNullException(specification); delDefault=ArgumentNullException(specification); updSpecNull=ArgumentNullException(specification); updSetNull=ArgumentNullException(setPropertyCalls); sqlCount=0; unchanged=True` |
+  `BulkOperations.cs` asserts every check internally and exits `0` only when all 29 checks match (and exits `1` naming the failing label, expected value, and actual value on any regression, such as unsafe projected writes or cross-entity false rejections).
 
 - **Nullable `ExecuteDeleteAsync(default)` probe.** Copy `"$S"/probes/BulkProbes.cs` into the consumer and rebuild:
 
@@ -86,7 +60,7 @@ Preconditions:
   verify build "$C8" 2>&1
   ```
 
-  `verify warnings` reports 0 warnings across `net8.0`, `net9.0`, and `net10.0`. `C8` and `C9` both finish `warnings: 0` and `build: exit 0`, and `verify run "$C9"` prints the same table as `net10.0` (with `repo-update-where-tag-post` also printing `tagInSql=True`, proving `TagWith` is emitted in executed `UPDATE` SQL on EF Core 9, and `repo-update-tfm-setter` printing `tfm=net8-9`, proving the `#else` `Expression<Func<SetPropertyCalls<T>, SetPropertyCalls<T>>>` overload at runtime on SQL Server).
+  `verify warnings` reports 0 warnings across `net8.0`, `net9.0`, and `net10.0`. `C8` and `C9` both finish `warnings: 0` and `build: exit 0`, and `verify run "$C9"` exits `0` asserting all 29 checks including `tagInSql=True` on `repo-update-where-tag-post` and `tfm=net8-9` on `repo-update-tfm-setter`.
 
 ## Gotchas
 
