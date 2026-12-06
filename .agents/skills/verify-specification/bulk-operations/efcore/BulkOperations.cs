@@ -172,11 +172,17 @@ static class BulkDriver
                 .TagWith("bulk-upd-tag")
                 .PostProcessingAction(items => { postCalled = true; return items; });
 
-            // QueryTagEvaluator attaches the tag to the specification query (EF Core 10.0.x drops tags during
-            // UpdateExpression SQL generation in dotnet/efcore#36908, whereas ExecuteDelete emits them in SQL).
+            // QueryTagEvaluator attaches the tag to the specification query. EF Core 9 emits it in executed UPDATE SQL;
+            // EF Core 10.0.x drops tags during UpdateExpression SQL generation (dotnet/efcore#36908), while ExecuteDelete emits them on both.
             var tagInQuery = db.Items.WithSpecification(spec).ToQueryString().Contains("bulk-upd-tag", StringComparison.Ordinal);
+            sqlCapture.Clear();
             var updated = await repo.ExecuteUpdateAsync(spec, s => s.SetProperty(x => x.Price, x => x.Price + 5));
+#if NET10_0_OR_GREATER
             Console.WriteLine($"repo-update-where-tag-post: count={updated}; tracked={db.ChangeTracker.Entries().Count()}; saveCalls={repo.SaveCalls}; tagInQuery={tagInQuery}; postCalled={postCalled}; db={await ReadAllAsync(options)}");
+#else
+            var tagInSql = sqlCapture.Commands.Any(c => c.Contains("bulk-upd-tag", StringComparison.Ordinal));
+            Console.WriteLine($"repo-update-where-tag-post: count={updated}; tracked={db.ChangeTracker.Entries().Count()}; saveCalls={repo.SaveCalls}; tagInQuery={tagInQuery}; tagInSql={tagInSql}; postCalled={postCalled}; db={await ReadAllAsync(options)}");
+#endif
         }
 
         // Update: zero matches

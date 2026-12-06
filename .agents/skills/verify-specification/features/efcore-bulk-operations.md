@@ -41,7 +41,7 @@ Preconditions:
   | `repo-delete-ordered-paged` | `count=2; db=[Alpha:10:act, Archive:5:del, Delta:40:act]` |
   | `repo-delete-ignore-query-filters` | `count=1; db=[Alpha:10:act, Beta:20:act, Delta:40:act, Gamma:30:act]` |
   | `repo-delete-include-tag-post` | `count=1; tagInSql=True; postCalled=False; db=[Archive:5:del, Beta:20:act, Delta:40:act, Gamma:30:act]` |
-  | `repo-update-where-tag-post` | `count=1; tracked=0; saveCalls=0; tagInQuery=True; postCalled=False; db=[Alpha:15:act, Archive:5:del, Beta:20:act, Delta:40:act, Gamma:30:act]` |
+  | `repo-update-where-tag-post` | `count=1; tracked=0; saveCalls=0; tagInQuery=True; postCalled=False; db=[Alpha:15:act, Archive:5:del, Beta:20:act, Delta:40:act, Gamma:30:act]` (on `net9.0`: includes `tagInSql=True`) |
   | `repo-update-zero` | `count=0; db=[Alpha:10:act, Archive:5:del, Beta:20:act, Delta:40:act, Gamma:30:act]` |
   | `repo-update-search` | `count=1; db=[Alpha:10:act, Archive:5:del, Beta:20:act, Delta:40:act, Gamma:35:act]` |
   | `repo-update-ordered-paged` | `count=2; db=[Alpha:10:act, Archive:5:del, Beta:120:act, Delta:40:act, Gamma:130:act]` |
@@ -86,11 +86,12 @@ Preconditions:
   verify build "$C8" 2>&1
   ```
 
-  `verify warnings` reports 0 warnings across `net8.0`, `net9.0`, and `net10.0`. `C8` and `C9` both finish `warnings: 0` and `build: exit 0`, and `verify run "$C9"` prints the same table as `net10.0` (with `repo-update-tfm-setter` printing `tfm=net8-9`, proving the `#else` `Expression<Func<SetPropertyCalls<T>, SetPropertyCalls<T>>>` overload at runtime on SQL Server).
+  `verify warnings` reports 0 warnings across `net8.0`, `net9.0`, and `net10.0`. `C8` and `C9` both finish `warnings: 0` and `build: exit 0`, and `verify run "$C9"` prints the same table as `net10.0` (with `repo-update-where-tag-post` also printing `tagInSql=True`, proving `TagWith` is emitted in executed `UPDATE` SQL on EF Core 9, and `repo-update-tfm-setter` printing `tfm=net8-9`, proving the `#else` `Expression<Func<SetPropertyCalls<T>, SetPropertyCalls<T>>>` overload at runtime on SQL Server).
 
 ## Gotchas
 
 - Remove the template's `.cs` files before copying `efcore/BulkOperations.cs` so there is only one top-level statements file (avoids CS8802).
 - `BulkOperations.cs` compiles cleanly on `net8.0`, `net9.0`, and `net10.0` because C# binds `s => s.SetProperty(...)` to `Expression<Func<SetPropertyCalls<T>, SetPropertyCalls<T>>>` on `net8.0`/`net9.0` and to `Action<UpdateSettersBuilder<T>>` on `net10.0` without changing call-site syntax.
+- EF Core 10.0.x drops `TagWith` comments during `UpdateExpression` SQL generation upstream (`dotnet/efcore#36908`), whereas `ExecuteDeleteAsync` emits them on both EF Core 9 and 10 and `ExecuteUpdateAsync` emits them on EF Core 9.
 - `BulkOperations.cs` uses its own database (`VerifySpecificationBulkOpsEFCore`) and drops it in `finally`.
 - Run `verify pack "$T"` before `--package` consumers. On a machine without a .NET 8 runtime, `net8.0` stops after `verify build "$C8"`, while `net9.0` runs end-to-end against SQL Server.
