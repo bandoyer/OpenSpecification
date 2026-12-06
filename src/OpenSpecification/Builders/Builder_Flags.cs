@@ -65,6 +65,97 @@ public static partial class SpecificationBuilderExtensions
     }
 
     /// <summary>
+    /// Configures the specification to ignore the specified named query filters.
+    /// </summary>
+    /// <typeparam name="T">The type of the entity.</typeparam>
+    /// <typeparam name="TResult">The type of the result.</typeparam>
+    /// <param name="builder">The specification builder.</param>
+    /// <param name="filterKeys">The keys of the named query filters to ignore.</param>
+    /// <returns>The updated specification builder.</returns>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="filterKeys"/> is null.</exception>
+    /// <exception cref="ArgumentException">Thrown when any key in <paramref name="filterKeys"/> is null or whitespace.</exception>
+    public static ISpecificationBuilder<T, TResult> IgnoreQueryFilters<T, TResult>(
+        this ISpecificationBuilder<T, TResult> builder,
+        params string[] filterKeys) where T : class
+    {
+        IgnoreQueryFilters((ISpecificationBuilder<T>)builder, true, filterKeys);
+        return builder;
+    }
+
+    /// <summary>
+    /// Configures the specification to ignore the specified named query filters if the condition is true.
+    /// </summary>
+    /// <typeparam name="T">The type of the entity.</typeparam>
+    /// <typeparam name="TResult">The type of the result.</typeparam>
+    /// <param name="builder">The specification builder.</param>
+    /// <param name="condition">The condition to evaluate.</param>
+    /// <param name="filterKeys">The keys of the named query filters to ignore.</param>
+    /// <returns>The updated specification builder.</returns>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="condition"/> is true and <paramref name="filterKeys"/> is null.</exception>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="condition"/> is true and any key in <paramref name="filterKeys"/> is null or whitespace.</exception>
+    public static ISpecificationBuilder<T, TResult> IgnoreQueryFilters<T, TResult>(
+        this ISpecificationBuilder<T, TResult> builder,
+        bool condition,
+        params string[] filterKeys) where T : class
+    {
+        IgnoreQueryFilters((ISpecificationBuilder<T>)builder, condition, filterKeys);
+        return builder;
+    }
+
+    /// <summary>
+    /// Configures the specification to ignore the specified named query filters.
+    /// </summary>
+    /// <typeparam name="T">The type of the entity.</typeparam>
+    /// <param name="builder">The specification builder.</param>
+    /// <param name="filterKeys">The keys of the named query filters to ignore.</param>
+    /// <returns>The updated specification builder.</returns>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="filterKeys"/> is null.</exception>
+    /// <exception cref="ArgumentException">Thrown when any key in <paramref name="filterKeys"/> is null or whitespace.</exception>
+    public static ISpecificationBuilder<T> IgnoreQueryFilters<T>(
+        this ISpecificationBuilder<T> builder,
+        params string[] filterKeys) where T : class
+        => IgnoreQueryFilters(builder, true, filterKeys);
+
+    /// <summary>
+    /// Configures the specification to ignore the specified named query filters if the condition is true.
+    /// </summary>
+    /// <typeparam name="T">The type of the entity.</typeparam>
+    /// <param name="builder">The specification builder.</param>
+    /// <param name="condition">The condition to evaluate.</param>
+    /// <param name="filterKeys">The keys of the named query filters to ignore.</param>
+    /// <returns>The updated specification builder.</returns>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="condition"/> is true and <paramref name="filterKeys"/> is null.</exception>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="condition"/> is true and any key in <paramref name="filterKeys"/> is null or whitespace.</exception>
+    public static ISpecificationBuilder<T> IgnoreQueryFilters<T>(
+        this ISpecificationBuilder<T> builder,
+        bool condition,
+        params string[] filterKeys) where T : class
+    {
+        if (condition)
+        {
+            if (filterKeys is null)
+            {
+                throw new ArgumentNullException(nameof(filterKeys));
+            }
+
+            for (var i = 0; i < filterKeys.Length; i++)
+            {
+                if (string.IsNullOrWhiteSpace(filterKeys[i]))
+                {
+                    throw new ArgumentException("Filter key cannot be null or whitespace.", nameof(filterKeys));
+                }
+            }
+
+            for (var i = 0; i < filterKeys.Length; i++)
+            {
+                builder.Specification.AddIgnoredQueryFilter(filterKeys[i]);
+            }
+        }
+
+        return builder;
+    }
+
+    /// <summary>
     /// Configures the specification to ignore auto includes.
     /// </summary>
     /// <typeparam name="T">The type of the entity.</typeparam>

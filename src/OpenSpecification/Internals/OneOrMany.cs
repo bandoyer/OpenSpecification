@@ -7,6 +7,8 @@ internal struct OneOrMany<T> where T : class
 
     public readonly bool IsEmpty => _value is null;
     public readonly bool HasSingleItem => _value is T;
+    internal readonly object? RawValue => _value;
+    internal static OneOrMany<T> FromRaw(object? raw) => new() { _value = raw };
 
     public void Add(T item)
     {

@@ -2,6 +2,12 @@
 
 The notes for versions up to 9.3.1 are in [ardalis/Specification's GitHub Releases](https://github.com/ardalis/Specification/releases).
 
+## Unreleased
+
+### Other changes
+
+- Added EF Core 10 named query filter support to `IgnoreQueryFilters` without modifying `ISpecification<T>` or `ISpecification<T, TResult>`. Adds public `IIgnoredQueryFiltersSpecification` (`IEnumerable<string> IgnoredQueryFilters`), `Specification<T>.IgnoredQueryFilters` (backed by `OneOrMany<string>` and cloned by `Clone()` and `WithProjectionOf(...)`), and four `SpecificationBuilderExtensions.IgnoreQueryFilters` overloads (`params string[] filterKeys` and `bool condition, params string[] filterKeys` on both `ISpecificationBuilder<T>` and `ISpecificationBuilder<T, TResult>`) across all `OpenSpecification` target frameworks. Named calls accumulate and deduplicate ordinal keys in order while leaving `IgnoreQueryFilters` as `false`; parameterless `IgnoreQueryFilters()` takes precedence in either call order; when `condition` is `true`, `null` `filterKeys` throws `ArgumentNullException`, null/whitespace keys throw `ArgumentException` atomically, and empty arrays are no-ops. In `OpenSpecification.EntityFrameworkCore`, `IgnoreQueryFiltersEvaluator` applies `query.IgnoreQueryFilters(filterKeys)` on `net10.0+` across all repository, `DbSet`, projection, `GroupBy`, and paging paths (and validates keys for custom `IIgnoredQueryFiltersSpecification` implementations), while throwing `NotSupportedException` on `net8.0`/`net9.0` when `IgnoredQueryFilters` is non-empty and `IgnoreQueryFilters` is `false`. `OpenSpecification.EntityFramework6` and In-Memory evaluation treat named query filters as documented no-ops. [#72](https://github.com/bandoyer/OpenSpecification/issues/72)
+
 ## 10.2.0 (2026-12-06)
 
 ### Other changes
