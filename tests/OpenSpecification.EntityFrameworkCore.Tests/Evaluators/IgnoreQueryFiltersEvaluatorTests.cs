@@ -190,6 +190,34 @@ public class IgnoreQueryFiltersEvaluatorTests(TestFactory factory) : Integration
         act.Should().Throw<ArgumentException>();
     }
 
+    [Fact]
+    public void AppliesDerivedSpecification_WithExplicitIIgnoredQueryFiltersSpecificationImplementation()
+    {
+        using var namedContext = CreateNamedFiltersContext();
+        var derived = new DerivedExplicitNamedSpec(["SoftDelete"]);
+
+        var actual = _evaluator.GetQuery(namedContext.Entities, derived).ToQueryString();
+        var expected = namedContext.Entities.IgnoreQueryFilters(["SoftDelete"]).ToQueryString();
+
+        actual.Should().Be(expected);
+        actual.Should().Contain("WHERE [e].[TenantId] = 1");
+        actual.Should().NotContain("[e].[IsDeleted] =");
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void ThrowsArgumentException_GivenDerivedSpecificationWithExplicitInvalidKey(string? badKey)
+    {
+        using var namedContext = CreateNamedFiltersContext();
+        var derived = new DerivedExplicitNamedSpec(["SoftDelete", badKey!]);
+
+        Action act = () => _evaluator.GetQuery(namedContext.Entities, derived);
+
+        act.Should().Throw<ArgumentException>();
+    }
+
     private NamedFiltersTestDbContext CreateNamedFiltersContext()
     {
         var options = new DbContextOptionsBuilder<NamedFiltersTestDbContext>()
@@ -244,5 +272,10 @@ public class IgnoreQueryFiltersEvaluatorTests(TestFactory factory) : Integration
     private sealed class CustomNamedSpec(IEnumerable<string> keys) : PlainCustomSpec, IIgnoredQueryFiltersSpecification
     {
         public IEnumerable<string> IgnoredQueryFilters => keys;
+    }
+
+    private sealed class DerivedExplicitNamedSpec(IEnumerable<string> keys) : Specification<FilteredEntity>, IIgnoredQueryFiltersSpecification
+    {
+        IEnumerable<string> IIgnoredQueryFiltersSpecification.IgnoredQueryFilters => keys;
     }
 }

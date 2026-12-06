@@ -269,7 +269,10 @@ public class Specification<T> : ISpecification<T>, IDistinctSpecification, IIgno
     public IEnumerable<string> QueryTags => OneOrManyQueryTags.Values;
 
     /// <inheritdoc/>
-    public IEnumerable<string> IgnoredQueryFilters => OneOrManyIgnoredQueryFilters.Values;
+    public IEnumerable<string> IgnoredQueryFilters
+        => _queryMetadata is QueryMetadata metadata
+            ? metadata.IgnoredQueryFilters.Values
+            : Enumerable.Empty<string>();
 
     internal OneOrMany<WhereExpressionInfo<T>> OneOrManyWhereExpressions => _whereExpressions;
     internal OneOrMany<SearchExpressionInfo<T>> OneOrManySearchExpressions => _searchExpressions;
@@ -280,10 +283,6 @@ public class Specification<T> : ISpecification<T>, IDistinctSpecification, IIgno
         => _queryMetadata is QueryMetadata metadata
             ? metadata.QueryTags
             : OneOrMany<string>.FromRaw(_queryMetadata);
-    internal OneOrMany<string> OneOrManyIgnoredQueryFilters
-        => _queryMetadata is QueryMetadata metadata
-            ? metadata.IgnoredQueryFilters
-            : default;
 
     internal void Add(WhereExpressionInfo<T> whereExpression) => _whereExpressions.Add(whereExpression);
     internal void Add(SearchExpressionInfo<T> searchExpression) => _searchExpressions.AddSorted(searchExpression, SearchExpressionComparer<T>.Default);

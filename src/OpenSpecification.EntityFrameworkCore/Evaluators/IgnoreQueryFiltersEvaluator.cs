@@ -18,25 +18,35 @@ public class IgnoreQueryFiltersEvaluator : IEvaluator
             return query.IgnoreQueryFilters();
         }
 
-        if (specification is Specification<T> spec)
+        if (specification is IIgnoredQueryFiltersSpecification { IgnoredQueryFilters: { } filterKeys })
         {
-            var ignoredFilters = spec.OneOrManyIgnoredQueryFilters;
-            if (ignoredFilters.IsEmpty)
+            if (ReferenceEquals(filterKeys, Enumerable.Empty<string>()))
             {
                 return query;
             }
 
-#if NET10_0_OR_GREATER
-            return ignoredFilters.HasSingleItem
-                ? query.IgnoreQueryFilters([ignoredFilters.Single])
-                : query.IgnoreQueryFilters(ignoredFilters.List);
-#else
-            throw CreateNamedQueryFiltersNotSupportedException();
-#endif
-        }
+            if (filterKeys is IReadOnlyCollection<string> collection)
+            {
+                if (collection.Count == 0)
+                {
+                    return query;
+                }
 
-        if (specification is IIgnoredQueryFiltersSpecification { IgnoredQueryFilters: { } filterKeys })
-        {
+                foreach (var key in collection)
+                {
+                    if (string.IsNullOrWhiteSpace(key))
+                    {
+                        throw new ArgumentException("Filter key cannot be null or whitespace.", nameof(specification));
+                    }
+                }
+
+#if NET10_0_OR_GREATER
+                return query.IgnoreQueryFilters(collection);
+#else
+                throw CreateNamedQueryFiltersNotSupportedException();
+#endif
+            }
+
             List<string>? collected = null;
             foreach (var key in filterKeys)
             {
