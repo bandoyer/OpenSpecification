@@ -1,4 +1,5 @@
 ﻿using System.Runtime.CompilerServices;
+using Microsoft.EntityFrameworkCore.Query;
 using OpenSpecification.Paging;
 
 namespace OpenSpecification.EntityFrameworkCore;
@@ -267,6 +268,62 @@ public abstract class ContextFactoryRepositoryBaseOfT<TEntity, TContext> : IRepo
 
         var result = await SaveChangesAsync(dbContext, cancellationToken);
         return result;
+    }
+
+    /// <summary>
+    /// Deletes all entities of <typeparamref name="TEntity" /> that match the <paramref name="specification" /> directly
+    /// in the database using a fresh <typeparamref name="TContext" /> created and disposed for this call, without loading
+    /// entities into the change tracker.
+    /// <para>
+    /// Evaluates the full specification (including <c>Where</c>, <c>Search</c>, <c>OrderBy</c>, <c>Skip</c>, <c>Take</c>,
+    /// <c>IgnoreQueryFilters</c>, and <c>TagWith</c>) and ignores <c>PostProcessingAction</c>.
+    /// </para>
+    /// </summary>
+    /// <param name="specification">The encapsulated query logic.</param>
+    /// <param name="cancellationToken">A <see cref="CancellationToken" /> to observe while waiting for the task to complete.</param>
+    /// <returns>
+    /// A task that represents the asynchronous operation. The task result contains the total number of rows deleted in the database.
+    /// </returns>
+    /// <exception cref="ArgumentNullException">If <paramref name="specification" /> is <see langword="null" />.</exception>
+    public async Task<int> ExecuteDeleteAsync(ISpecification<TEntity> specification, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(specification);
+        await using var dbContext = _dbContextFactory.CreateDbContext();
+        return await ApplySpecification(specification, dbContext).ExecuteDeleteAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// Updates all entities of <typeparamref name="TEntity" /> that match the <paramref name="specification" /> directly
+    /// in the database using a fresh <typeparamref name="TContext" /> created and disposed for this call, without loading
+    /// entities into the change tracker.
+    /// <para>
+    /// Evaluates the full specification (including <c>Where</c>, <c>Search</c>, <c>OrderBy</c>, <c>Skip</c>, <c>Take</c>,
+    /// <c>IgnoreQueryFilters</c>, and <c>TagWith</c>) and ignores <c>PostProcessingAction</c>.
+    /// </para>
+    /// </summary>
+    /// <param name="specification">The encapsulated query logic.</param>
+    /// <param name="setPropertyCalls">A collection of set property statements specifying properties to update.</param>
+    /// <param name="cancellationToken">A <see cref="CancellationToken" /> to observe while waiting for the task to complete.</param>
+    /// <returns>
+    /// A task that represents the asynchronous operation. The task result contains the total number of rows updated in the database.
+    /// </returns>
+    /// <exception cref="ArgumentNullException">If <paramref name="specification" /> or <paramref name="setPropertyCalls" /> is <see langword="null" />.</exception>
+#if NET10_0_OR_GREATER
+    public async Task<int> ExecuteUpdateAsync(
+        ISpecification<TEntity> specification,
+        Action<UpdateSettersBuilder<TEntity>> setPropertyCalls,
+        CancellationToken cancellationToken = default)
+#else
+    public async Task<int> ExecuteUpdateAsync(
+        ISpecification<TEntity> specification,
+        Expression<Func<SetPropertyCalls<TEntity>, SetPropertyCalls<TEntity>>> setPropertyCalls,
+        CancellationToken cancellationToken = default)
+#endif
+    {
+        ArgumentNullException.ThrowIfNull(specification);
+        ArgumentNullException.ThrowIfNull(setPropertyCalls);
+        await using var dbContext = _dbContextFactory.CreateDbContext();
+        return await ApplySpecification(specification, dbContext).ExecuteUpdateAsync(setPropertyCalls, cancellationToken);
     }
 
     /// <inheritdoc/>

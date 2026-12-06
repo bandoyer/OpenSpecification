@@ -134,6 +134,40 @@ await orderRepo.SaveChangesAsync(cancellationToken);
 
 `ContextFactoryRepositoryBaseOfT<TEntity, TContext>` does not have `AutoSaveChanges`, because each of its write methods creates and disposes its own `DbContext`.
 
+### Bulk operations (EF Core only)
+
+`RepositoryBase<T>.DeleteRangeAsync(ISpecification<T>)` loads every matching entity into memory before removing them. In `OpenSpecification.EntityFrameworkCore`, both `RepositoryBase<T>` and `ContextFactoryRepositoryBaseOfT<TEntity, TContext>` also expose set-based `ExecuteDeleteAsync` and `ExecuteUpdateAsync` methods that run directly in the database without loading entities into the change tracker (without modifying `IRepositoryBase<T>`):
+
+```csharp
+var expiredSpec = new ExpiredSessionsSpec(cutoffUtc);
+
+int deleted = await sessionRepo.ExecuteDeleteAsync(expiredSpec, cancellationToken);
+
+// On net10.0+ (EF Core 10): regular lambda taking Action<UpdateSettersBuilder<T>>.
+int updated = await sessionRepo.ExecuteUpdateAsync(
+    expiredSpec,
+    setters =>
+    {
+        setters.SetProperty(s => s.IsArchived, true);
+        if (stampTime)
+        {
+            setters.SetProperty(s => s.ArchivedAtUtc, nowUtc);
+        }
+    },
+    cancellationToken);
+
+// On net8.0 and net9.0 (EF Core 8/9): expression tree taking
+// Expression<Func<SetPropertyCalls<T>, SetPropertyCalls<T>>>.
+// int updated = await sessionRepo.ExecuteUpdateAsync(
+//     expiredSpec,
+//     setters => setters.SetProperty(s => s.IsArchived, true),
+//     cancellationToken);
+```
+
+- **Specification semantics**: Both methods evaluate the full specification (`evaluateCriteriaOnly: false`, matching `DeleteRangeAsync(ISpecification<T>)`) so `Where`, `Search`, `OrderBy`, `Skip`, `Take` (for batched bulk writes), `IgnoreQueryFilters`, `TagWith`, and custom `ApplySpecification` overrides or evaluators apply in SQL. EF Core ignores `Include` on bulk commands, and `PostProcessingAction` is ignored because no entities are materialized.
+- **`AutoSaveChanges` and transactions**: Because EF Core's `ExecuteDeleteAsync` and `ExecuteUpdateAsync` execute SQL immediately and bypass the change tracker, `RepositoryBase<T>` executes them immediately even when `AutoSaveChanges` is overridden to `false`, and never calls `SaveChangesAsync`. They still enlist in any active `DbContext.Database.BeginTransactionAsync()` transaction, so rolling back the transaction rolls back the bulk writes.
+- **Validation**: Passing `null` for `specification` or `setPropertyCalls` throws `ArgumentNullException` eagerly before executing SQL or calling `IDbContextFactory<TContext>.CreateDbContext()`.
+
 ## Resources
 
 An in-depth demo of a similar implementation of the Repository Pattern and `RepositoryBase<T>` can be found in the Repositories section of this [Pluralsight course](https://www.pluralsight.com/courses/domain-driven-design-fundamentals).
