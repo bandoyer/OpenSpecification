@@ -22,7 +22,7 @@ Preconditions:
 - `verify doctor` passes.
 - `T` is a tree from `verify tree <commit>` containing #73, and `S` is `.agents/skills/verify-specification/bulk-operations`.
 
-- **EF Core `net10.0` runtime driver.** Replace the EF Core consumer's `.cs` files with `"$S"/efcore/BulkOperations.cs`, then build (expecting `warnings: 0`, `build: exit 0`) and run:
+- **EF Core `net10.0` runtime driver.** Replace the EF Core consumer's `.cs` files with `"$S"/efcore/BulkOperations.cs`, then build (expecting 0 C# compiler warnings and `build: exit 0`; transitive `NU1902`/`NU1903` audit warnings on `Consumer.csproj` from `SqlServer` 10.0.14 are expected) and run:
 
   ```bash
   C=$(verify efcore-consumer "$T" "$(basename "$T")-bulk-net10")
