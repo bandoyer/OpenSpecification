@@ -1,6 +1,6 @@
 # Projected AsAsyncEnumerable
 
-A developer streams the results of a projection specification, a `Specification<T, TResult>` with a `Select`, with `AsAsyncEnumerable` and `await foreach`. In the EF Core provider the call works through `IReadRepositoryBase<T>` over `RepositoryBase<T>` and over `ContextFactoryRepositoryBaseOfT`, and on a `DbSet<T>`, and returns `IAsyncEnumerable<TResult>`. EF6 has no async streams, so its `RepositoryBase<T>` throws `NotImplementedException`, as its entity overload does. #16 added the overload. Before it, the same call bound to the entity overload, ignored the `Select`, and returned the entities.
+A developer streams the results of a projection specification, a `Specification<T, TResult>` with a `Select`, with `AsAsyncEnumerable` and `await foreach`. In the EF Core provider the call works through `IReadRepositoryBase<T>` over `RepositoryBase<T>` and over `ContextFactoryRepositoryBaseOfT`, and on a `DbSet<T>`, and returns `IAsyncEnumerable<TResult>`. #16 added the overload. Before it, the same call bound to the entity overload, ignored the `Select`, and returned the entities.
 
 ## Sub-features
 
@@ -14,7 +14,6 @@ The EF Core consumer streams `CountryNames`, the countries starting with A, orde
 - `projected-factory`, `projected-factory-break`, `projected-factory-cancel`, `projected-factory-twice`, `projected-factory-unenumerated`: through `IReadRepositoryBase<Country>` over `ContextFactoryRepositoryBaseOfT`, every row, a `break` after the first row, a cancel after the first row, two passes over one returned sequence with ` | ` between them, and a sequence never enumerated.
 - `projected-factory-post-processing`, `projected-factory-no-select`, `projected-factory-null`: the same three cases as the repository's.
 - `projected-dbset`, `projected-dbset-cancel`, `projected-dbset-post-processing`, `projected-dbset-no-select`, `projected-dbset-null`: through `db.Countries.AsAsyncEnumerable`, the same cases, with `AsAsyncEnumerable<Country, string>(null!)` for the null.
-- `async-enumerable`, `projected-async-enumerable`: the EF6 consumer's `RepositoryBase<Store>.AsAsyncEnumerable`, given a `Specification<Store>` and a `Specification<Store, string>`.
 
 ## How to get to it (user POV)
 
@@ -25,7 +24,7 @@ The EF Core consumer streams `CountryNames`, the countries starting with A, orde
 Preconditions:
 
 - `verify doctor` passes.
-- `E` is a consumer from `verify efcore-consumer`, and `C` one from `verify consumer`. Each command looks for `AsAsyncEnumerable<TResult>` in the tree's `src/<library>/IReadRepositoryBase.cs`, where the library is the name `verify library` prints. When it finds it, the consumer's `PROJECTED_ASYNC_ENUMERABLE` lines build. The `projected-dbset` lines also need a tree with #11's DbSet extensions.
+- `E` is a consumer from `verify efcore-consumer`. The command looks for `AsAsyncEnumerable<TResult>` in the tree's `src/<library>/IReadRepositoryBase.cs`, where the library is the name `verify library` prints. When it finds it, the consumer's `PROJECTED_ASYNC_ENUMERABLE` lines build. The `projected-dbset` lines also need a tree with #11's DbSet extensions.
 
 - **Build.** Run `verify build "$E"`. It ends `build: exit 0`, and its `warnings:` count is the same as from the merge base's tree.
 - **Run.** Run `verify run "$E"`. It exits 0, and prints these lines last, after [DbSet read extensions](./dbset-read-extensions.md)'s. With #16's overload they read:
@@ -52,14 +51,7 @@ Preconditions:
   projected-dbset-null: ArgumentNullException for specification when called (String)
   ```
 
-- **Run EF6.** Run `verify run "$C"`. It exits 0, and prints these two lines last. With #16's overload they read:
-
-  ```
-  async-enumerable: NotImplementedException when called (Store)
-  projected-async-enumerable: NotImplementedException when called (String)
-  ```
-
-- **Compare with the merge base.** Make a tree and both consumers for `$(git merge-base origin/HEAD HEAD)` too, save each run's output to its own file, and `diff` the files. The merge base has no `-typed` or `-null` lines. Each other `projected-` line ends `(Country)` there in place of `(String)`. Each `-no-select` line reads the three names there, since the entity overload ignores the missing `Select`, and the EF6 consumer's `projected-async-enumerable` line ends `(Store)`. Every line that comes before this feature's reads the same on both trees.
+- **Compare with the merge base.** Make a tree and EF Core consumer for `$(git merge-base origin/HEAD HEAD)` too, save each run's output to its own file, and `diff` the files. The merge base has no `-typed` or `-null` lines before #16, and each other `projected-` line ends `(Country)` there in place of `(String)`. Every line that comes before this feature's reads the same on both trees.
 
 ## Gotchas
 

@@ -1,6 +1,6 @@
 # NuGet audit
 
-A contributor who builds the solution sees the NuGet audit's warnings, NU1901 to NU1904, one for each package a project resolves with a known advisory. The .NET 10 SDK audits transitive packages for net10.0 projects, so a test, benchmark or sample project also gets the advisories of packages it never names, such as SSH.NET through Testcontainers.MsSql. Since #61 the solution reports only AutoMapper 14.0.0's NU1903, GHSA-rvv3-g6hj-g44x, in the three sample apps, whose `[14.0.0]` pin is deliberate. The three packages report none.
+A contributor who builds the solution sees the NuGet audit's warnings, NU1901 to NU1904, one for each package a project resolves with a known advisory. The .NET 10 and 11 SDKs audit transitive packages, so a test, benchmark or sample project also gets the advisories of packages it never names, such as SSH.NET through Testcontainers.MsSql. Since #61 the solution reports only AutoMapper 14.0.0's NU1903, GHSA-rvv3-g6hj-g44x, in the three sample apps, whose `[14.0.0]` pin is deliberate. The library packages report none.
 
 ## Sub-features
 
@@ -20,7 +20,7 @@ Preconditions:
 - **Project audit.** Build each test, benchmark and sample project, and keep its audit lines:
 
   ```bash
-  for p in "$T"/tests/*/*.csproj "$T"/samples/*/*.csproj; do
+  for p in "$T"/src/*/*.csproj "$T"/tests/*/*.csproj "$T"/samples/*/*.csproj; do
     echo "== ${p#"$T"/}"; verify warnings "$p" | grep -E ' NU190[1-4] |^build: exit'
   done
   ```

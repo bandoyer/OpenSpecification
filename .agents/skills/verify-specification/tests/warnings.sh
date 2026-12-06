@@ -60,19 +60,19 @@ dir=$(dirname "$project")
 cat <<LOG
   Determining projects to restore...
 $project : warning NU1902: Package 'Example' 1.0.0 has a known moderate severity vulnerability. [$project]
-$dir/Evaluators/OrderEvaluator.cs(20,13): warning CS8600: Converting null literal or possible null value to non-nullable type. [$project::TargetFramework=net8.0]
-$dir/Evaluators/OrderEvaluator.cs(20,13): warning CS8600: Converting null literal or possible null value to non-nullable type. [$project::TargetFramework=net472]
-$dir/Evaluators/OrderEvaluator.cs(20,13): warning CS8600: Converting null literal or possible null value to non-nullable type. [$project::TargetFramework=net8.0]
+$dir/Evaluators/IncludeEvaluator.cs(20,13): warning CS8600: Converting null literal or possible null value to non-nullable type. [$project::TargetFramework=net10.0]
+$dir/Evaluators/IncludeEvaluator.cs(20,13): warning CS8600: Converting null literal or possible null value to non-nullable type. [$project::TargetFramework=net11.0]
+$dir/Evaluators/IncludeEvaluator.cs(20,13): warning CS8600: Converting null literal or possible null value to non-nullable type. [$project::TargetFramework=net10.0]
 MSBUILD : warning MSB4011: Imported twice
 LOG
 EOF
 chmod +x "$STANDIN/dotnet"
 
 PATH=$STANDIN:$PATH report "the NuGet, repeated compiler and MSBuild forms are each counted once" \
-"warning trees/$SHA/src/$L.EntityFramework6/$L.EntityFramework6.csproj NU1902 Package 'Example' 1.0.0 has a known moderate severity vulnerability.
-warning trees/$SHA/src/$L.EntityFramework6/Evaluators/OrderEvaluator.cs:20 CS8600 Converting null literal or possible null value to non-nullable type. [net8.0,net472]
+"warning trees/$SHA/src/$L.EntityFrameworkCore/$L.EntityFrameworkCore.csproj NU1902 Package 'Example' 1.0.0 has a known moderate severity vulnerability.
+warning trees/$SHA/src/$L.EntityFrameworkCore/Evaluators/IncludeEvaluator.cs:20 CS8600 Converting null literal or possible null value to non-nullable type. [net10.0,net11.0]
 warning MSBUILD MSB4011 Imported twice
 warnings: 3
-build: exit 0" "$TREE/src/$L.EntityFramework6/$L.EntityFramework6.csproj"
+build: exit 0" "$TREE/src/$L.EntityFrameworkCore/$L.EntityFrameworkCore.csproj"
 
 exit $failed
