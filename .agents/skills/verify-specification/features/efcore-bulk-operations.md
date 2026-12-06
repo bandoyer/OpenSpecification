@@ -41,7 +41,7 @@ Preconditions:
   | `repo-delete-ordered-paged` | `count=2; db=[Alpha:10:act, Archive:5:del, Delta:40:act]` |
   | `repo-delete-ignore-query-filters` | `count=1; db=[Alpha:10:act, Beta:20:act, Delta:40:act, Gamma:30:act]` |
   | `repo-delete-include-tag-post` | `count=1; tagInSql=True; postCalled=False; db=[Archive:5:del, Beta:20:act, Delta:40:act, Gamma:30:act]` |
-  | `repo-update-where-tag-post` | `count=1; tracked=0; saveCalls=0; tagInSql=True; postCalled=False; db=[Alpha:15:act, Archive:5:del, Beta:20:act, Delta:40:act, Gamma:30:act]` |
+  | `repo-update-where-tag-post` | `count=1; tracked=0; saveCalls=0; tagInQuery=True; postCalled=False; db=[Alpha:15:act, Archive:5:del, Beta:20:act, Delta:40:act, Gamma:30:act]` |
   | `repo-update-zero` | `count=0; db=[Alpha:10:act, Archive:5:del, Beta:20:act, Delta:40:act, Gamma:30:act]` |
   | `repo-update-search` | `count=1; db=[Alpha:10:act, Archive:5:del, Beta:20:act, Delta:40:act, Gamma:35:act]` |
   | `repo-update-ordered-paged` | `count=2; db=[Alpha:10:act, Archive:5:del, Beta:120:act, Delta:40:act, Gamma:130:act]` |
