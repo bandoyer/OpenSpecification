@@ -159,4 +159,23 @@ public class Extensions_BulkOperations(TestFactory factory) : IntegrationTest(fa
         await upd.Should().ThrowAsync<OperationCanceledException>();
         (await ReadAllCountriesFreshAsync()).Select(x => (x.Name, x.No)).Should().Equal(("Keep", 1));
     }
+
+    [Fact]
+    public async Task ExecuteDeleteAndUpdate_ThrowNotSupportedException_GivenProjectionSpecification()
+    {
+        await SeedRangeAsync<Country>([
+            new() { Name = "Keep-A", No = 1 },
+            new() { Name = "Keep-B", No = 2 },
+        ]);
+
+        var groupedSpec = new Specification<Country, Country>();
+        groupedSpec.Query.GroupBy(c => c.Id).Having(g => g.Count() > 1).Select(g => g.First());
+
+        Func<Task> del = () => DbContext.Countries.ExecuteDeleteAsync(groupedSpec);
+        Func<Task> upd = () => DbContext.Countries.ExecuteUpdateAsync(groupedSpec, s => s.SetProperty(x => x.No, 99));
+
+        await del.Should().ThrowAsync<NotSupportedException>();
+        await upd.Should().ThrowAsync<NotSupportedException>();
+        (await ReadAllCountriesFreshAsync()).Select(x => (x.Name, x.No)).Should().Equal(("Keep-A", 1), ("Keep-B", 2));
+    }
 }

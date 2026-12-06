@@ -114,9 +114,11 @@ public abstract class RepositoryBase<T> : IRepositoryBase<T> where T : class
     /// A task that represents the asynchronous operation. The task result contains the total number of rows deleted in the database.
     /// </returns>
     /// <exception cref="ArgumentNullException">If <paramref name="specification" /> is <see langword="null" />.</exception>
+    /// <exception cref="NotSupportedException">If <paramref name="specification" /> is a projection specification (<see cref="ISpecification{T, TResult}" />).</exception>
     public virtual async Task<int> ExecuteDeleteAsync(ISpecification<T> specification, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(specification);
+        BulkSpecificationGuard.EnsureEntitySpecification(specification);
         return await ApplySpecification(specification).ExecuteDeleteAsync(cancellationToken);
     }
 
@@ -137,6 +139,7 @@ public abstract class RepositoryBase<T> : IRepositoryBase<T> where T : class
     /// A task that represents the asynchronous operation. The task result contains the total number of rows updated in the database.
     /// </returns>
     /// <exception cref="ArgumentNullException">If <paramref name="specification" /> or <paramref name="setPropertyCalls" /> is <see langword="null" />.</exception>
+    /// <exception cref="NotSupportedException">If <paramref name="specification" /> is a projection specification (<see cref="ISpecification{T, TResult}" />).</exception>
 #if NET10_0_OR_GREATER
     public virtual async Task<int> ExecuteUpdateAsync(
         ISpecification<T> specification,
@@ -151,6 +154,7 @@ public abstract class RepositoryBase<T> : IRepositoryBase<T> where T : class
     {
         ArgumentNullException.ThrowIfNull(specification);
         ArgumentNullException.ThrowIfNull(setPropertyCalls);
+        BulkSpecificationGuard.EnsureEntitySpecification(specification);
         return await ApplySpecification(specification).ExecuteUpdateAsync(setPropertyCalls, cancellationToken);
     }
 

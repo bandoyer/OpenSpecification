@@ -144,6 +144,27 @@ public class ContextFactoryRepository_BulkOperationsTests(TestFactory factory) :
         (await ReadAllCountriesFreshAsync()).Select(x => (x.Name, x.No)).Should().Equal(("Keep", 1));
     }
 
+    [Fact]
+    public async Task ExecuteDeleteAndUpdate_ThrowNotSupportedBeforeCreatingContext_GivenProjectionSpecification()
+    {
+        await SeedRangeAsync<Country>([
+            new() { Name = "Keep-A", No = 1 },
+            new() { Name = "Keep-B", No = 2 },
+        ]);
+
+        var repo = new FactoryRepository(_contextFactory);
+        var groupedSpec = new Specification<Country, Country>();
+        groupedSpec.Query.GroupBy(c => c.Id).Having(g => g.Count() > 1).Select(g => g.First());
+
+        var del = () => repo.ExecuteDeleteAsync(groupedSpec);
+        var upd = () => repo.ExecuteUpdateAsync(groupedSpec, s => s.SetProperty(x => x.No, 99));
+
+        await del.Should().ThrowAsync<NotSupportedException>();
+        await upd.Should().ThrowAsync<NotSupportedException>();
+        _contextFactory.Made.Should().BeEmpty();
+        (await ReadAllCountriesFreshAsync()).Select(x => (x.Name, x.No)).Should().Equal(("Keep-A", 1), ("Keep-B", 2));
+    }
+
     private sealed class FactoryRepository(IDbContextFactory<TestDbContext> dbContextFactory)
         : ContextFactoryRepositoryBaseOfT<Country, TestDbContext>(dbContextFactory);
 

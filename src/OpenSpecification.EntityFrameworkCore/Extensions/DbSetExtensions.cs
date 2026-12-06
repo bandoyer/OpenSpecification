@@ -265,6 +265,7 @@ public static class DbSetExtensions
     /// A task that represents the asynchronous operation. The task result contains the total number of rows deleted in the database.
     /// </returns>
     /// <exception cref="ArgumentNullException">If <paramref name="source" /> or <paramref name="specification" /> is <see langword="null" />.</exception>
+    /// <exception cref="NotSupportedException">If <paramref name="specification" /> is a projection specification (<see cref="ISpecification{T, TResult}" />).</exception>
     public static async Task<int> ExecuteDeleteAsync<TSource>(
       this DbSet<TSource> source,
       ISpecification<TSource> specification,
@@ -273,6 +274,7 @@ public static class DbSetExtensions
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(specification);
+        BulkSpecificationGuard.EnsureEntitySpecification(specification);
         return await SpecificationEvaluator.Default.GetQuery(source, specification).ExecuteDeleteAsync(cancellationToken);
     }
 
@@ -293,6 +295,7 @@ public static class DbSetExtensions
     /// A task that represents the asynchronous operation. The task result contains the total number of rows updated in the database.
     /// </returns>
     /// <exception cref="ArgumentNullException">If <paramref name="source" />, <paramref name="specification" />, or <paramref name="setPropertyCalls" /> is <see langword="null" />.</exception>
+    /// <exception cref="NotSupportedException">If <paramref name="specification" /> is a projection specification (<see cref="ISpecification{T, TResult}" />).</exception>
 #if NET10_0_OR_GREATER
     public static async Task<int> ExecuteUpdateAsync<TSource>(
       this DbSet<TSource> source,
@@ -312,6 +315,7 @@ public static class DbSetExtensions
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(specification);
         ArgumentNullException.ThrowIfNull(setPropertyCalls);
+        BulkSpecificationGuard.EnsureEntitySpecification(specification);
         return await SpecificationEvaluator.Default.GetQuery(source, specification).ExecuteUpdateAsync(setPropertyCalls, cancellationToken);
     }
 

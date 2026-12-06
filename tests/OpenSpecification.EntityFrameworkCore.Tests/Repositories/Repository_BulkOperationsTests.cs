@@ -1,4 +1,5 @@
 using System.Data.Common;
+using System.Linq.Expressions;
 using System.Threading;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 
@@ -336,6 +337,47 @@ public class Repository_BulkOperationsTests(TestFactory factory) : IntegrationTe
         await del.Should().ThrowAsync<OperationCanceledException>();
         await upd.Should().ThrowAsync<OperationCanceledException>();
         (await ReadAllCountriesFreshAsync()).Select(x => (x.Name, x.No)).Should().Equal(("Keep", 1));
+    }
+
+    [Fact]
+    public async Task ExecuteDeleteAndUpdate_ThrowNotSupportedException_GivenProjectionSpecifications()
+    {
+        await SeedRangeAsync<Country>([
+            new() { Name = "Low", No = 1 },
+            new() { Name = "High", No = 2 },
+        ]);
+
+        var repo = new Repository<Country>(DbContext);
+
+        var groupedSpec = new Specification<Country, Country>();
+        groupedSpec.Query.GroupBy(c => c.Id).Having(g => g.Count() > 1).Select(g => g.First());
+
+        var resultOrderedSpec = new Specification<Country, Country>();
+        resultOrderedSpec.Query.OrderByResultDescending(c => c.No).Take(1).Select(c => c);
+
+        var selectSpec = new Specification<Country, string?>();
+        selectSpec.Query.Where(c => c.No == 1).Select(c => c.Name);
+
+        var customProjectionSpec = new CustomProjectionCountrySpec();
+
+        foreach (ISpecification<Country> spec in new ISpecification<Country>[] { groupedSpec, resultOrderedSpec, selectSpec, customProjectionSpec })
+        {
+            var del = () => repo.ExecuteDeleteAsync(spec);
+            var upd = () => repo.ExecuteUpdateAsync(spec, s => s.SetProperty(x => x.No, 99));
+
+            await del.Should().ThrowAsync<NotSupportedException>();
+            await upd.Should().ThrowAsync<NotSupportedException>();
+        }
+
+        (await ReadAllCountriesFreshAsync()).Select(x => (x.Name, x.No)).Should().Equal(("Low", 1), ("High", 2));
+    }
+
+    private sealed class CustomProjectionCountrySpec : Specification<Country>, ISpecification<Country, string?>
+    {
+        public Expression<Func<Country, string?>>? Selector => x => x.Name;
+        public Expression<Func<Country, IEnumerable<string?>>>? SelectorMany => null;
+        public new Func<IEnumerable<string?>, IEnumerable<string?>>? PostProcessingAction => null;
+        public new IEnumerable<string?> Evaluate(IEnumerable<Country> entities) => entities.Select(x => x.Name);
     }
 
     private sealed class TrackingRepository<T>(TestDbContext context) : RepositoryBase<T>(context) where T : class

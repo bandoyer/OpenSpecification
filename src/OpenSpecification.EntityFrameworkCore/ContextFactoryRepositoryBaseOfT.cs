@@ -285,9 +285,11 @@ public abstract class ContextFactoryRepositoryBaseOfT<TEntity, TContext> : IRepo
     /// A task that represents the asynchronous operation. The task result contains the total number of rows deleted in the database.
     /// </returns>
     /// <exception cref="ArgumentNullException">If <paramref name="specification" /> is <see langword="null" />.</exception>
+    /// <exception cref="NotSupportedException">If <paramref name="specification" /> is a projection specification (<see cref="ISpecification{T, TResult}" />).</exception>
     public async Task<int> ExecuteDeleteAsync(ISpecification<TEntity> specification, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(specification);
+        BulkSpecificationGuard.EnsureEntitySpecification(specification);
         await using var dbContext = _dbContextFactory.CreateDbContext();
         return await ApplySpecification(specification, dbContext).ExecuteDeleteAsync(cancellationToken);
     }
@@ -308,6 +310,7 @@ public abstract class ContextFactoryRepositoryBaseOfT<TEntity, TContext> : IRepo
     /// A task that represents the asynchronous operation. The task result contains the total number of rows updated in the database.
     /// </returns>
     /// <exception cref="ArgumentNullException">If <paramref name="specification" /> or <paramref name="setPropertyCalls" /> is <see langword="null" />.</exception>
+    /// <exception cref="NotSupportedException">If <paramref name="specification" /> is a projection specification (<see cref="ISpecification{T, TResult}" />).</exception>
 #if NET10_0_OR_GREATER
     public async Task<int> ExecuteUpdateAsync(
         ISpecification<TEntity> specification,
@@ -322,6 +325,7 @@ public abstract class ContextFactoryRepositoryBaseOfT<TEntity, TContext> : IRepo
     {
         ArgumentNullException.ThrowIfNull(specification);
         ArgumentNullException.ThrowIfNull(setPropertyCalls);
+        BulkSpecificationGuard.EnsureEntitySpecification(specification);
         await using var dbContext = _dbContextFactory.CreateDbContext();
         return await ApplySpecification(specification, dbContext).ExecuteUpdateAsync(setPropertyCalls, cancellationToken);
     }
