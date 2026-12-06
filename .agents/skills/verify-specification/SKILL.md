@@ -57,6 +57,7 @@ A comparison keeps both outputs and their diff. Before it calls two outputs equa
 - `distinct/` holds #98's drivers (`efcore/` and `ef6/`). [features/distinct.md](features/distinct.md) uses them.
 - `groupby/` holds #99's drivers (`efcore/` and `ef6/`) and compile-failure checks (`compile-fail/`). [features/groupby.md](features/groupby.md) uses them.
 - `post-projection-ordering/` holds #93's drivers (`efcore/` and `ef6/`) and compile-failure checks (`compile-fail/`). [features/post-projection-ordering.md](features/post-projection-ordering.md) uses them.
+- `named-query-filters/` holds #72's drivers (`efcore/`, `efcore-legacy/`, and `ef6/`). [features/named-query-filters.md](features/named-query-filters.md) uses them.
 - `bulk-operations/` holds #73's EF Core driver (`efcore/`) and nullable default probe (`probes/`). [features/efcore-bulk-operations.md](features/efcore-bulk-operations.md) uses them.
 - `consumer-snippets/` holds files that a feature's recipe copies into a consumer of its own, because each one fails to build on one side of the change it checks. [features/query-builder.md](features/query-builder.md) uses them.
 - `benchmark-template/` holds the project file `verify benchmark` writes beside a workload. `tests/benchmark.sh` plays saved BenchmarkDotNet runs back through a stand-in dotnet: one with allocations, two that measured nothing and exited 0, and #7's same-process comparison, whole and without its Ratio and RatioSD columns.

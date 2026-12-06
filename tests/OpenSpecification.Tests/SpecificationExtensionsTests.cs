@@ -20,7 +20,7 @@ public class SpecificationExtensionsTests
             .Skip(3)
             .WithCacheKey("testKey")
             .IgnoreQueryFilters()
-            .IgnoreQueryFilters()
+            .IgnoreQueryFilters("SoftDelete", "MultiTenant")
             .AsSplitQuery()
             .AsNoTracking()
             .TagWith("testQuery1")
@@ -58,6 +58,8 @@ public class SpecificationExtensionsTests
         newSpec.Skip.Should().Be(spec.Skip);
         newSpec.CacheKey.Should().Be(spec.CacheKey);
         newSpec.IgnoreQueryFilters.Should().Be(spec.IgnoreQueryFilters);
+        newSpec.IgnoredQueryFilters.Should().NotBeSameAs(spec.IgnoredQueryFilters);
+        newSpec.IgnoredQueryFilters.Should().Equal(spec.IgnoredQueryFilters);
         newSpec.IgnoreAutoIncludes.Should().Be(spec.IgnoreAutoIncludes);
         newSpec.AsSplitQuery.Should().Be(spec.AsSplitQuery);
         newSpec.AsNoTracking.Should().Be(spec.AsNoTracking);
@@ -104,5 +106,21 @@ public class SpecificationExtensionsTests
         distinctSource.WithProjectionOf(nonDistinctProjection).IsDistinct.Should().BeFalse();
         distinctSource.WithProjectionOf(distinctProjection).IsDistinct.Should().BeTrue();
         nonDistinctSource.WithProjectionOf(nonDistinctProjection).IsDistinct.Should().BeFalse();
+    }
+
+    [Fact]
+    public void WithProjectionOf_CopiesAndIsolatesIgnoredQueryFiltersFromSource()
+    {
+        var source = new Specification<Person>();
+        source.Query.IgnoreQueryFilters("SoftDelete");
+
+        var projection = new Specification<Person, string>();
+        projection.Query.Select(x => x.Name);
+
+        var combined = source.WithProjectionOf(projection);
+        combined.Query.IgnoreQueryFilters("MultiTenant");
+
+        source.IgnoredQueryFilters.Should().Equal("SoftDelete");
+        combined.IgnoredQueryFilters.Should().Equal("SoftDelete", "MultiTenant");
     }
 }
