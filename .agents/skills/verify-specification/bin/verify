@@ -325,6 +325,8 @@ make_consumer() {
     grep -q 'AsAsyncEnumerable<TResult>' "$tree/src/$library/IReadRepositoryBase.cs" 2>/dev/null \
         && defines+=';PROJECTED_ASYNC_ENUMERABLE'
     [[ -f $tree/src/$library/SingleResultSpecification.cs ]] && defines+=';HAS_SINGLE_RESULT_SPEC'
+    grep -q 'IncludeExpressionInfo<' "$tree/src/$library/ISpecification.cs" 2>/dev/null \
+        && defines+=';TYPED_INCLUDE_EXPRESSIONS'
     dir="$SCRATCH/consumers/$name"
     if [[ -e $dir || -L $dir ]]; then
         old=$(item consumers "$dir")

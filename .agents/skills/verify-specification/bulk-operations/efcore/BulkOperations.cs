@@ -653,6 +653,7 @@ sealed class CrossEntityBulkItemSpec : Specification<BulkItem>, ISpecification<B
     IEnumerable<string?> ISpecification<BulkTag, string?>.Evaluate(IEnumerable<BulkTag> entities) => entities.Select(x => x.Label);
     IEnumerable<WhereExpressionInfo<BulkTag>> ISpecification<BulkTag>.WhereExpressions => [];
     IEnumerable<OrderExpressionInfo<BulkTag>> ISpecification<BulkTag>.OrderExpressions => [];
+    IEnumerable<IncludeExpressionInfo<BulkTag>> ISpecification<BulkTag>.IncludeExpressions => [];
     IEnumerable<SearchExpressionInfo<BulkTag>> ISpecification<BulkTag>.SearchCriterias => [];
     Func<IEnumerable<BulkTag>, IEnumerable<BulkTag>>? ISpecification<BulkTag>.PostProcessingAction => null;
     IEnumerable<BulkTag> ISpecification<BulkTag>.Evaluate(IEnumerable<BulkTag> entities) => entities;

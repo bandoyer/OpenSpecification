@@ -348,7 +348,7 @@ sealed class CustomSingleItemSpec(string code) : ISpecification<Item>
     public Dictionary<string, object> Items { get; } = [];
     public IEnumerable<WhereExpressionInfo<Item>> WhereExpressions { get; } = [new WhereExpressionInfo<Item>(x => x.Code == code)];
     public IEnumerable<OrderExpressionInfo<Item>> OrderExpressions => [];
-    public IEnumerable<IncludeExpressionInfo> IncludeExpressions => [];
+    public IEnumerable<IncludeExpressionInfo<Item>> IncludeExpressions => [];
     public IEnumerable<string> IncludeStrings => [];
     public IEnumerable<SearchExpressionInfo<Item>> SearchCriterias => [];
     public int Take => -1;

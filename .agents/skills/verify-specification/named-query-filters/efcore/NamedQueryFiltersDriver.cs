@@ -407,7 +407,11 @@ class PlainCustomSpec : ISpecification<TenantItem>
     public Dictionary<string, object> Items { get; } = [];
     public IEnumerable<WhereExpressionInfo<TenantItem>> WhereExpressions => [];
     public IEnumerable<OrderExpressionInfo<TenantItem>> OrderExpressions => [];
+#if TYPED_INCLUDE_EXPRESSIONS
+    public IEnumerable<IncludeExpressionInfo<TenantItem>> IncludeExpressions => [];
+#else
     public IEnumerable<IncludeExpressionInfo> IncludeExpressions => [];
+#endif
     public IEnumerable<string> IncludeStrings => [];
     public IEnumerable<SearchExpressionInfo<TenantItem>> SearchCriterias => [];
     public int Take => -1;
