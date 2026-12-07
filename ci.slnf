@@ -4,8 +4,10 @@
     "projects": [
       "src\\OpenSpecification.EntityFrameworkCore\\OpenSpecification.EntityFrameworkCore.csproj",
       "tests\\OpenSpecification.EntityFrameworkCore.Tests\\OpenSpecification.EntityFrameworkCore.Tests.csproj",
+      "src\\OpenSpecification.Analyzers\\OpenSpecification.Analyzers.csproj",
       "src\\OpenSpecification\\OpenSpecification.csproj",
-      "tests\\OpenSpecification.Tests\\OpenSpecification.Tests.csproj"
+      "tests\\OpenSpecification.Tests\\OpenSpecification.Tests.csproj",
+      "tests\\OpenSpecification.Analyzers.Tests\\OpenSpecification.Analyzers.Tests.csproj"
     ]
   }
 }

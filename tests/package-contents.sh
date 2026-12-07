@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Checks what the packages ship. Run it after `dotnet build ci.slnf --configuration Release`, since it packs with
-# --no-build. Each project under src/ must pack a package whose lib/<framework>/ folders hold only the assembly and
-# its .xml docs, and no project's Release build may write a runtimeconfig.json, which only an app's host reads.
+# --no-build. Each packable project under src/ must pack a package whose lib/<framework>/ folders hold only the
+# assembly and its .xml docs, OpenSpecification's package must carry OpenSpecification.Analyzers under
+# analyzers/dotnet/cs/ and no other package an analyzer, and no project's Release build may write a runtimeconfig.json,
+# which only an app's host reads.
 set -euo pipefail
 
 # Disable MSBuild node reuse / build servers so packing into a private TMPDIR (e.g. inside a bwrap sandbox)
@@ -19,12 +21,16 @@ dotnet pack "$root/ci.slnf" --configuration Release --no-build --disable-build-s
 failed=0
 missing_package=0
 
-# Each project under src/ packs a package with a lib/<framework>/ folder for each framework its TargetFrameworks
-# names, and no other, and each folder holds only <id>.dll and <id>.xml.
+# Each packable project under src/ packs a package with a lib/<framework>/ folder for each framework its
+# TargetFrameworks names, and no other, and each folder holds only <id>.dll and <id>.xml. OpenSpecification.Analyzers
+# isn't packable: OpenSpecification's package carries it.
 lib_folders_hold_only_assembly_and_docs() {
   local project id nupkg frameworks expected_folders folders folder actual expected
   for project in "$root"/src/*/*.csproj; do
     id=$(basename "$project" .csproj)
+    if [[ $(dotnet msbuild "$project" -nr:false -getProperty:IsPackable -nologo) == false ]]; then
+      echo "ok $id isn't packable"; continue
+    fi
     nupkg=$(find "$feed" -maxdepth 1 -name "$id.[0-9]*.nupkg" -print -quit)
     if [[ -z $nupkg ]]; then
       echo "FAIL $id: no package"; failed=1; missing_package=1; continue
@@ -50,6 +56,31 @@ lib_folders_hold_only_assembly_and_docs() {
   done
 }
 
+# OpenSpecification's package holds the analyzer at analyzers/dotnet/cs/OpenSpecification.Analyzers.dll and no other
+# analyzer file, and no package's nuspec depends on Microsoft.CodeAnalysis, which the analyzer builds against but the
+# compiler loading it provides. The EF Core provider's package ships no analyzer of its own; its dependency on
+# OpenSpecification must not exclude analyzers, or a project referencing only the provider would miss them.
+analyzer_ships_only_in_core_package() {
+  local nupkg id actual expected
+  for nupkg in "$feed"/*.nupkg; do
+    id=$(basename "$nupkg" | sed 's/\.[0-9].*//')
+    actual=$(unzip -Z1 "$nupkg" | grep '^analyzers/' | sort || true)
+    expected=""
+    [[ $id == OpenSpecification ]] && expected="analyzers/dotnet/cs/OpenSpecification.Analyzers.dll"
+    if [[ $actual == "$expected" ]]; then
+      echo "ok $id analyzers: ${actual:-none}"
+    else
+      echo "FAIL $id analyzers hold:" ${actual:-nothing} "; expected:" ${expected:-nothing}; failed=1
+    fi
+    if unzip -p "$nupkg" '*.nuspec' | grep -q 'Microsoft\.CodeAnalysis'; then
+      echo "FAIL $id's nuspec depends on Microsoft.CodeAnalysis"; failed=1
+    fi
+    if unzip -p "$nupkg" '*.nuspec' | grep -E 'id="OpenSpecification"' | grep -q 'exclude="[^"]*Analyzers'; then
+      echo "FAIL $id's dependency on OpenSpecification excludes its analyzers"; failed=1
+    fi
+  done
+}
+
 # No project's Release build writes a runtimeconfig.json.
 release_build_writes_no_runtimeconfig() {
   local file
@@ -71,6 +102,7 @@ dump_missing_package_diagnostics() {
 }
 
 lib_folders_hold_only_assembly_and_docs
+analyzer_ships_only_in_core_package
 if (( missing_package )); then
   dump_missing_package_diagnostics
 fi

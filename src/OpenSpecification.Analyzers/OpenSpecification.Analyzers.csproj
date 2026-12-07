@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The Roslyn analyzer that OpenSpecification.csproj packs under analyzers/dotnet/cs/. Roslyn loads analyzers
+       built for netstandard2.0. Microsoft.CodeAnalysis.CSharp 4.14.0 is the oldest compiler that loads it (the
+       .NET 9.0.300 SDK and VS 2022 17.14), so every .NET 10 and 11 SDK does. It ships in no package of its own. -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <IncludeSymbols>false</IncludeSymbols>
+    <IsRoslynComponent>true</IsRoslynComponent>
+    <EnforceExtendedAnalyzerRules>true</EnforceExtendedAnalyzerRules>
+    <AssemblyName>OpenSpecification.Analyzers</AssemblyName>
+    <RootNamespace>OpenSpecification.Analyzers</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.CodeAnalysis.Analyzers" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <AdditionalFiles Include="AnalyzerReleases.Shipped.md" />
+    <AdditionalFiles Include="AnalyzerReleases.Unshipped.md" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="OpenSpecification.Analyzers.Tests" />
+  </ItemGroup>
+
+</Project>
