@@ -50,6 +50,18 @@ public class InterfaceConsolidationTests
     }
 
     [Fact]
+    public void ResultOrderExpressions_IncludesAStepAddedAfterARead()
+    {
+        var spec = new Specification<City, string>();
+        var ordered = spec.Query.Select(c => c.Name).OrderBy(n => n.Length);
+        spec.ResultOrderExpressions.Should().HaveCount(1);
+
+        ordered.ThenBy(n => n);
+
+        spec.ResultOrderExpressions.Select(o => o.OrderType).Should().Equal(OrderTypeEnum.OrderBy, OrderTypeEnum.ThenBy);
+    }
+
+    [Fact]
     public void HandWrittenDistinctSpec_EvaluatesLikeTheBuiltOne()
     {
         var inner = new Specification<City, string>();

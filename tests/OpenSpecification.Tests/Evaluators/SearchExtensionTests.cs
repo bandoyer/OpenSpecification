@@ -76,6 +76,46 @@ public class SearchExtensionTests
     [InlineData(true, "%ab%", "aaaab")]
     [InlineData(true, "%ab%", "aaaaab")]
     [InlineData(true, "%ab%", "aab")]
+    // #130: SQL Server LIKE semantics the regex got wrong or never covered.
+    [InlineData(true, "[%]", "%")]
+    [InlineData(false, "[%]", ".")]
+    [InlineData(false, "[%]", "*")]
+    [InlineData(true, "%[%]%", "50% off")]
+    [InlineData(true, "[_]", "_")]
+    [InlineData(false, "[_]", ".")]
+    [InlineData(false, "[_]", "a")]
+    [InlineData(true, "a^b", "a^b")]
+    [InlineData(true, "^%", "^x")]
+    [InlineData(false, "^%", "x")]
+    [InlineData(true, "[[]%", "[x")]
+    [InlineData(true, "]", "]")]
+    [InlineData(true, "x]y", "x]y")]
+    [InlineData(true, "[a-]", "-")]
+    [InlineData(true, "[-a]", "-")]
+    [InlineData(true, "[a-]", "A")]
+    [InlineData(false, "[c-a]", "b")]
+    [InlineData(true, "[^^]", "a")]
+    [InlineData(true, "[^^]", "^")]
+    [InlineData(true, "[^^a]", "^")]
+    [InlineData(false, "[^^a]", "a")]
+    [InlineData(true, "[a^]", "^")]
+    [InlineData(false, "[^a^]", "^")]
+    [InlineData(true, "[^]", "x")]
+    [InlineData(false, "[^]", "")]
+    [InlineData(false, "[^]", "xy")]
+    [InlineData(true, "[b-d]", "C")]
+    [InlineData(false, "[^b-d]", "C")]
+    [InlineData(true, "a.c", "A.C")]
+    [InlineData(false, "a.c", "abc")]
+    [InlineData(true, "(a)+$", "(A)+$")]
+    [InlineData(true, @"a\b", @"a\b")]
+    [InlineData(true, "é", "É")]
+    [InlineData(true, "%Ñ", "señ")]
+    [InlineData(false, "é", "e")]
+    [InlineData(true, "a%%c", "ac")]
+    [InlineData(true, "%a%b%c%", "xaybzc")]
+    [InlineData(false, "%a%b%c%", "xcybza")]
+    [InlineData(false, "a%c", "ab")]
     public void ReturnsExpected_GivenPatternAndInput(bool expectedResult, string pattern, string input)
     {
         var result = input.Like(pattern);
@@ -86,10 +126,38 @@ public class SearchExtensionTests
     [Theory]
     [InlineData("[", "asd")]
     [InlineData("[]", "asd")]
+    [InlineData("ab[cd", "abc")]
+    [InlineData("ab[cd", "")]
     public void ThrowsInvalidSearchPattern_GivenInvalidPattern(string pattern, string input)
     {
         var sut = () => input.Like(pattern);
 
         sut.Should().Throw<InvalidSearchPatternException>().WithMessage($"Invalid search pattern: {pattern}");
+    }
+
+    [Fact]
+    public void ThrowsArgumentNullException_GivenNullInputOrPattern()
+    {
+        var nullInput = () => ((string)null!).Like("%");
+        var nullPattern = () => "a".Like(null!);
+
+        nullInput.Should().Throw<ArgumentNullException>();
+        nullPattern.Should().Throw<ArgumentNullException>();
+    }
+
+    [Theory]
+    [InlineData("%a%a%a%a%a%a%a%a%a%a%b")]
+    [InlineData("%a%a%a%a%a%a%a%a%a%a%[b]")]
+    [InlineData("%_%_%_%_%_%_%_%_%_%_%b")]
+    public void ReturnsFalseQuickly_GivenPathologicalPattern(string pattern)
+    {
+        var input = new string('a', 10_000);
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+
+        var result = input.Like(pattern);
+
+        sw.Stop();
+        result.Should().BeFalse();
+        sw.ElapsedMilliseconds.Should().BeLessThan(1_000);
     }
 }

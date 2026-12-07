@@ -149,7 +149,7 @@ var newSpec2 = customerSpec2.WithProjectionOf(customerDtoSpec);
 
 - `Selector` and `SelectorMany`
 - `PostProcessingAction`
-- `IsDistinct` (replaces `source`'s `IsDistinct`)
+- `IsDistinct` (replaces `source`'s `IsDistinct`: entity `Distinct()` on `source` runs before projection, and kept on the combined projection specification it would deduplicate projected values instead; see [Composition with `WithProjectionOf`](./distinct.md#composition-with-withprojectionof))
 - Post-projection ordering steps (post-projection `OrderBy`/`ThenBy` on `Select`/`SelectMany` or grouped post-select `OrderBy`/`ThenBy`, cloned without mutation leakage)
 - `GroupBy` plan (cloned, including key selector, `Having`, group `OrderBy`/`ThenBy`, group `Skip`/`Take`, and grouped `Select`)
 

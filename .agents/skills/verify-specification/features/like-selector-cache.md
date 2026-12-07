@@ -1,12 +1,12 @@
 # In-memory LIKE matching and cached projection selectors
 
-Since #130, `SearchExtension.Like` (public, and behind in-memory `Search` through `InMemorySpecificationEvaluator`, `Specification<T>.Evaluate` and `IsSatisfiedBy`) matches with a span-based SQL `LIKE` matcher, not `Regex`. It follows SQL Server's `LIKE`: `%`, `_`, `[abc]`, `[a-c]`, `[^...]`, case-insensitive, with `[%]`, `[_]` and `[[]` matching the literal character and `^`, `]` and `-` outside brackets matching themselves. Its worst case is input length × pattern length, so no pattern can hang it. An unclosed or empty set (`[`, `[]`, `ab[cd`) still throws `InvalidSearchPatternException`. Projection specifications compile their `Selector` or `SelectorMany` once and reuse the delegate across `Evaluate` and `EvaluatePaged` calls, compiling again only when the selector changes.
+Since #130, `SearchExtension.Like` (public, and behind in-memory `Search` through `InMemorySpecificationEvaluator`, `Specification<T>.Evaluate` and `IsSatisfiedBy`) matches with a span-based SQL `LIKE` matcher, not `Regex`. It follows SQL Server's `LIKE`: `%`, `_`, `[abc]`, `[a-c]`, `[^...]` (every `^` right after `[` negates, so `[^]` matches any one character), case-insensitive, with `[%]`, `[_]` and `[[]` matching the literal character and `^`, `]` and `-` outside brackets matching themselves. Its worst case is input length × pattern length, so no pattern can hang it. An unclosed set or an empty one that isn't negated (`[`, `[]`, `ab[cd`) still throws `InvalidSearchPatternException`. Projection specifications compile their `Selector` or `SelectorMany` once and reuse the delegate across `Evaluate` and `EvaluatePaged` calls, compiling again only when the selector changes.
 
 ## Sub-features
 
 Each ID is a label the driver prints after `PASS` or `FAIL`.
 
-- `like-oracle`: 2,288 pattern/input pairs (52 patterns × 44 inputs: literals, regex metacharacters, `%`, `_`, sets, ranges, negated and reversed ranges, `[%]`, `[_]`, `[[]`, `]` and `^` outside brackets, `-` at a set's edge, mixed case, accented letters) give the same result in memory as SQL Server's `CASE WHEN @input LIKE @pattern` on spec-sql, and the line names the server's collation.
+- `like-oracle`: 2,552 pattern/input pairs (58 patterns × 44 inputs: literals, regex metacharacters, `%`, `_`, sets, ranges, negated and reversed ranges, `^` inside sets (`[a^]`, `[^^a]`, `[^a^]`, `[^]`), `[%]`, `[_]`, `[[]`, `]` and `^` outside brackets, `-` at a set's edge, mixed case, accented letters) give the same result in memory as SQL Server's `CASE WHEN @input LIKE @pattern` on spec-sql, and the line names the server's collation.
 - `like-fixed-*`: `'%' LIKE '[%]'`, `'_' LIKE '[_]'` and `'a^b' LIKE 'a^b'`, each printing SQL Server's and the in-memory result (all `True` on the branch; the merge base gives `False`).
 - `like-pathological`: an in-memory `Search(x => x.Name, "%a%a%a%a%a%a%a%a%a%a%b")` over one row of 10,000 `a`s returns 0 rows within 100 ms (the merge base gives no answer within its 10 s cutoff).
 - `like-invalid '<pattern>'`: `[`, `[]` and `ab[cd` throw `InvalidSearchPatternException` (`Invalid search pattern: <pattern>`) from `Like`, a `Search` evaluation and `IsSatisfiedBy`.
@@ -48,5 +48,6 @@ Recipes:
 ## Gotchas
 
 - SQL Server compares and orders ranges by collation; the matcher compares ordinally with invariant upper and lower case. So on SQL_Latin1_General_CP1_CI_AS `'é' LIKE '[a-z]'` and `'ss' LIKE 'ß'` are true in SQL and false in memory. The corpus keeps ranges within ASCII letters and digits and leaves out expanding characters.
+- `[^]` matched nothing through the merge base's regex (it threw `InvalidSearchPatternException`); like SQL Server, it now matches any one character.
 - SQL Server treats an unclosed or empty set (`'a[' LIKE 'a['`, `']' LIKE '[]]'`) as no match; the in-memory matcher throws `InvalidSearchPatternException`, as the regex did, so the corpus has no invalid pattern.
 - The merge base's pathological match keeps a pool thread busy after its cutoff; the driver ends with `Environment.Exit` so the run still finishes.

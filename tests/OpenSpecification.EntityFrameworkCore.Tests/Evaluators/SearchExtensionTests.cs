@@ -1,4 +1,7 @@
-﻿namespace Tests.Evaluators;
+﻿using System.Data;
+using Microsoft.Data.SqlClient;
+
+namespace Tests.Evaluators;
 
 [Collection("SharedCollection")]
 public class SearchExtensionTests(TestFactory factory) : IntegrationTest(factory)
@@ -79,5 +82,54 @@ public class SearchExtensionTests(TestFactory factory) : IntegrationTest(factory
             .ToQueryString();
 
         actual.Should().Be(expected);
+    }
+
+    // #130: the in-memory matcher answers as SQL Server's LIKE does, on every pair of a corpus that covers literals,
+    // regex metacharacters, wildcards, sets, ranges and the bracket escapes. Ranges stay within ASCII letters and digits,
+    // and no input expands under the collation (such as ß), since SQL Server compares those by collation, not by code.
+    [Fact]
+    public async Task Like_MatchesSqlServerLike_GivenCorpus()
+    {
+        string[] patterns =
+        [
+            "%", "_", "__", "abc", "ABC", "a%", "%c", "%b%", "a_c", "a%c", "%a%b%c%", "a%%c", "%%",
+            "[abc]", "[ABC]%", "[a-c]", "[A-C]_", "[^a-c]", "[^A-C]%", "[0-9]%", "%[0-9]", "[a-]", "[-a]", "[c-a]",
+            "[%]", "%[%]%", "[_]", "%[_]%", "[[]%", "%[[]", "]", "%]%", "a^b", "^%", "[^^]", "[a^]", "[^^a]", "[^a^]", "[^]", "[^^^]",
+            "a-b", "%.txt", "x.y", "a\\b", "(a)", "a+", "a*", "a?", "$1", "{a}", "a|b",
+            "é", "%É%", "ñ%", "[ñÑ]", "%ü",
+        ];
+        string[] inputs =
+        [
+            "", " ", "a", "A", "abc", "ABC", "aBc", "ac", "abbc", "b", "-", "1a", "a1", "%", "50%", "_", "a_b", "[", "[x", "]",
+            "x]y", "a^b", "^", "a-b", "file.txt", "x.y", "xzy", "a\\b", "(a)", "a+", "aa", "a*", "a?", "$1", "{a}", "a|b",
+            "é", "É", "e", "ñ", "Ñ", "ü", "Ü", "café",
+        ];
+
+        var connection = DbContext.Database.GetDbConnection();
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT CASE WHEN @input LIKE @pattern THEN 1 ELSE 0 END";
+        var inputParameter = new SqlParameter("@input", SqlDbType.NVarChar, 4000);
+        var patternParameter = new SqlParameter("@pattern", SqlDbType.NVarChar, 4000);
+        command.Parameters.Add(inputParameter);
+        command.Parameters.Add(patternParameter);
+
+        var mismatches = new List<string>();
+        foreach (var pattern in patterns)
+        {
+            foreach (var input in inputs)
+            {
+                inputParameter.Value = input;
+                patternParameter.Value = pattern;
+                var sqlResult = (int)(await command.ExecuteScalarAsync())! == 1;
+                if (input.Like(pattern) != sqlResult)
+                {
+                    mismatches.Add($"'{input}' LIKE '{pattern}': SQL Server {sqlResult}");
+                }
+            }
+        }
+
+        (patterns.Length * inputs.Length).Should().BeGreaterThanOrEqualTo(150);
+        mismatches.Should().BeEmpty();
     }
 }

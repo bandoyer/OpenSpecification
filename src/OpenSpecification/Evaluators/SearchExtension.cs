@@ -1,212 +1,176 @@
-﻿using System.Collections.Concurrent;
-using System.Diagnostics.CodeAnalysis;
-using System.Text.RegularExpressions;
+﻿namespace OpenSpecification;
 
-namespace OpenSpecification;
-
+/// <summary>
+/// In-memory SQL <c>LIKE</c> matching, used by <c>Search</c> in the in-memory evaluator and validator.
+/// </summary>
 public static class SearchExtension
 {
-    private static readonly RegexCache _regexCache = new();
-
-    private static Regex BuildRegex(string pattern)
-    {
-        // Escape special regex characters, excluding those handled separately
-        var regexPattern = Regex
-            .Escape(pattern)
-            .Replace("%", ".*")     // Translate SQL LIKE wildcard '%' to regex '.*'
-            .Replace("_", ".")      // Translate SQL LIKE wildcard '_' to regex '.'
-            .Replace(@"\[", "[")    // Unescape '[' as it's used for character classes/ranges
-            .Replace(@"\^", "^");   // Unescape '^' as it can be used for negation in character classes
-
-        // Ensure the pattern matches the entire string
-        regexPattern = "^" + regexPattern + "$";
-        var regex = new Regex(regexPattern, RegexOptions.IgnoreCase | RegexOptions.Compiled);
-        return regex;
-    }
-
+    /// <summary>
+    /// Returns whether <paramref name="input"/> matches the SQL <c>LIKE</c> <paramref name="pattern"/>, case-insensitively,
+    /// as SQL Server's <c>LIKE</c> does without an <c>ESCAPE</c> clause.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <c>%</c> matches any run of characters, <c>_</c> any single character, <c>[abc]</c> and <c>[a-c]</c> one character in the set,
+    /// and <c>[^abc]</c> one character outside it (every <c>^</c> right after <c>[</c> negates, so <c>[^]</c> matches any one character). Inside brackets <c>%</c>, <c>_</c> and <c>[</c> are literals, so <c>[%]</c> matches
+    /// a percent sign. Every other character, <c>^</c> and <c>]</c> outside brackets included, matches itself.
+    /// </para>
+    /// <para>
+    /// Characters compare with invariant upper and lower case, and ranges by character code, not by a database collation:
+    /// <c>'é'</c> is not in <c>[a-z]</c> here, though SQL Server's default collation puts it there. Matching takes at most
+    /// time proportional to the input's length times the pattern's, whatever the pattern.
+    /// </para>
+    /// </remarks>
+    /// <param name="input">The text to match.</param>
+    /// <param name="pattern">The SQL <c>LIKE</c> pattern.</param>
+    /// <returns><see langword="true"/> when the whole of <paramref name="input"/> matches <paramref name="pattern"/>.</returns>
+    /// <exception cref="ArgumentNullException">If <paramref name="input"/> or <paramref name="pattern"/> is <see langword="null"/>.</exception>
+    /// <exception cref="InvalidSearchPatternException">If <paramref name="pattern"/> has a <c>[</c> without a closing <c>]</c>, or an empty set, <c>[]</c>.</exception>
     public static bool Like(this string input, string pattern)
     {
-        try
-        {
-            // The pattern is dynamic and arbitrary, the consumer might even compose it by an end-user input.
-            // We can not cache all Regex objects, but at least we can try to reuse the most "recent" ones. We'll cache 10 of them.
-            // This might improve the performance within the same closed loop for the in-memory evaluator and validator.
+        ArgumentNullException.ThrowIfNull(input);
+        ArgumentNullException.ThrowIfNull(pattern);
 
-            var regex = _regexCache.GetOrAdd(pattern, BuildRegex);
-            return regex.IsMatch(input);
-        }
-        catch (Exception ex)
-        {
-            throw new InvalidSearchPatternException(pattern, ex);
-        }
+        EnsureValid(pattern);
+        return IsMatch(input, pattern);
     }
 
-    private class RegexCache
+    private static void EnsureValid(ReadOnlySpan<char> pattern)
     {
-        private const int MAX_SIZE = 10;
-        private readonly ConcurrentDictionary<string, Regex> _dictionary = new();
-
-        public Regex GetOrAdd(string key, Func<string, Regex> valueFactory)
+        for (var i = 0; i < pattern.Length; i++)
         {
-            if (_dictionary.TryGetValue(key, out var regex))
-                return regex;
-
-            // It might happen we end up with more items than max (concurrency), but we won't be too strict.
-            // We're just trying to avoid indefinite growth.
-            for (int i = _dictionary.Count - MAX_SIZE; i >= 0; i--)
+            if (pattern[i] == '[')
             {
-                // Avoid being smart, just remove sequentially from the start.
-                var firstKey = _dictionary.Keys.FirstOrDefault();
-                if (firstKey is not null)
-                {
-                    _dictionary.TryRemove(firstKey, out _);
-                }
-
+                i = SetEnd(pattern, i, out _);
             }
-
-            var newRegex = valueFactory(key);
-            _dictionary.TryAdd(key, newRegex);
-            return newRegex;
         }
     }
 
-#pragma warning disable IDE0051 // Remove unused private members
-    // This C# implementation of SQL Like operator is based on the following SO post https://stackoverflow.com/a/8583383/10577116
-    // It covers almost all of the scenarios, and it's faster than regex based implementations.
-    // It may fail/throw in some very specific and edge cases, hence, wrap it in try/catch.
-    // UPDATE: it returns incorrect results for some obvious cases.
-    [ExcludeFromCodeCoverage] // Dead code. Keeping it just as a reference
-    private static bool SqlLikeOption2(string str, string pattern)
+    // Greedy wildcard matching that remembers only the last '%': on a mismatch it retries from one character further
+    // after that '%', so each input position is tried against each pattern position at most once.
+    private static bool IsMatch(ReadOnlySpan<char> input, ReadOnlySpan<char> pattern)
     {
-        var isMatch = true;
-        var isWildCardOn = false;
-        var isCharWildCardOn = false;
-        var isCharSetOn = false;
-        var isNotCharSetOn = false;
-        var lastWildCard = -1;
-        var patternIndex = 0;
-        var set = new List<char>();
-        var p = '\0';
-        bool endOfPattern;
+        var i = 0;
+        var p = 0;
+        var resumePattern = -1;
+        var resumeInput = 0;
 
-        for (var i = 0; i < str.Length; i++)
+        while (i < input.Length)
         {
-            var c = str[i];
-            endOfPattern = (patternIndex >= pattern.Length);
-            if (!endOfPattern)
+            if (p < pattern.Length && pattern[p] == '%')
             {
-                p = pattern[patternIndex];
-
-                if (!isWildCardOn && p == '%')
+                while (p < pattern.Length && pattern[p] == '%')
                 {
-                    lastWildCard = patternIndex;
-                    isWildCardOn = true;
-                    while (patternIndex < pattern.Length &&
-                        pattern[patternIndex] == '%')
-                    {
-                        patternIndex++;
-                    }
-                    p = patternIndex >= pattern.Length ? '\0' : pattern[patternIndex];
+                    p++;
                 }
-                else if (p == '_')
-                {
-                    isCharWildCardOn = true;
-                    patternIndex++;
-                }
-                else if (p == '[')
-                {
-                    if (pattern[++patternIndex] == '^')
-                    {
-                        isNotCharSetOn = true;
-                        patternIndex++;
-                    }
-                    else isCharSetOn = true;
 
-                    set.Clear();
-                    if (pattern[patternIndex + 1] == '-' && pattern[patternIndex + 3] == ']')
-                    {
-                        var start = char.ToUpper(pattern[patternIndex]);
-                        patternIndex += 2;
-                        var end = char.ToUpper(pattern[patternIndex]);
-                        if (start <= end)
-                        {
-                            for (var ci = start; ci <= end; ci++)
-                            {
-                                set.Add(ci);
-                            }
-                        }
-                        patternIndex++;
-                    }
-
-                    while (patternIndex < pattern.Length &&
-                        pattern[patternIndex] != ']')
-                    {
-                        set.Add(pattern[patternIndex]);
-                        patternIndex++;
-                    }
-                    patternIndex++;
+                if (p == pattern.Length)
+                {
+                    return true;
                 }
+
+                resumePattern = p;
+                resumeInput = i;
+                continue;
             }
 
-            if (isWildCardOn)
+            if (p < pattern.Length && MatchesOne(pattern, p, input[i], out var next))
             {
-                if (char.ToUpper(c) == char.ToUpper(p))
-                {
-                    isWildCardOn = false;
-                    patternIndex++;
-                }
+                p = next;
+                i++;
+                continue;
             }
-            else if (isCharWildCardOn)
+
+            if (resumePattern < 0)
             {
-                isCharWildCardOn = false;
+                return false;
             }
-            else if (isCharSetOn || isNotCharSetOn)
-            {
-                var charMatch = (set.Contains(char.ToUpper(c)));
-                if ((isNotCharSetOn && charMatch) || (isCharSetOn && !charMatch))
-                {
-                    if (lastWildCard >= 0) patternIndex = lastWildCard;
-                    else
-                    {
-                        isMatch = false;
-                        break;
-                    }
-                }
-                isNotCharSetOn = isCharSetOn = false;
-            }
-            else
-            {
-                if (char.ToUpper(c) == char.ToUpper(p))
-                {
-                    patternIndex++;
-                }
-                else
-                {
-                    if (lastWildCard >= 0) patternIndex = lastWildCard;
-                    else
-                    {
-                        isMatch = false;
-                        break;
-                    }
-                }
-            }
+
+            p = resumePattern;
+            i = ++resumeInput;
         }
-        endOfPattern = (patternIndex >= pattern.Length);
 
-        if (isMatch && !endOfPattern)
+        while (p < pattern.Length && pattern[p] == '%')
         {
-            var isOnlyWildCards = true;
-            for (var i = patternIndex; i < pattern.Length; i++)
-            {
-                if (pattern[i] != '%')
-                {
-                    isOnlyWildCards = false;
-                    break;
-                }
-            }
-            if (isOnlyWildCards) endOfPattern = true;
+            p++;
         }
-        return isMatch && endOfPattern;
+
+        return p == pattern.Length;
     }
-#pragma warning restore IDE0051
+
+    // Matches the single-character element of the pattern at p ('_', a set, or a literal) against c, and returns the
+    // position after that element.
+    private static bool MatchesOne(ReadOnlySpan<char> pattern, int p, char c, out int next)
+    {
+        switch (pattern[p])
+        {
+            case '_':
+                next = p + 1;
+                return true;
+
+            case '[':
+                var end = SetEnd(pattern, p, out var membersStart);
+                next = end + 1;
+                var negated = membersStart > p + 1;
+                return InSet(pattern[membersStart..end], c) != negated;
+
+            default:
+                next = p + 1;
+                return EqualsIgnoreCase(pattern[p], c);
+        }
+    }
+
+    // Returns the index of the ']' closing the set that opens at start, and where its members begin. As in SQL Server,
+    // every '^' right after the '[' marks the set negated ('[^^a]' is any character but 'a', and '[^]' any character),
+    // while a '^' further in is a member ('[a^]' and '[^a^]' list it). A set that isn't negated needs a member.
+    private static int SetEnd(ReadOnlySpan<char> pattern, int start, out int membersStart)
+    {
+        membersStart = start + 1;
+        while (membersStart < pattern.Length && pattern[membersStart] == '^')
+        {
+            membersStart++;
+        }
+
+        var close = membersStart < pattern.Length ? pattern[membersStart..].IndexOf(']') : -1;
+        if (close < 0 || (close == 0 && membersStart == start + 1))
+        {
+            throw new InvalidSearchPatternException(pattern.ToString());
+        }
+
+        return membersStart + close;
+    }
+
+    private static bool InSet(ReadOnlySpan<char> set, char c)
+    {
+        var upper = char.ToUpperInvariant(c);
+        var lower = char.ToLowerInvariant(c);
+
+        for (var i = 0; i < set.Length; i++)
+        {
+            if (i + 2 < set.Length && set[i + 1] == '-')
+            {
+                var low = set[i];
+                var high = set[i + 2];
+                if (InRange(c, low, high) || InRange(upper, low, high) || InRange(lower, low, high))
+                {
+                    return true;
+                }
+
+                i += 2;
+            }
+            else if (EqualsIgnoreCase(set[i], c))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool InRange(char c, char low, char high) => c >= low && c <= high;
+
+    private static bool EqualsIgnoreCase(char a, char b)
+        => a == b
+        || char.ToUpperInvariant(a) == char.ToUpperInvariant(b)
+        || char.ToLowerInvariant(a) == char.ToLowerInvariant(b);
 }
