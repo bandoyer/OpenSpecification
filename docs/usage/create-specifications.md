@@ -102,6 +102,6 @@ var active = Specification.For<Customer>(q => q.ApplyCriteria(new ActiveCustomer
 
 - Only criteria are added. The other specification's ordering, paging, includes, tracking and query-filter flags, tags, `Distinct`, selector, `PostProcessingAction` and `Items` stay behind, so you can reuse the filter of a specification that also sorts or pages.
 - The added `Search` clauses keep their own OR-groups, but those groups get new numbers above `1` and above every group the specification has so far. They are ANDed with the specification's own `Search` clauses, including later ones in the default group. A later `Search` with an explicit group number can still join an added group.
-- The other specification isn't changed, and passing `null` throws `ArgumentNullException`.
+- The other specification isn't changed, and passing `null` throws `ArgumentNullException`. If the specification already uses search group `int.MaxValue`, no number is left above it, so applying another specification's `Search` clauses throws `InvalidOperationException` and adds nothing.
 
 From here, additional operators can be used to further refine the Specification. These operators follow LINQ syntax and are described in more detail in the [Features](../features/index.md) section.

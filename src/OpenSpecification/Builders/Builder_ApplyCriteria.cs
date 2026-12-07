@@ -78,6 +78,10 @@ public static partial class SpecificationBuilderExtensions
     /// </para>
     /// </remarks>
     /// <exception cref="ArgumentNullException"><paramref name="specification"/> is <see langword="null"/>.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// <paramref name="specification"/> has <c>Search</c> clauses and no group numbers are left above this
+    /// specification's highest group (<see cref="int.MaxValue"/>); nothing is added.
+    /// </exception>
     public static ISpecificationBuilder<T> ApplyCriteria<T>(
         this ISpecificationBuilder<T> builder,
         ISpecification<T> specification,
@@ -92,13 +96,7 @@ public static partial class SpecificationBuilderExtensions
         var whereExpressions = specification.WhereExpressions.ToArray();
         var searchExpressions = specification.SearchCriterias.ToArray();
 
-        foreach (var whereExpression in whereExpressions)
-        {
-            target.Add(whereExpression);
-        }
-
-        if (searchExpressions.Length == 0) return builder;
-
+        // Number the added search groups before adding anything, so a failure leaves this specification unchanged.
         var nextGroup = 1;
         foreach (var searchExpression in target.SearchCriterias)
         {
@@ -109,7 +107,19 @@ public static partial class SpecificationBuilderExtensions
         var groups = new Dictionary<int, int>();
         foreach (var group in searchExpressions.Select(x => x.SearchGroup).Distinct().Order())
         {
+            if (nextGroup == int.MaxValue)
+            {
+                throw new InvalidOperationException(
+                    $"ApplyCriteria can't give the Search clauses of {specification.GetType().Name} a search group above {nextGroup}, " +
+                    "this specification's highest. Use lower search group numbers in this specification's Search calls.");
+            }
+
             groups[group] = ++nextGroup;
+        }
+
+        foreach (var whereExpression in whereExpressions)
+        {
+            target.Add(whereExpression);
         }
 
         foreach (var searchExpression in searchExpressions)

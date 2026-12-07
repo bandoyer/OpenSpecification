@@ -105,6 +105,38 @@ public class Builder_ApplyCriteria
     }
 
     [Fact]
+    public void Throws_AndAddsNothing_WhenNoSearchGroupIsLeftAboveTheTargets()
+    {
+        var other = new NameLike("%a%");
+        other.Query.Where(x => x.Age > 1);
+        var spec = new Specification<Customer>();
+        spec.Query.Search(x => x.LastName, "%p%", int.MaxValue);
+
+        FluentActions.Invoking(() => spec.Query.ApplyCriteria(other)).Should().Throw<InvalidOperationException>()
+            .WithMessage("*NameLike*search group above 2147483647*");
+        spec.WhereExpressions.Should().BeEmpty();
+        spec.SearchCriterias.Select(s => s.SearchGroup).Should().Equal(int.MaxValue);
+    }
+
+    [Fact]
+    public void UsesTheLastGroupNumber_WhenItIsFree()
+    {
+        var spec = new Specification<Customer>();
+        spec.Query.Search(x => x.LastName, "%p%", int.MaxValue - 1).ApplyCriteria(new NameLike("%a%"));
+
+        spec.SearchCriterias.Select(s => s.SearchGroup).Should().Equal(int.MaxValue - 1, int.MaxValue, int.MaxValue);
+    }
+
+    [Fact]
+    public void AddsWhereOnly_WhenTheTargetsHighestGroupIsMaxValue_AndTheOtherHasNoSearch()
+    {
+        var spec = new Specification<Customer>();
+        spec.Query.Search(x => x.LastName, "%p%", int.MaxValue).ApplyCriteria(new Adults());
+
+        spec.WhereExpressions.Should().HaveCount(2);
+    }
+
+    [Fact]
     public void KeepsTheSelectorAndTerm_OfEachCopiedSearch()
     {
         var other = new NameLike("%a%");
