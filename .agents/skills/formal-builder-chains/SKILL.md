@@ -19,7 +19,7 @@ Verifies the immutable per-builder chain-discarding state machines across two TL
 
 ## Coverage record
 
-**Sync commit:** `17cb54077ea87475a0e7b0f38848d0d691e8fc27`
+**Sync commit:** `75334aafe389ca650339c36763ddd2dee1d9f45d`
 
 Move the sync commit forward only after confirming that `spec/BuilderChains.tla` and `spec/ResultOrderChains.tla` still describe every file below at the new commit (run `/maintain-formal-verification-skill` after changes that skipped this skill).
 
@@ -35,16 +35,16 @@ Move the sync commit forward only after confirming that `spec/BuilderChains.tla`
 | `src/OpenSpecification/Builders/Builder_OrderResult.cs` | Post-projection `OrderBy`, `OrderByDescending`, `ThenBy`, `ThenByDescending`, `AddProjectedOrderStart`, and `AddProjectedOrderContinuation` |
 | `src/OpenSpecification/Builders/Builder_Distinct.cs`, `Builder_Paging.cs`, `Builder_PostProcessing.cs` | `StripOrderedProjectedBuilder` on `IProjectedSpecificationBuilder<T, TResult>` `Distinct`/`Skip`/`Take`/`PostProcessingAction` without mutating saved handles |
 | `src/OpenSpecification/Builders/Builder_GroupBy.cs` | 1-arg `GroupBy`, 2-arg `GroupBy` shorthand, `Having`, pre-select `OrderBy`/`ThenBy`/`Skip`/`Take`, `Select`, post-select `OrderBy`/`OrderByDescending`/`ThenBy`/`ThenByDescending`, `AddGroupedResultOrderStart`/`AddGroupedResultOrderContinuation`, and `StripOrderedResultBuilder` on `Distinct`/`Skip`/`Take`/`PostProcessingAction` |
-| `src/OpenSpecification/Specification.cs` | `Query` builder factory and `_resultOrderSteps` / `AddResultOrderStep` |
+| `src/OpenSpecification/Specification.cs` | `Query` builder factory, and `_resultOrderSteps` (`OneOrMany<OrderExpressionInfo<TResult>>`) / `AddResultOrderStep`, which appends one step per emitted post-projection or post-select `OrderBy`/`ThenBy` |
 | `src/OpenSpecification/Evaluators/OrderEvaluator.cs` | Consumer of `OrderExpressions` sequence invariant |
 | `src/OpenSpecification/Internals/GroupByPlan.cs` | `GroupingStagePlan<T, TKey, TResult>.Apply` consumer of `_orderSteps` and `_resultOrderSteps` sequence invariants |
-| `src/OpenSpecification/Internals/ResultOrderPlan.cs` | `ResultOrderHelper.Apply` consumer of `_resultOrderSteps` sequence invariant |
+| `src/OpenSpecification/Internals/ResultOrderPlan.cs` | `ResultOrderHelper.GetSteps` / `Apply` consumer of `_resultOrderSteps` sequence invariant (`GetSteps` returns the builder's own steps unless `ResultOrderExpressions` is re-implemented) |
 | `src/OpenSpecification.EntityFrameworkCore/Evaluators/IncludeEvaluator.cs` | Consumer of `IncludeExpressions` sequence invariant |
 
 Before running, check whether covered code moved or changed since the sync commit:
 
 ```bash
-git diff 17cb54077ea87475a0e7b0f38848d0d691e8fc27..HEAD -- \
+git diff 75334aafe389ca650339c36763ddd2dee1d9f45d..HEAD -- \
   src/OpenSpecification/Specification.cs \
   src/OpenSpecification/Builders/SpecificationBuilder.cs \
   src/OpenSpecification/Builders/IncludableSpecificationBuilder.cs \
@@ -83,7 +83,7 @@ Run through skillflow's `bin/sandbox` inside a skillflow run.
 
 **Always read every TLA+ result with the `/statechart` skill**, pointing it at `spec/BuilderChains.tla` (`BuilderChains.cfg` or `LinearChains.cfg`, `BuilderChains.view.mjs`) and `spec/ResultOrderChains.tla` (`ResultOrderChains.cfg` or `LinearResultOrderChains.cfg`, `ResultOrderChains.view.mjs`). `/statechart` prints each broken invariant's shortest path in plain words and draws the statechart when the model fits its 500-state budget.
 
-## Current status at sync commit `17cb540`
+## Current status at sync commit `75334aa`
 
 - **`BuilderChains.tla` `full` (`BuilderChains.cfg`): PASSES** (490 distinct states, 14,154 transitions; `TypeOK`, `NoOrphanContinuation`, `NoSilentDrop`, and `NoDeadlock` all hold).
 - **`BuilderChains.tla` `linear` (`LinearChains.cfg`): PASSES** (8 distinct states, 45 transitions; `TypeOK`, `NoOrphanContinuation`, `NoSilentDrop`, and `NoDeadlock` all hold).
@@ -100,4 +100,4 @@ Keep all four invariants intact when updating either model; fix any violation in
 ## Scope and limits
 
 - **Verified:** All reachable sequences across entity `Include`/`ThenInclude`, entity `OrderBy`/`ThenBy`, 1-arg `GroupBy` stage entry, pre-select grouped `OrderBy`/`ThenBy`, `Having`/`Skip`/`Take` stage transitions (`BuilderChains.tla`: 490 distinct states, 14,154 transitions), staged `Select`/`SelectMany` entry and post-projection `OrderBy`/`ThenBy` with `StripOrderedProjectedBuilder` stripping (`Distinct`/`Skip`/`Take`/`PostProcessingAction`), entity ↔ projected flag independence, 1-arg `GroupBy -> Select` and 2-arg `GroupBy(key, resultSelector)` stage entry, post-select grouped `OrderBy`/`ThenBy` and `StripOrderedResultBuilder` stripping on `Distinct`/`Skip`/`Take`/`PostProcessingAction` (`ResultOrderChains.tla`: 330 distinct states, 8,528 transitions), branching, sibling chains, and async thread hops—both exact finite-state models within `/statechart`'s 500-state budget, with no step-depth bound needed. Independent handles on one specification also represent separate `Specification<T>` / `Specification<T, TResult>` instances because no discard state is stored statically.
-- **Not covered:** `Include(string)` overloads (they do not touch `IsChainDiscarded`), `DuplicateOrderChainException` (entity, grouped, or post-projection) for two active primary `OrderBy` calls, `DuplicateGroupByException` thrown on a second `GroupBy` call on one specification, `GroupByHelper.Validate` and `ResultOrderHelper.ValidateNonGroupedProjection` checks (combining entity/group ordering with `Distinct` or post-projection ordering, or entity `Skip`/`Take` before `GroupBy`), `Specification<T>.Clone()`, expression-tree validation, and EF Core SQL translation (covered by `verify-specification`).
+- **Not covered:** hand-written `ISpecification<T, TResult>.ResultOrderExpressions`, and explicit re-implementations of it on `Specification<T, TResult>` subclasses, which bypass the builders, so neither property applies to them (`ResultOrderHelper.Apply` ignores their orphan `ThenBy` and throws `DuplicateOrderChainException` on a second primary step); `Specification<T, TResult>.ResultOrderExpressions`'s cached sequence, which `AddResultOrderStep` and `SetResultOrderSteps` reset (the models abstract storage, so a missing reset, which leaves an interface reader one step short after a read between `OrderBy` and `ThenBy`, is outside them); the `IsGrouped` guard in `GroupByHelper.GetPlan`; `Include(string)` overloads (they do not touch `IsChainDiscarded`), `DuplicateOrderChainException` (entity, grouped, or post-projection) for two active primary `OrderBy` calls, `DuplicateGroupByException` thrown on a second `GroupBy` call on one specification, `GroupByHelper.Validate` and `ResultOrderHelper.ValidateNonGroupedProjection` checks (combining entity/group ordering with `Distinct` or post-projection ordering, or entity `Skip`/`Take` before `GroupBy`), `Specification<T>.Clone()`, expression-tree validation, and EF Core SQL translation (covered by `verify-specification`).

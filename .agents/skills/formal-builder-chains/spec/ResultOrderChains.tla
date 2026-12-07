@@ -10,11 +10,14 @@
 \*     (StripOrderedProjectedBuilder on IProjectedSpecificationBuilder)
 \*   - src/OpenSpecification/Builders/GroupedSpecificationBuilder.cs (GroupedResultSpecificationBuilder & OrderedGroupedResultSpecificationBuilder.IsChainDiscarded)
 \*   - src/OpenSpecification/Builders/Builder_GroupBy.cs (1-arg GroupBy -> Select, 2-arg GroupBy, post-select OrderBy / ThenBy, StripOrderedResultBuilder)
-\*   - src/OpenSpecification/Specification.cs (Query factory, _resultOrderSteps)
-\*   - src/OpenSpecification/Internals/ResultOrderPlan.cs (consumer of _resultOrderSteps)
+\*   - src/OpenSpecification/Specification.cs (Query factory, _resultOrderSteps / AddResultOrderStep:
+\*     one OrderExpressionInfo<TResult> appended per emitted OrderBy / ThenBy)
+\*   - src/OpenSpecification/Internals/ResultOrderPlan.cs (ResultOrderHelper.GetSteps / Apply: consumer of
+\*     _resultOrderSteps; a hand-written or re-implemented ResultOrderExpressions bypasses the builders
+\*     and is not modeled)
 \*   - src/OpenSpecification/Internals/GroupByPlan.cs (consumer of _resultOrderSteps in grouped Apply)
 \*
-\* Sync commit: 996e610d19152d3534e958cab2012f3e0c06bdb4
+\* Sync commit: 75334aafe389ca650339c36763ddd2dee1d9f45d
 \*
 \* Models:
 \* 1. Staged projection entry via Select / SelectMany (projStage: "none" -> "projected"), including
@@ -71,7 +74,7 @@ Init ==
 
 \* ---- Entity builder (IsChainDiscarded) ----
 
-\* Query.OrderBy / OrderByDescending(expr, condition: true) — Builder_Order.cs:227-234
+\* Query.OrderBy / OrderByDescending(expr, condition: true) — Builder_Order.cs:243-250
 EntityOrderByTrue ==
     /\ entState' = "active"
     /\ entFlag' = FALSE
@@ -79,7 +82,7 @@ EntityOrderByTrue ==
                    grpStage, grpResOrdState, grpResOrdFlag, grpResOrdBranchState, grpResOrdBranchFlag,
                    orphanEmitted, activeDropped>>
 
-\* Query.OrderBy / OrderByDescending(expr, condition: false) — Builder_Order.cs:236
+\* Query.OrderBy / OrderByDescending(expr, condition: false) — Builder_Order.cs:252
 EntityOrderByFalse ==
     /\ entState' = "discarded"
     /\ entFlag' = TRUE
@@ -87,7 +90,7 @@ EntityOrderByFalse ==
                    grpStage, grpResOrdState, grpResOrdFlag, grpResOrdBranchState, grpResOrdBranchFlag,
                    orphanEmitted, activeDropped>>
 
-\* ent = ent.ThenBy / ThenByDescending(expr, condition: true) — Builder_Order.cs:263-271
+\* ent = ent.ThenBy / ThenByDescending(expr, condition: true) — Builder_Order.cs:279-287
 EntityThenByTrue ==
     /\ entState \in {"active", "discarded"}
     /\ LET isDiscarded == entFlag
@@ -98,7 +101,7 @@ EntityThenByTrue ==
     /\ UNCHANGED <<entState, projStage, projOrdState, projOrdFlag, projOrdBranchState, projOrdBranchFlag,
                    grpStage, grpResOrdState, grpResOrdFlag, grpResOrdBranchState, grpResOrdBranchFlag>>
 
-\* ent = ent.ThenBy / ThenByDescending(expr, condition: false) — Builder_Order.cs:263-271
+\* ent = ent.ThenBy / ThenByDescending(expr, condition: false) — Builder_Order.cs:279-287
 EntityThenByFalse ==
     /\ entState \in {"active", "discarded"}
     /\ entState' = "discarded"
@@ -109,7 +112,7 @@ EntityThenByFalse ==
 
 \* ---- Staged Select / SelectMany entry & post-projection ordering (OrderedProjectedSpecificationBuilder) ----
 
-\* Query.Select(selector) / Query.SelectMany(selector) — Builder_Select.cs:15-42
+\* Query.Select(selector) / Query.SelectMany(selector) — Builder_Select.cs:14-43
 \* Enters "projected" stage (IProjectedSpecificationBuilder). Monotonic in full mode so calling Select
 \* on another handle/spec leaves already-projected handles intact while letting clobber mutations fire.
 SelectOrSelectMany ==
@@ -118,7 +121,7 @@ SelectOrSelectMany ==
                    grpStage, grpResOrdState, grpResOrdFlag, grpResOrdBranchState, grpResOrdBranchFlag,
                    orphanEmitted, activeDropped>>
 
-\* Fluent handoff: ent.Select(selector) / ent.SelectMany(selector) — Builder_Select.cs:15-42
+\* Fluent handoff: ent.Select(selector) / ent.SelectMany(selector) — Builder_Select.cs:14-43
 \* Allocates a fresh ProjectedSpecificationBuilder, ignoring entFlag and leaving ent untouched.
 SelectFromEntity ==
     /\ entState \in {"active", "discarded"}
@@ -127,7 +130,7 @@ SelectFromEntity ==
                    grpStage, grpResOrdState, grpResOrdFlag, grpResOrdBranchState, grpResOrdBranchFlag,
                    orphanEmitted, activeDropped>>
 
-\* proj.OrderBy / OrderByDescending(expr, condition: true) — Builder_OrderResult.cs:142-158
+\* proj.OrderBy / OrderByDescending(expr, condition: true) — Builder_OrderResult.cs:133-149
 \* Always allocates new OrderedProjectedSpecificationBuilder(spec, isChainDiscarded: false).
 ProjectedOrderByTrue ==
     /\ projStage = "projected"
@@ -137,7 +140,7 @@ ProjectedOrderByTrue ==
                    grpStage, grpResOrdState, grpResOrdFlag, grpResOrdBranchState, grpResOrdBranchFlag,
                    orphanEmitted, activeDropped>>
 
-\* proj.OrderBy / OrderByDescending(expr, condition: false) — Builder_OrderResult.cs:142-158
+\* proj.OrderBy / OrderByDescending(expr, condition: false) — Builder_OrderResult.cs:133-149
 \* Always allocates new OrderedProjectedSpecificationBuilder(spec, isChainDiscarded: true).
 ProjectedOrderByFalse ==
     /\ projStage = "projected"
@@ -147,7 +150,7 @@ ProjectedOrderByFalse ==
                    grpStage, grpResOrdState, grpResOrdFlag, grpResOrdBranchState, grpResOrdBranchFlag,
                    orphanEmitted, activeDropped>>
 
-\* projOrd = projOrd.ThenBy / ThenByDescending(expr, condition: true) — Builder_OrderResult.cs:160-179
+\* projOrd = projOrd.ThenBy / ThenByDescending(expr, condition: true) — Builder_OrderResult.cs:151-170
 ProjectedThenByTrue ==
     /\ projOrdState \in {"active", "discarded"}
     /\ LET isDiscarded == projOrdFlag
@@ -158,7 +161,7 @@ ProjectedThenByTrue ==
     /\ UNCHANGED <<entState, entFlag, projStage, projOrdState, projOrdBranchState, projOrdBranchFlag,
                    grpStage, grpResOrdState, grpResOrdFlag, grpResOrdBranchState, grpResOrdBranchFlag>>
 
-\* projOrd = projOrd.ThenBy / ThenByDescending(expr, condition: false) — Builder_OrderResult.cs:160-179
+\* projOrd = projOrd.ThenBy / ThenByDescending(expr, condition: false) — Builder_OrderResult.cs:151-170
 ProjectedThenByFalse ==
     /\ projOrdState \in {"active", "discarded"}
     /\ projOrdState' = "discarded"
