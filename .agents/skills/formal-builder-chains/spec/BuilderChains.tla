@@ -8,7 +8,7 @@
 \*   - src/OpenSpecification/Builders/Builder_GroupBy.cs (GroupBy / Having / Skip / Take / grouped OrderBy / ThenBy)
 \*   - src/OpenSpecification/Specification.cs (Query factory)
 \*
-\* Sync commit: 17cb54077ea87475a0e7b0f38848d0d691e8fc27
+\* Sync commit: 75334aafe389ca650339c36763ddd2dee1d9f45d
 \*
 \* Each caller handle (primary Include, branched Include, primary entity OrderBy,
 \* branched entity OrderBy, primary grouped OrderBy, and branched/sibling grouped
@@ -163,7 +163,7 @@ ContinueIncBranchFalse ==
                    ordBranchState, ordBranchFlag, hasGroupBy, grpOrdState, grpOrdFlag,
                    grpOrdBranchState, grpOrdBranchFlag, orphanEmitted, activeDropped>>
 
-\* Query.OrderBy / OrderByDescending(expr, condition: true) — Builder_Order.cs:227-234, 245-252
+\* Query.OrderBy / OrderByDescending(expr, condition: true) — Builder_Order.cs:243-250, 261-268
 OrderByTrue ==
     /\ ordState' = "active"
     /\ ordFlag' = FALSE
@@ -171,7 +171,7 @@ OrderByTrue ==
                    ordBranchState, ordBranchFlag, hasGroupBy, grpOrdState, grpOrdFlag,
                    grpOrdBranchState, grpOrdBranchFlag, orphanEmitted, activeDropped>>
 
-\* Query.OrderBy / OrderByDescending(expr, condition: false) — Builder_Order.cs:236, 254
+\* Query.OrderBy / OrderByDescending(expr, condition: false) — Builder_Order.cs:252, 270
 OrderByFalse ==
     /\ ordState' = "discarded"
     /\ ordFlag' = TRUE
@@ -179,7 +179,7 @@ OrderByFalse ==
                    ordBranchState, ordBranchFlag, hasGroupBy, grpOrdState, grpOrdFlag,
                    grpOrdBranchState, grpOrdBranchFlag, orphanEmitted, activeDropped>>
 
-\* Fluent handoff: inc.OrderBy(expr, condition: true) — Builder_Order.cs:227-234, 245-252
+\* Fluent handoff: inc.OrderBy(expr, condition: true) — Builder_Order.cs:243-250, 261-268
 \* Reuses existing builder only when IsChainDiscarded == false; otherwise allocates a fresh active builder.
 OrderByTrueFromInclude ==
     /\ incState \in {"active", "discarded"}
@@ -189,7 +189,7 @@ OrderByTrueFromInclude ==
                    ordBranchState, ordBranchFlag, hasGroupBy, grpOrdState, grpOrdFlag,
                    grpOrdBranchState, grpOrdBranchFlag, orphanEmitted, activeDropped>>
 
-\* Fluent handoff: inc.OrderBy(expr, condition: false) — Builder_Order.cs:236, 254
+\* Fluent handoff: inc.OrderBy(expr, condition: false) — Builder_Order.cs:252, 270
 \* Allocates a fresh discarded SpecificationBuilder; inc's flag is unchanged.
 OrderByFalseFromInclude ==
     /\ incState \in {"active", "discarded"}
@@ -199,7 +199,7 @@ OrderByFalseFromInclude ==
                    ordBranchState, ordBranchFlag, hasGroupBy, grpOrdState, grpOrdFlag,
                    grpOrdBranchState, grpOrdBranchFlag, orphanEmitted, activeDropped>>
 
-\* ord = ord.ThenBy / ThenByDescending(expr, condition: true) — Builder_Order.cs:263-271, 280-288
+\* ord = ord.ThenBy / ThenByDescending(expr, condition: true) — Builder_Order.cs:279-287, 296-304
 ThenByTrue ==
     /\ ordState \in {"active", "discarded"}
     /\ LET isDiscarded == ordFlag
@@ -211,7 +211,7 @@ ThenByTrue ==
                    ordState, ordBranchState, ordBranchFlag,
                    hasGroupBy, grpOrdState, grpOrdFlag, grpOrdBranchState, grpOrdBranchFlag>>
 
-\* ord = ord.ThenBy / ThenByDescending(expr, condition: false) — Builder_Order.cs:263-271, 280-288
+\* ord = ord.ThenBy / ThenByDescending(expr, condition: false) — Builder_Order.cs:279-287, 296-304
 ThenByFalse ==
     /\ ordState \in {"active", "discarded"}
     /\ ordState' = "discarded"
@@ -296,7 +296,7 @@ GroupByFromOrder ==
                    grpOrdState, grpOrdFlag, grpOrdBranchState, grpOrdBranchFlag,
                    orphanEmitted, activeDropped>>
 
-\* grp.OrderBy / OrderByDescending(expr, condition: true) — Builder_GroupBy.cs:89-144, 322-339
+\* grp.OrderBy / OrderByDescending(expr, condition: true) — Builder_GroupBy.cs:123-178, 356-373
 \* AddGroupOrderStart always allocates a fresh OrderedGroupedSpecificationBuilder(spec, plan, isChainDiscarded: false).
 GroupOrderByTrue ==
     /\ hasGroupBy
@@ -306,7 +306,7 @@ GroupOrderByTrue ==
                    ordState, ordFlag, ordBranchState, ordBranchFlag,
                    hasGroupBy, grpOrdBranchState, grpOrdBranchFlag, orphanEmitted, activeDropped>>
 
-\* grp.OrderBy / OrderByDescending(expr, condition: false) — Builder_GroupBy.cs:89-144, 322-339
+\* grp.OrderBy / OrderByDescending(expr, condition: false) — Builder_GroupBy.cs:123-178, 356-373
 \* Allocates a fresh OrderedGroupedSpecificationBuilder(spec, plan, isChainDiscarded: true).
 GroupOrderByFalse ==
     /\ hasGroupBy
@@ -316,7 +316,7 @@ GroupOrderByFalse ==
                    ordState, ordFlag, ordBranchState, ordBranchFlag,
                    hasGroupBy, grpOrdBranchState, grpOrdBranchFlag, orphanEmitted, activeDropped>>
 
-\* grpOrd = grpOrd.ThenBy / ThenByDescending(expr, condition: true) — Builder_GroupBy.cs:157-212, 341-361
+\* grpOrd = grpOrd.ThenBy / ThenByDescending(expr, condition: true) — Builder_GroupBy.cs:191-246, 375-395
 GroupThenByTrue ==
     /\ grpOrdState \in {"active", "discarded"}
     /\ LET isDiscarded == grpOrdFlag
@@ -328,7 +328,7 @@ GroupThenByTrue ==
                    ordState, ordFlag, ordBranchState, ordBranchFlag,
                    hasGroupBy, grpOrdState, grpOrdBranchState, grpOrdBranchFlag>>
 
-\* grpOrd = grpOrd.ThenBy / ThenByDescending(expr, condition: false) — Builder_GroupBy.cs:341-361
+\* grpOrd = grpOrd.ThenBy / ThenByDescending(expr, condition: false) — Builder_GroupBy.cs:375-395
 GroupThenByFalse ==
     /\ grpOrdState \in {"active", "discarded"}
     /\ grpOrdState' = "discarded"
@@ -362,7 +362,7 @@ BranchGroupThenByFalse ==
                    hasGroupBy, grpOrdState, grpOrdFlag, orphanEmitted, activeDropped>>
 
 \* Sibling grouped chain: grpOrdBranch = grp.OrderBy(expr, true) or grpOrd.OrderBy(expr, true)
-\* Builder_GroupBy.cs:89-144, 322-339 always allocates a fresh OrderedGroupedSpecificationBuilder;
+\* Builder_GroupBy.cs:123-178, 356-373 always allocates a fresh OrderedGroupedSpecificationBuilder;
 \* saved grpOrd remains untouched.
 SiblingGroupOrderByTrue ==
     /\ hasGroupBy
@@ -405,7 +405,7 @@ ContinueGrpOrdBranchFalse ==
                    hasGroupBy, grpOrdState, grpOrdFlag, orphanEmitted, activeDropped>>
 
 \* Stage transition: var g = grpOrd.Having(pred, condition) (or Skip/Take on IGroupedSpecificationBuilder)
-\* Builder_GroupBy.cs:59-76, 242-298 returns a fresh GroupedSpecificationBuilder (stripping
+\* Builder_GroupBy.cs:93-110, 276-332 returns a fresh GroupedSpecificationBuilder (stripping
 \* OrderedGroupedSpecificationBuilder) so ThenBy cannot be called on g; retires primary fluent handle
 \* while staying in the grouped stage (hasGroupBy) and leaving any saved grpOrdBranch untouched.
 GroupHavingFromOrdered ==
