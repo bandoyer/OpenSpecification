@@ -64,6 +64,6 @@ Preconditions:
 
 - Remove the template's `.cs` files before copying either file, so only one file holds top-level statements (avoids CS8802).
 - The driver uses its own database (`VerifySpecificationTypedOrderingEFCore`) and drops it in `finally`. The probe opens no connection.
-- The seed's Guids differ in their first and last byte groups so SQL Server's `uniqueidentifier` order and .NET's `Guid` order agree; a seed with Guids differing in one group only would make SQL and in-memory orders differ for reasons outside the library.
+- SQL Server orders `uniqueidentifier` by its last byte group first, while .NET's `Guid` compares its first group first. The seed's Guids increase in both their first and last groups, so the two orders agree; Guids whose first and last groups increase in opposite directions sort in opposite orders on SQL Server and in memory, for reasons outside the library.
 - The probe compiles against trees before #131 (`feature-drivers.tsv` baseline `3952457`); the driver does not.
 - A standalone `net10.0` consumer restoring `Microsoft.EntityFrameworkCore.SqlServer 10.0.14` reports transitive `NU1903` advisories for `System.Security.Cryptography.Pkcs 9.0.11` (`warnings: 2`); the `net11.0` consumer reports 0.

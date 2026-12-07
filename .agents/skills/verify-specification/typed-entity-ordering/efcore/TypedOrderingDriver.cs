@@ -32,8 +32,8 @@ void Check(string name, bool condition, string detail = "")
     }
 }
 
-// Guids differ in both their first and last byte groups, so SQL Server's uniqueidentifier order and .NET's
-// Guid order agree. Names sort the same under SQL Server's default collation and ordinal comparison.
+// Guids increase in both their first and last byte groups, so SQL Server's uniqueidentifier order (last group
+// first) and .NET's Guid order (first group first) agree. Names sort the same under SQL Server's default collation and ordinal comparison.
 var seed = OrderingSeed.Items();
 
 await using (var setup = new OrderingContext(options))
