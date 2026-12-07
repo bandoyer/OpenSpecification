@@ -1,4 +1,4 @@
-// ACCEPT-CODES: CS0144, CS1061, CS1729, CS0029, CS0266, CS1662, CS0305
+// ACCEPT-CODES: CS0144, CS0266, CS1061
 using System.Linq.Expressions;
 using OpenSpecification;
 
