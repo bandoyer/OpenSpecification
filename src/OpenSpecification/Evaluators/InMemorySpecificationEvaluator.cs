@@ -277,14 +277,14 @@ public class InMemorySpecificationEvaluator : IInMemorySpecificationEvaluator
         if (isDistinct)
         {
             return specification.Selector is not null
-                ? criteria.Select(specification.Selector.Compile()).Distinct().Count()
-                : criteria.SelectMany(specification.SelectorMany!.Compile()).Distinct().Count();
+                ? criteria.Select(ProjectionSelectors.Selector(specification)).Distinct().Count()
+                : criteria.SelectMany(ProjectionSelectors.SelectorMany(specification)).Distinct().Count();
         }
 
         // As EF Core's count, a Select counts the entities without running its selector.
         return specification.SelectorMany is null
             ? criteria.Count()
-            : criteria.SelectMany(specification.SelectorMany.Compile()).Count();
+            : criteria.SelectMany(ProjectionSelectors.SelectorMany(specification)).Count();
     }
 
     // The in-memory twin of EF Core's PagedQuery.AnyAsync: whether CountProjected would be greater than zero, without
@@ -303,7 +303,7 @@ public class InMemorySpecificationEvaluator : IInMemorySpecificationEvaluator
 
         return specification.SelectorMany is null
             ? criteria.Any()
-            : criteria.SelectMany(specification.SelectorMany.Compile()).Any();
+            : criteria.SelectMany(ProjectionSelectors.SelectorMany(specification)).Any();
     }
 
     // The checks a non-grouped projection's evaluation runs, so a count fails as a list would.

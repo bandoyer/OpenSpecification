@@ -141,6 +141,43 @@ public class ProjectionSelectorCacheTests
         Expression<Func<Person, string>>? ISpecification<Person, string>.Selector => x => x.Name.ToUpperInvariant();
     }
 
+    // InMemoryRepository<T>'s projected CountAsync and AnyAsync (#134) count through the same cached delegate.
+    [Fact]
+    public async System.Threading.Tasks.Task RepositoryCountAndAny_UseTheCachedSelectorMany_AndFollowAReassignment()
+    {
+        var repository = new OpenSpecification.Testing.InMemoryRepository<Person>(_people, x => x.Id);
+        var spec = new Specification<Person, string>();
+        spec.Query.SelectMany(x => x.Tags);
+
+        (await repository.CountAsync(spec)).Should().Be(5);
+        (await repository.AnyAsync(spec)).Should().BeTrue();
+        var cached = CachedDelegate(spec, "_compiledSelectorMany");
+        cached.Should().NotBeNull().And.BeSameAs(ProjectionSelectors.SelectorMany(spec));
+
+        spec.Query.SelectMany(x => x.Tags.Where(t => t == "c"));
+        (await repository.CountAsync(spec)).Should().Be(1);
+        CachedDelegate(spec, "_compiledSelectorMany").Should().NotBeSameAs(cached);
+    }
+
+    [Fact]
+    public async System.Threading.Tasks.Task RepositoryCount_GivenDistinctSelect_UsesTheCachedSelector()
+    {
+        var repository = new OpenSpecification.Testing.InMemoryRepository<Person>(_people, x => x.Id);
+        var spec = new Specification<Person, int>();
+        spec.Query.Select(x => x.Name.Length).Distinct();
+
+        (await repository.CountAsync(spec)).Should().Be(1);
+        CachedDelegate(spec, "_compiledSelector").Should().NotBeNull().And.BeSameAs(ProjectionSelectors.Selector(spec));
+    }
+
+    private static object? CachedDelegate(object spec, string field)
+    {
+        var tuple = typeof(Specification<,>).MakeGenericType(spec.GetType().GetGenericArguments())
+            .GetField(field, System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+            .GetValue(spec);
+        return tuple?.GetType().GetProperty("Item2")!.GetValue(tuple);
+    }
+
     private sealed class ReimplementedSelectorManySpec : Specification<Person, string>, ISpecification<Person, string>
     {
         Expression<Func<Person, IEnumerable<string>>>? ISpecification<Person, string>.SelectorMany => x => x.Tags.Select(t => t + "!");
