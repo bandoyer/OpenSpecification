@@ -92,7 +92,7 @@ public abstract class ContextFactoryRepositoryBaseOfT<TEntity, TContext> : IRepo
     public async Task<int> CountAsync(ISpecification<TEntity> specification, CancellationToken cancellationToken = default)
     {
         await using var dbContext = _dbContextFactory.CreateDbContext();
-        return await ApplySpecification(specification, dbContext, true).CountAsync(cancellationToken);
+        return await ApplySpecification(specification, dbContext, SpecificationEvaluationStage.CriteriaOnly).CountAsync(cancellationToken);
     }
 
     /// <inheritdoc/>
@@ -106,7 +106,7 @@ public abstract class ContextFactoryRepositoryBaseOfT<TEntity, TContext> : IRepo
     public async Task<bool> AnyAsync(ISpecification<TEntity> specification, CancellationToken cancellationToken = default)
     {
         await using var dbContext = _dbContextFactory.CreateDbContext();
-        return await ApplySpecification(specification, dbContext, true).AnyAsync(cancellationToken);
+        return await ApplySpecification(specification, dbContext, SpecificationEvaluationStage.CriteriaOnly).AnyAsync(cancellationToken);
     }
 
     /// <inheritdoc/>
@@ -138,7 +138,7 @@ public abstract class ContextFactoryRepositoryBaseOfT<TEntity, TContext> : IRepo
     {
         specification.EnsurePageable(filter, PaginationSettings);
         await using var dbContext = _dbContextFactory.CreateDbContext();
-        return await PagedQuery.ToPagedResultAsync(ApplySpecification(specification, dbContext, true), ApplySpecification(specification, dbContext), filter, PaginationSettings, cancellationToken);
+        return await PagedQuery.ToPagedResultAsync(ApplySpecification(specification, dbContext, SpecificationEvaluationStage.CriteriaOnly), ApplySpecification(specification, dbContext), filter, PaginationSettings, cancellationToken);
     }
 
     /// <summary>
@@ -166,7 +166,7 @@ public abstract class ContextFactoryRepositoryBaseOfT<TEntity, TContext> : IRepo
     {
         specification.EnsurePageable(filter, PaginationSettings);
         await using var dbContext = _dbContextFactory.CreateDbContext();
-        return await PagedQuery.ToPagedResultAsync(ApplySpecification(specification, dbContext, true), ApplySpecification(specification, dbContext), specification, filter, PaginationSettings, cancellationToken);
+        return await PagedQuery.ToPagedResultAsync(ApplySpecification(specification, dbContext, SpecificationEvaluationStage.CriteriaOnly), ApplySpecification(specification, dbContext), specification, filter, PaginationSettings, cancellationToken);
     }
 
     /// <inheritdoc/>
@@ -346,11 +346,11 @@ public abstract class ContextFactoryRepositoryBaseOfT<TEntity, TContext> : IRepo
     /// </summary>
     /// <param name="specification">The encapsulated query logic.</param>
     /// <param name="dbContext">The DbContext instance.</param>
-    /// <param name="evaluateCriteriaOnly">It ignores pagination and evaluators that don't affect Count.</param>
+    /// <param name="stage">The evaluation stage controlling which partial evaluators participate.</param>
     /// <returns>The filtered entities as an <see cref="IQueryable{T}"/>.</returns>
-    protected virtual IQueryable<TEntity> ApplySpecification(ISpecification<TEntity> specification, TContext dbContext, bool evaluateCriteriaOnly = false)
+    protected virtual IQueryable<TEntity> ApplySpecification(ISpecification<TEntity> specification, TContext dbContext, SpecificationEvaluationStage stage = SpecificationEvaluationStage.Full)
     {
-        return _specificationEvaluator.GetQuery(dbContext.Set<TEntity>().AsQueryable(), specification, evaluateCriteriaOnly);
+        return _specificationEvaluator.GetQuery(dbContext.Set<TEntity>().AsQueryable(), specification, stage);
     }
 
     /// <summary>

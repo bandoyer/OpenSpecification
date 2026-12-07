@@ -6,6 +6,13 @@
 public interface IInMemoryEvaluator
 {
     /// <summary>
+    /// Returns whether this evaluator participates in the given <paramref name="stage"/>.
+    /// </summary>
+    /// <param name="stage">The evaluation stage being executed.</param>
+    /// <returns><see langword="true"/> if this evaluator should run in <paramref name="stage"/>; otherwise, <see langword="false"/>.</returns>
+    bool AppliesTo(SpecificationEvaluationStage stage);
+
+    /// <summary>
     /// Evaluates the given specification on the provided enumerable source.
     /// </summary>
     /// <typeparam name="T">The type of the entity.</typeparam>

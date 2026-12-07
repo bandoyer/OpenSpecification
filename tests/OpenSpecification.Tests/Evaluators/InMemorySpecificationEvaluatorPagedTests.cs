@@ -740,6 +740,8 @@ public class InMemorySpecificationEvaluatorPagedTests
 
     private sealed class G1OnlyEvaluator : IInMemoryEvaluator
     {
+        public bool AppliesTo(SpecificationEvaluationStage stage) => true;
+
         public IEnumerable<T> Evaluate<T>(IEnumerable<T> query, ISpecification<T> specification)
             => query.Where(item => item is not Customer c || c.Group == "G1");
     }

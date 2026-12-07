@@ -176,18 +176,18 @@ public class ContextFactoryRepository_BulkOperationsTests(TestFactory factory) :
         protected override IQueryable<Country> ApplySpecification(
             ISpecification<Country> specification,
             TestDbContext dbContext,
-            bool evaluateCriteriaOnly = false)
-            => base.ApplySpecification(specification, dbContext, evaluateCriteriaOnly).Where(x => x.Name != "Protected");
+            SpecificationEvaluationStage stage = SpecificationEvaluationStage.Full)
+            => base.ApplySpecification(specification, dbContext, stage).Where(x => x.Name != "Protected");
     }
 
     private sealed class RecordingEvaluator : SpecificationEvaluator
     {
         public int Calls { get; private set; }
 
-        public override IQueryable<T> GetQuery<T>(IQueryable<T> query, ISpecification<T> specification, bool evaluateCriteriaOnly = false)
+        public override IQueryable<T> GetQuery<T>(IQueryable<T> query, ISpecification<T> specification, SpecificationEvaluationStage stage = SpecificationEvaluationStage.Full)
         {
             Calls++;
-            return base.GetQuery(query, specification, evaluateCriteriaOnly);
+            return base.GetQuery(query, specification, stage);
         }
     }
 }

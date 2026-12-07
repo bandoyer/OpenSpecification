@@ -287,7 +287,7 @@ public class SpecificationEvaluatorTests(TestFactory factory) : IntegrationTest(
             .Skip(1)
             .Take(10);
 
-        var actual = _evaluator.GetQuery(DbContext.Stores, spec, true)
+        var actual = _evaluator.GetQuery(DbContext.Stores, spec, SpecificationEvaluationStage.CriteriaOnly)
             .ToQueryString();
 
         var expected = DbContext.Stores
@@ -460,8 +460,8 @@ public class SpecificationEvaluatorTests(TestFactory factory) : IntegrationTest(
         var projectionSpec = new Specification<Store, string?>();
         projectionSpec.Query.Where(x => x.Id > 0).Distinct().Select(x => x.Name);
 
-        var entitySql = _evaluator.GetQuery(DbContext.Stores, entitySpec, evaluateCriteriaOnly: true).ToQueryString();
-        var projectionSql = _evaluator.GetQuery(DbContext.Stores, (ISpecification<Store>)projectionSpec, evaluateCriteriaOnly: true).ToQueryString();
+        var entitySql = _evaluator.GetQuery(DbContext.Stores, entitySpec, SpecificationEvaluationStage.CriteriaOnly).ToQueryString();
+        var projectionSql = _evaluator.GetQuery(DbContext.Stores, (ISpecification<Store>)projectionSpec, SpecificationEvaluationStage.CriteriaOnly).ToQueryString();
 
         entitySql.Should().Contain("DISTINCT");
         projectionSql.Should().NotContain("DISTINCT");
@@ -544,13 +544,120 @@ public class SpecificationEvaluatorTests(TestFactory factory) : IntegrationTest(
 
         // Criteria-only evaluation (CountAsync) must still exclude non-criteria evaluators.
         calls.Clear();
-        evaluator.GetQuery(DbContext.Companies, (ISpecification<Company>)orderedSpec, evaluateCriteriaOnly: true);
+        evaluator.GetQuery(DbContext.Companies, (ISpecification<Company>)orderedSpec, SpecificationEvaluationStage.CriteriaOnly);
         calls.Should().Equal("trailing");
+    }
+
+    [Fact]
+    public void BuiltInEfCoreEvaluators_ReportExpectedStageParticipation()
+    {
+        IEvaluator[] allStageEvaluators =
+        [
+            SearchEvaluator.Instance,
+            AsNoTrackingEvaluator.Instance,
+            AsNoTrackingWithIdentityResolutionEvaluator.Instance,
+            AsTrackingEvaluator.Instance,
+            IgnoreQueryFiltersEvaluator.Instance,
+            IgnoreAutoIncludesEvaluator.Instance,
+            AsSplitQueryEvaluator.Instance,
+            QueryTagEvaluator.Instance,
+        ];
+
+        foreach (var evaluator in allStageEvaluators)
+        {
+            evaluator.AppliesTo(SpecificationEvaluationStage.Full).Should().BeTrue();
+            evaluator.AppliesTo(SpecificationEvaluationStage.CriteriaOnly).Should().BeTrue();
+            evaluator.AppliesTo(SpecificationEvaluationStage.ProjectionInput).Should().BeTrue();
+            evaluator.AppliesTo((SpecificationEvaluationStage)99).Should().BeFalse();
+        }
+
+        foreach (var includeEvaluator in new IEvaluator[] { IncludeEvaluator.Instance, IncludeStringEvaluator.Instance })
+        {
+            includeEvaluator.AppliesTo(SpecificationEvaluationStage.Full).Should().BeTrue();
+            includeEvaluator.AppliesTo(SpecificationEvaluationStage.CriteriaOnly).Should().BeFalse();
+            includeEvaluator.AppliesTo(SpecificationEvaluationStage.ProjectionInput).Should().BeTrue();
+            includeEvaluator.AppliesTo((SpecificationEvaluationStage)99).Should().BeFalse();
+        }
+    }
+
+    [Fact]
+    public void SpecificationEvaluator_HasNoThreadStaticFieldsOrProjectionInputShims()
+    {
+        const System.Reflection.BindingFlags allFlags =
+            System.Reflection.BindingFlags.Public
+            | System.Reflection.BindingFlags.NonPublic
+            | System.Reflection.BindingFlags.Static
+            | System.Reflection.BindingFlags.Instance;
+
+        typeof(SpecificationEvaluator).GetFields(allFlags)
+            .Should()
+            .NotContain(f => f.GetCustomAttributes(typeof(ThreadStaticAttribute), false).Length > 0
+                || f.Name == "_projectionInputSpecification");
+
+        typeof(SpecificationEvaluator).GetMethods(allFlags)
+            .Should()
+            .NotContain(m => m.Name == "EvaluateProjectionInput" || m.Name == "IsDeferredProjectionTailEvaluator");
+    }
+
+    [Fact]
+    public void GetQuery_ThrowsArgumentOutOfRangeException_GivenInvalidStage()
+    {
+        var spec = new Specification<Store>();
+        spec.Query.Where(x => x.Id > 0);
+
+        var act = () => _evaluator.GetQuery(DbContext.Stores, spec, (SpecificationEvaluationStage)99);
+
+        act.Should().Throw<ArgumentOutOfRangeException>()
+            .WithParameterName("stage");
+    }
+
+    [Fact]
+    public void ReentrantGetQueryOverride_PreservesOuterProjectionInputStage()
+    {
+        var evaluator = new ReentrantStageEvaluator();
+        var spec = new Specification<Store, string?>();
+        spec.Query.Where(s => s.Id > 0).Skip(1).Take(2).Select(s => s.Name);
+        spec.Query.OrderByResult(name => name);
+
+        var actual = evaluator.GetQuery(DbContext.Stores, spec).ToQueryString();
+        var expected = DbContext.Stores
+            .Where(s => s.Id > 0)
+            .Select(s => s.Name)
+            .OrderBy(name => name)
+            .Skip(1)
+            .Take(2)
+            .ToQueryString();
+
+        actual.Should().Be(expected);
+        evaluator.ObservedStages.Should().Equal(
+            SpecificationEvaluationStage.ProjectionInput,
+            SpecificationEvaluationStage.Full,
+            SpecificationEvaluationStage.CriteriaOnly);
+    }
+
+    private sealed class ReentrantStageEvaluator : SpecificationEvaluator
+    {
+        private bool _nestedInvoked;
+        public List<SpecificationEvaluationStage> ObservedStages { get; } = [];
+
+        public override IQueryable<T> GetQuery<T>(IQueryable<T> query, ISpecification<T> specification, SpecificationEvaluationStage stage = SpecificationEvaluationStage.Full)
+        {
+            ObservedStages.Add(stage);
+            if (!_nestedInvoked && stage == SpecificationEvaluationStage.ProjectionInput)
+            {
+                _nestedInvoked = true;
+                _ = GetQuery(query, specification, SpecificationEvaluationStage.Full);
+                _ = GetQuery(query, specification, SpecificationEvaluationStage.CriteriaOnly);
+            }
+
+            return base.GetQuery(query, specification, stage);
+        }
     }
 
     private sealed class RecordingNonCriteriaEvaluator(string name, List<string> calls) : IEvaluator
     {
-        public bool IsCriteriaEvaluator => false;
+        public bool AppliesTo(SpecificationEvaluationStage stage)
+            => stage is SpecificationEvaluationStage.Full or SpecificationEvaluationStage.ProjectionInput;
 
         public IQueryable<T> GetQuery<T>(IQueryable<T> query, ISpecification<T> specification) where T : class
         {
@@ -561,7 +668,7 @@ public class SpecificationEvaluatorTests(TestFactory factory) : IntegrationTest(
 
     private sealed class RecordingCriteriaEvaluator(string name, List<string> calls) : IEvaluator
     {
-        public bool IsCriteriaEvaluator => true;
+        public bool AppliesTo(SpecificationEvaluationStage stage) => true;
 
         public IQueryable<T> GetQuery<T>(IQueryable<T> query, ISpecification<T> specification) where T : class
         {
@@ -572,13 +679,13 @@ public class SpecificationEvaluatorTests(TestFactory factory) : IntegrationTest(
 
     private sealed class TenantFilteringEvaluator : SpecificationEvaluator
     {
-        public override IQueryable<T> GetQuery<T>(IQueryable<T> query, ISpecification<T> specification, bool evaluateCriteriaOnly = false)
+        public override IQueryable<T> GetQuery<T>(IQueryable<T> query, ISpecification<T> specification, SpecificationEvaluationStage stage = SpecificationEvaluationStage.Full)
         {
             if (typeof(T) == typeof(Country))
             {
                 query = ((IQueryable<Country>)query).Where(c => c.Name == "tenant").Cast<T>();
             }
-            return base.GetQuery(query, specification, evaluateCriteriaOnly);
+            return base.GetQuery(query, specification, stage);
         }
     }
 

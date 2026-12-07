@@ -11,14 +11,24 @@ The evaluation of specifications is handled by the `SpecificationEvaluator`, whi
 
 1. Create a Custom Partial Evaluator
 
-Define your partial evaluator by implementing the `IEvaluator` interface. Most evaluators are stateless, so you might want to expose them as singleton instances to reduce allocations.
+Define your partial evaluator by implementing `IEvaluator` (for `IQueryable<T>` / EF Core) and/or `IInMemoryEvaluator` (for in-memory evaluation). Each partial evaluator declares which `SpecificationEvaluationStage` values it participates in via `AppliesTo(SpecificationEvaluationStage stage)`:
+
+- `SpecificationEvaluationStage.Full`: full entity evaluation (criteria, includes, distinct, ordering, pagination, and query-shaping flags).
+- `SpecificationEvaluationStage.CriteriaOnly`: criteria and query-shaping flags only (`CountAsync`, `AnyAsync`, paged total counts, and pre-`GroupBy` inputs).
+- `SpecificationEvaluationStage.ProjectionInput`: pre-projection entity input before `Select`/`SelectMany` when `Distinct`, post-projection ordering, and pagination are deferred until after projection (includes and query-shaping flags still run; entity `Distinct`, `OrderBy`, and `Skip`/`Take` do not).
+
+Most evaluators are stateless, so you might want to expose them as singleton instances to reduce allocations.
 
 ```csharp
 public class MyPartialEvaluator : IEvaluator
 {
     private MyPartialEvaluator() { }
     public static MyPartialEvaluator Instance { get; } = new MyPartialEvaluator();
-    public bool IsCriteriaEvaluator { get; } = true;
+
+    public bool AppliesTo(SpecificationEvaluationStage stage)
+        => stage is SpecificationEvaluationStage.Full
+            or SpecificationEvaluationStage.CriteriaOnly
+            or SpecificationEvaluationStage.ProjectionInput;
 
     public IQueryable<T> GetQuery<T>(IQueryable<T> query, ISpecification<T> specification) where T : class
     {
@@ -27,6 +37,10 @@ public class MyPartialEvaluator : IEvaluator
     }
 }
 ```
+
+> **Migrating from v10**: v11 replaces `IEvaluator.IsCriteriaEvaluator` with `AppliesTo(SpecificationEvaluationStage stage)` on both `IEvaluator` and `IInMemoryEvaluator`, and replaces `bool evaluateCriteriaOnly = false` on `ISpecificationEvaluator.GetQuery<T>`, `SpecificationEvaluator.GetQuery<T>`, `RepositoryBase<T>.ApplySpecification`, and `ContextFactoryRepositoryBaseOfT<TEntity, TContext>.ApplySpecification` with `SpecificationEvaluationStage stage = SpecificationEvaluationStage.Full`.
+> - A v10 criteria evaluator (`IsCriteriaEvaluator => true`) typically maps to `stage is SpecificationEvaluationStage.Full or SpecificationEvaluationStage.CriteriaOnly or SpecificationEvaluationStage.ProjectionInput` (or `Full or CriteriaOnly` if it must be deferred after projection, like `DistinctEvaluator`).
+> - A v10 non-criteria evaluator (`IsCriteriaEvaluator => false`) maps to `stage is SpecificationEvaluationStage.Full or SpecificationEvaluationStage.ProjectionInput` (like `IncludeEvaluator`) if it should run before `Distinct`/`OrderByResult` projections, or `stage == SpecificationEvaluationStage.Full` (like `OrderEvaluator` and `PaginationEvaluator`) if it should run only during full entity evaluation.
 
 2. Create a Custom Specification Evaluator
 

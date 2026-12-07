@@ -408,8 +408,8 @@ public class Repository_DistinctPositionalRecordPagingTests(TestFactory factory)
 
     private sealed class AlphaCompanyStoreRepository(TestDbContext context) : RepositoryBase<Store>(context)
     {
-        protected override IQueryable<Store> ApplySpecification(ISpecification<Store> specification, bool evaluateCriteriaOnly = false)
-            => SpecificationEvaluator.GetQuery(DbContext.Set<Store>().Where(s => s.Company.Name == "Alpha"), specification, evaluateCriteriaOnly);
+        protected override IQueryable<Store> ApplySpecification(ISpecification<Store> specification, SpecificationEvaluationStage stage = SpecificationEvaluationStage.Full)
+            => SpecificationEvaluator.GetQuery(DbContext.Set<Store>().Where(s => s.Company.Name == "Alpha"), specification, stage);
 
         protected override IQueryable<TResult> ApplySpecification<TResult>(ISpecification<Store, TResult> specification)
             => SpecificationEvaluator.GetQuery(DbContext.Set<Store>().Where(s => s.Company.Name == "Alpha"), specification);

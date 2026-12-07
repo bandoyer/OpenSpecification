@@ -111,7 +111,7 @@ public abstract class RepositoryBase<T> : IReadRepository<T> where T : class
     }
     public virtual async Task<int> CountAsync(ISpecification<T> specification, CancellationToken cancellationToken = default)
     {
-        return await ApplySpecification(specification, true).CountAsync(cancellationToken);
+        return await ApplySpecification(specification, SpecificationEvaluationStage.CriteriaOnly).CountAsync(cancellationToken);
     }
     public virtual async Task<int> CountAsync(CancellationToken cancellationToken = default)
     {
@@ -119,7 +119,7 @@ public abstract class RepositoryBase<T> : IReadRepository<T> where T : class
     }
     public virtual async Task<bool> AnyAsync(ISpecification<T> specification, CancellationToken cancellationToken = default)
     {
-        return await ApplySpecification(specification, true).AnyAsync(cancellationToken);
+        return await ApplySpecification(specification, SpecificationEvaluationStage.CriteriaOnly).AnyAsync(cancellationToken);
     }
     public virtual async Task<bool> AnyAsync(CancellationToken cancellationToken = default)
     {
@@ -144,7 +144,7 @@ public abstract class RepositoryBase<T> : IReadRepository<T> where T : class
     // counts and pages by hand, with the library's paging types.
     public async Task<PagedResult<TResult>> ProjectToListAsync<TResult>(ISpecification<T> specification, BaseFilter filter, CancellationToken cancellationToken)
     {
-        var count = await ApplySpecification(specification, true).CountAsync(cancellationToken);
+        var count = await ApplySpecification(specification, SpecificationEvaluationStage.CriteriaOnly).CountAsync(cancellationToken);
         var pagination = Pagination.Create(count, filter, PaginationSettings.Default);
 
         var data = await ApplySpecification(specification)
@@ -156,9 +156,9 @@ public abstract class RepositoryBase<T> : IReadRepository<T> where T : class
         return new PagedResult<TResult>(data, pagination);
     }
 
-    protected virtual IQueryable<T> ApplySpecification(ISpecification<T> specification, bool evaluateCriteriaOnly = false)
+    protected virtual IQueryable<T> ApplySpecification(ISpecification<T> specification, SpecificationEvaluationStage stage = SpecificationEvaluationStage.Full)
     {
-        return Evaluator.GetQuery(DbContext.Set<T>(), specification, evaluateCriteriaOnly);
+        return Evaluator.GetQuery(DbContext.Set<T>(), specification, stage);
     }
     protected virtual IQueryable<TResult> ApplySpecification<TResult>(ISpecification<T, TResult> specification)
     {

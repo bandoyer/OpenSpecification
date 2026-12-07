@@ -142,7 +142,7 @@ await foreach (string customerName in dbContext.Customers.AsAsyncEnumerable(name
 
 ## Bulk operations on a DbSet
 
-`OpenSpecification.EntityFrameworkCore` also adds `ExecuteDeleteAsync` and `ExecuteUpdateAsync` extensions to `DbSet<T>` that apply the full entity specification (`evaluateCriteriaOnly: false`, honoring `Where`, `Search`, `OrderBy`, `Skip`, `Take`, `IgnoreQueryFilters`, and `TagWith`, ignoring `PostProcessingAction`, and rejecting projection specifications `ISpecification<T, TResult>` with `NotSupportedException`) and run set-based SQL directly without loading entities into the change tracker.
+`OpenSpecification.EntityFrameworkCore` also adds `ExecuteDeleteAsync` and `ExecuteUpdateAsync` extensions to `DbSet<T>` that apply the full entity specification (`SpecificationEvaluationStage.Full`, honoring `Where`, `Search`, `OrderBy`, `Skip`, `Take`, `IgnoreQueryFilters`, and `TagWith`, ignoring `PostProcessingAction`, and rejecting projection specifications `ISpecification<T, TResult>` with `NotSupportedException`) and run set-based SQL directly without loading entities into the change tracker.
 
 ```csharp
 var inactiveSpec = new InactiveCustomersSpec(cutoffUtc);

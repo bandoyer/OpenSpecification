@@ -7,9 +7,12 @@ public class DistinctEvaluatorTests
     public record Customer(int Id, string Name);
 
     [Fact]
-    public void IsCriteriaEvaluator_IsTrue()
+    public void AppliesTo_MatchesFullAndCriteriaOnly()
     {
-        _evaluator.IsCriteriaEvaluator.Should().BeTrue();
+        _evaluator.AppliesTo(SpecificationEvaluationStage.Full).Should().BeTrue();
+        _evaluator.AppliesTo(SpecificationEvaluationStage.CriteriaOnly).Should().BeTrue();
+        _evaluator.AppliesTo(SpecificationEvaluationStage.ProjectionInput).Should().BeFalse();
+        _evaluator.AppliesTo((SpecificationEvaluationStage)99).Should().BeFalse();
     }
 
     [Fact]

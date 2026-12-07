@@ -5,7 +5,8 @@ public sealed class IncludeStringEvaluator : IEvaluator
     private IncludeStringEvaluator() { }
     public static IncludeStringEvaluator Instance { get; } = new();
 
-    public bool IsCriteriaEvaluator => false;
+    public bool AppliesTo(SpecificationEvaluationStage stage)
+        => stage is SpecificationEvaluationStage.Full or SpecificationEvaluationStage.ProjectionInput;
 
     /// <inheritdoc/>
     public IQueryable<T> GetQuery<T>(IQueryable<T> query, ISpecification<T> specification) where T : class

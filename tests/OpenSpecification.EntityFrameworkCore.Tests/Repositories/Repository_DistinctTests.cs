@@ -251,8 +251,8 @@ public class Repository_DistinctTests(TestFactory factory) : IntegrationTest(fac
 
     private sealed class DPrefixCountryRepository(TestDbContext context) : RepositoryBase<Country>(context)
     {
-        protected override IQueryable<Country> ApplySpecification(ISpecification<Country> specification, bool evaluateCriteriaOnly = false)
-            => SpecificationEvaluator.GetQuery(DbContext.Set<Country>().Where(c => c.Name!.StartsWith("d")), specification, evaluateCriteriaOnly);
+        protected override IQueryable<Country> ApplySpecification(ISpecification<Country> specification, SpecificationEvaluationStage stage = SpecificationEvaluationStage.Full)
+            => SpecificationEvaluator.GetQuery(DbContext.Set<Country>().Where(c => c.Name!.StartsWith("d")), specification, stage);
 
         protected override IQueryable<TResult> ApplySpecification<TResult>(ISpecification<Country, TResult> specification)
             => SpecificationEvaluator.GetQuery(DbContext.Set<Country>().Where(c => c.Name!.StartsWith("d")), specification);

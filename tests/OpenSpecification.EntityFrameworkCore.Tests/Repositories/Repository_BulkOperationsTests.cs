@@ -437,8 +437,8 @@ public class Repository_BulkOperationsTests(TestFactory factory) : IntegrationTe
             return base.SaveChangesAsync(cancellationToken);
         }
 
-        protected override IQueryable<Country> ApplySpecification(ISpecification<Country> specification, bool evaluateCriteriaOnly = false)
-            => base.ApplySpecification(specification, evaluateCriteriaOnly).Where(x => x.Name != "Protected");
+        protected override IQueryable<Country> ApplySpecification(ISpecification<Country> specification, SpecificationEvaluationStage stage = SpecificationEvaluationStage.Full)
+            => base.ApplySpecification(specification, stage).Where(x => x.Name != "Protected");
     }
 
     private sealed class CustomEvaluatorRepository(TestDbContext context, ISpecificationEvaluator evaluator)
@@ -448,10 +448,10 @@ public class Repository_BulkOperationsTests(TestFactory factory) : IntegrationTe
     {
         public int Calls { get; private set; }
 
-        public override IQueryable<T> GetQuery<T>(IQueryable<T> query, ISpecification<T> specification, bool evaluateCriteriaOnly = false)
+        public override IQueryable<T> GetQuery<T>(IQueryable<T> query, ISpecification<T> specification, SpecificationEvaluationStage stage = SpecificationEvaluationStage.Full)
         {
             Calls++;
-            return base.GetQuery(query, specification, evaluateCriteriaOnly);
+            return base.GetQuery(query, specification, stage);
         }
     }
 
