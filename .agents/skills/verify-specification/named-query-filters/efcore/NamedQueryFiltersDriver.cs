@@ -203,8 +203,7 @@ static class NamedQueryFiltersDriver
         var groupRes = string.Join(",", await repo.ListAsync(groupSpec));
 
         var distinctSpec = new Specification<TenantItem, string>();
-        distinctSpec.Query.IgnoreQueryFilters("SoftDelete").Distinct().OrderByResult(x => x);
-        distinctSpec.Query.Select(x => x.Category);
+        distinctSpec.Query.IgnoreQueryFilters("SoftDelete").Select(x => x.Category).Distinct().OrderBy(x => x);
         var distinctRes = string.Join(",", await repo.ListAsync(distinctSpec));
 
         // Clone / WithProjectionOf isolation

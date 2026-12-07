@@ -422,7 +422,7 @@ static class BulkDriver
         groupedSpec.Query.GroupBy(x => x.Id).Having(g => g.Count() > 1).Select(g => g.First());
 
         var resultOrderedSpec = new Specification<BulkItem, BulkItem>();
-        resultOrderedSpec.Query.OrderByResultDescending(x => x.Price).Take(1).Select(x => x);
+        resultOrderedSpec.Query.Select(x => x).OrderByDescending(x => x.Price).Take(1);
 
         var selectSpec = new Specification<BulkItem, string>();
         selectSpec.Query.Where(x => x.Name == "Alpha").Select(x => x.Name);

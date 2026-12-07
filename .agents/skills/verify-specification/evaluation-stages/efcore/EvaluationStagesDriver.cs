@@ -216,23 +216,22 @@ static class StageDriver
             .Select(g => new CategoryCount(g.Key, g.Count()));
         var groups = await factoryRepo.ListAsync(groupSpec);
 
-        // Identity projection with Include + OrderByResult verifies ProjectionInput keeps Include while deferring Order/Pagination.
+        // Identity projection with Include + post-projection OrderBy verifies ProjectionInput keeps Include while deferring Order/Pagination.
         var identitySpec = new Specification<Product, Product>();
         identitySpec.Query
             .Where(p => p.Price >= 20)
             .Include(p => p.Company)
+            .Select(p => p)
+            .OrderByDescending(p => p.Price)
             .Skip(1)
-            .Take(2)
-            .Select(p => p);
-        identitySpec.Query.OrderByResultDescending(p => p.Price);
+            .Take(2);
         // Clear the change tracker so navigation fix-up from the earlier entitySpec query cannot mask a missing Include.
         db.ChangeTracker.Clear();
         var identityResult = await repo.ListAsync(identitySpec);
         var identityHasCompany = identityResult.All(p => p.Company is not null);
 
         var distinctSpec = new Specification<Product, string>();
-        distinctSpec.Query.Distinct().Select(p => p.Category);
-        distinctSpec.Query.OrderByResult(c => c);
+        distinctSpec.Query.Select(p => p.Category).Distinct().OrderBy(c => c);
         var categories = await db.Products.ToListAsync(distinctSpec);
 
         Check(
@@ -275,8 +274,7 @@ static class StageDriver
         var efProjInput = string.Join(",", efCalls);
 
         var orderResultSpec = new Specification<Product, string>();
-        orderResultSpec.Query.Select(p => p.Name);
-        orderResultSpec.Query.OrderByResult(n => n);
+        orderResultSpec.Query.Select(p => p.Name).OrderBy(n => n);
         efCalls.Clear();
         _ = efEvaluator.GetQuery(db.Products, orderResultSpec).ToQueryString();
         var efOrderResult = string.Join(",", efCalls);
@@ -335,8 +333,7 @@ static class StageDriver
         // 3. Re-entrant/nested SpecificationEvaluator.GetQuery override with zero thread-static interference
         var nestedEvaluator = new ReentrantStageEvaluator();
         var nestedSpec = new Specification<Product, string>();
-        nestedSpec.Query.Skip(1).Take(2).Select(p => p.Name);
-        nestedSpec.Query.OrderByResult(n => n);
+        nestedSpec.Query.Select(p => p.Name).OrderBy(n => n).Skip(1).Take(2);
 
         var nestedNames = await nestedEvaluator.GetQuery(db.Products, nestedSpec).ToListAsync();
         var observedOuterAndInner = string.Join(",", nestedEvaluator.ObservedStages);

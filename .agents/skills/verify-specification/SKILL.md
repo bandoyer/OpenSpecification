@@ -55,7 +55,7 @@ A comparison keeps both outputs and their diff. Before it calls two outputs equa
 - `builder-chains/` holds #78's EF Core driver (`efcore/`). [features/builder-chains.md](features/builder-chains.md) uses them.
 - `distinct/` holds #98's EF Core driver (`efcore/`). [features/distinct.md](features/distinct.md) uses them.
 - `groupby/` holds #99's EF Core driver (`efcore/`) and compile-failure checks (`compile-fail/`). [features/groupby.md](features/groupby.md) uses them.
-- `post-projection-ordering/` holds #93's EF Core driver (`efcore/`) and compile-failure checks (`compile-fail/`). [features/post-projection-ordering.md](features/post-projection-ordering.md) uses them.
+- `post-projection-ordering/` holds #95's staged projection builders and post-projection ordering EF Core driver (`efcore/`) and compile-failure checks (`compile-fail/`). [features/post-projection-ordering.md](features/post-projection-ordering.md) uses them.
 - `named-query-filters/` holds #72's EF Core driver (`efcore/`). [features/named-query-filters.md](features/named-query-filters.md) uses them.
 - `bulk-operations/` holds #73's EF Core driver (`efcore/`) and nullable default probe (`probes/`). [features/efcore-bulk-operations.md](features/efcore-bulk-operations.md) uses them.
 - `v11-removals/` holds #127's self-checking EF Core driver (`efcore/`), `DbSetExtensions.SingleOrDefaultAsync` nullable probes (`probes/`), and compile-failure checks (`compile-fail/`). [features/v11-cache-singleresult-removals.md](features/v11-cache-singleresult-removals.md) uses them.
