@@ -6,7 +6,7 @@ Since #130, `SearchExtension.Like` (public, and behind in-memory `Search` throug
 
 Each ID is a label the driver prints after `PASS` or `FAIL`.
 
-- `like-oracle`: 2,552 pattern/input pairs (58 patterns × 44 inputs: literals, regex metacharacters, `%`, `_`, sets, ranges, negated and reversed ranges, `^` inside sets (`[a^]`, `[^^a]`, `[^a^]`, `[^]`), `[%]`, `[_]`, `[[]`, `]` and `^` outside brackets, `-` at a set's edge, mixed case, accented letters) give the same result in memory as SQL Server's `CASE WHEN @input LIKE @pattern` on spec-sql, and the line names the server's collation.
+- `like-oracle`: 2,464 pattern/input pairs (56 patterns × 44 inputs: literals, regex metacharacters, `%`, `_`, sets, ranges, negated and reversed ranges, `^` inside sets (`[a^]`, `[^^a]`, `[^a^]`, `[^]`), `[%]`, `[_]`, `[[]`, `]` and `^` outside brackets, `-` at a set's edge, mixed case, accented letters) give the same result in memory as SQL Server's `CASE WHEN @input LIKE @pattern` on spec-sql, and the line names the server's collation.
 - `like-fixed-*`: `'%' LIKE '[%]'`, `'_' LIKE '[_]'` and `'a^b' LIKE 'a^b'`, each printing SQL Server's and the in-memory result (all `True` on the branch; the merge base gives `False`).
 - `like-pathological`: an in-memory `Search(x => x.Name, "%a%a%a%a%a%a%a%a%a%a%b")` over one row of 10,000 `a`s returns 0 rows within 100 ms (the merge base gives no answer within its 10 s cutoff).
 - `like-invalid '<pattern>'`: `[`, `[]` and `ab[cd` throw `InvalidSearchPatternException` (`Invalid search pattern: <pattern>`) from `Like`, a `Search` evaluation and `IsSatisfiedBy`.
