@@ -189,6 +189,7 @@ async Task VerifyUnsupportedPostProcessingAsync()
     var projSpec = new NamedProjectionPostSpec();
     var entityOnProjSpec = new NamedEntityOnProjectionSpec();
     var customUpcastSpec = new CustomUpcastProjectionPostSpec();
+    var hybridUpcastSpec = new HybridCustomProjectionPostSpec();
     var filter = new PagingFilter { Page = 1, PageSize = 10 };
 
     await using var db = new PostUpdateContext(options);
@@ -206,9 +207,11 @@ async Task VerifyUnsupportedPostProcessingAsync()
     await VerifyNotSupportedAsync("repo-count-entity", nameof(NamedEntityPostSpec), () => repo.CountAsync(entitySpec));
     await VerifyNotSupportedAsync("repo-count-upcast-proj", nameof(NamedProjectionPostSpec), () => repo.CountAsync((ISpecification<Company>)projSpec));
     await VerifyNotSupportedAsync("repo-count-custom-upcast", nameof(CustomUpcastProjectionPostSpec), () => repo.CountAsync((ISpecification<Company>)customUpcastSpec));
+    await VerifyNotSupportedAsync("repo-count-hybrid-upcast", nameof(HybridCustomProjectionPostSpec), () => repo.CountAsync((ISpecification<Company>)hybridUpcastSpec));
     await VerifyNotSupportedAsync("repo-any-entity", nameof(NamedEntityPostSpec), () => repo.AnyAsync(entitySpec));
     await VerifyNotSupportedAsync("repo-any-upcast-proj", nameof(NamedProjectionPostSpec), () => repo.AnyAsync((ISpecification<Company>)projSpec));
     await VerifyNotSupportedAsync("repo-any-custom-upcast", nameof(CustomUpcastProjectionPostSpec), () => repo.AnyAsync((ISpecification<Company>)customUpcastSpec));
+    await VerifyNotSupportedAsync("repo-any-hybrid-upcast", nameof(HybridCustomProjectionPostSpec), () => repo.AnyAsync((ISpecification<Company>)hybridUpcastSpec));
     VerifySyncNotSupported("repo-stream-entity", nameof(NamedEntityPostSpec), () => _ = repo.AsAsyncEnumerable(entitySpec));
     VerifySyncNotSupported("repo-stream-proj", nameof(NamedProjectionPostSpec), () => _ = repo.AsAsyncEnumerable(projSpec));
     VerifySyncNotSupported("repo-stream-entity-on-proj", nameof(NamedEntityOnProjectionSpec), () => _ = repo.AsAsyncEnumerable(entityOnProjSpec));
@@ -221,6 +224,7 @@ async Task VerifyUnsupportedPostProcessingAsync()
     await VerifyNotSupportedAsync("repo-delete-range-entity", nameof(NamedEntityPostSpec), () => repo.DeleteRangeAsync(entitySpec));
     await VerifyNotSupportedAsync("repo-delete-range-upcast", nameof(NamedProjectionPostSpec), () => repo.DeleteRangeAsync((ISpecification<Company>)projSpec));
     await VerifyNotSupportedAsync("repo-delete-range-custom", nameof(CustomUpcastProjectionPostSpec), () => repo.DeleteRangeAsync((ISpecification<Company>)customUpcastSpec));
+    await VerifyNotSupportedAsync("repo-delete-range-hybrid", nameof(HybridCustomProjectionPostSpec), () => repo.DeleteRangeAsync((ISpecification<Company>)hybridUpcastSpec));
 
     // ContextFactoryRepositoryBaseOfT
     await VerifyNotSupportedAsync("factory-first-entity", nameof(NamedEntityPostSpec), () => factoryRepo.FirstOrDefaultAsync(entitySpec), factory);
@@ -229,8 +233,10 @@ async Task VerifyUnsupportedPostProcessingAsync()
     await VerifyNotSupportedAsync("factory-single-proj", nameof(NamedProjectionPostSpec), () => factoryRepo.SingleOrDefaultAsync(projSpec), factory);
     await VerifyNotSupportedAsync("factory-count-entity", nameof(NamedEntityPostSpec), () => factoryRepo.CountAsync(entitySpec), factory);
     await VerifyNotSupportedAsync("factory-count-custom-upcast", nameof(CustomUpcastProjectionPostSpec), () => factoryRepo.CountAsync((ISpecification<Company>)customUpcastSpec), factory);
+    await VerifyNotSupportedAsync("factory-count-hybrid-upcast", nameof(HybridCustomProjectionPostSpec), () => factoryRepo.CountAsync((ISpecification<Company>)hybridUpcastSpec), factory);
     await VerifyNotSupportedAsync("factory-any-entity", nameof(NamedEntityPostSpec), () => factoryRepo.AnyAsync(entitySpec), factory);
     await VerifyNotSupportedAsync("factory-any-custom-upcast", nameof(CustomUpcastProjectionPostSpec), () => factoryRepo.AnyAsync((ISpecification<Company>)customUpcastSpec), factory);
+    await VerifyNotSupportedAsync("factory-any-hybrid-upcast", nameof(HybridCustomProjectionPostSpec), () => factoryRepo.AnyAsync((ISpecification<Company>)hybridUpcastSpec), factory);
     VerifySyncNotSupported("factory-stream-entity-eager", nameof(NamedEntityPostSpec), () => _ = factoryRepo.AsAsyncEnumerable(entitySpec), factory);
     VerifySyncNotSupported("factory-stream-proj-eager", nameof(NamedProjectionPostSpec), () => _ = factoryRepo.AsAsyncEnumerable(projSpec), factory);
     VerifySyncNotSupported("factory-stream-entity-on-proj-eager", nameof(NamedEntityOnProjectionSpec), () => _ = factoryRepo.AsAsyncEnumerable(entityOnProjSpec), factory);
@@ -240,6 +246,7 @@ async Task VerifyUnsupportedPostProcessingAsync()
     await VerifyNotSupportedAsync("factory-exec-update-entity", nameof(NamedEntityPostSpec), () => factoryRepo.ExecuteUpdateAsync(entitySpec, s => s.SetProperty(x => x.Tagline, "X")), factory);
     await VerifyNotSupportedAsync("factory-delete-range-entity", nameof(NamedEntityPostSpec), () => factoryRepo.DeleteRangeAsync(entitySpec), factory);
     await VerifyNotSupportedAsync("factory-delete-range-custom", nameof(CustomUpcastProjectionPostSpec), () => factoryRepo.DeleteRangeAsync((ISpecification<Company>)customUpcastSpec), factory);
+    await VerifyNotSupportedAsync("factory-delete-range-hybrid", nameof(HybridCustomProjectionPostSpec), () => factoryRepo.DeleteRangeAsync((ISpecification<Company>)hybridUpcastSpec), factory);
 
     // DbSetExtensions
     await VerifyNotSupportedAsync("dbset-first-entity", nameof(NamedEntityPostSpec), () => db.Companies.FirstOrDefaultAsync(entitySpec));
@@ -248,8 +255,10 @@ async Task VerifyUnsupportedPostProcessingAsync()
     await VerifyNotSupportedAsync("dbset-single-proj", nameof(NamedProjectionPostSpec), () => db.Companies.SingleOrDefaultAsync(projSpec));
     await VerifyNotSupportedAsync("dbset-count-entity", nameof(NamedEntityPostSpec), () => db.Companies.CountAsync(entitySpec));
     await VerifyNotSupportedAsync("dbset-count-custom-upcast", nameof(CustomUpcastProjectionPostSpec), () => db.Companies.CountAsync((ISpecification<Company>)customUpcastSpec));
+    await VerifyNotSupportedAsync("dbset-count-hybrid-upcast", nameof(HybridCustomProjectionPostSpec), () => db.Companies.CountAsync((ISpecification<Company>)hybridUpcastSpec));
     await VerifyNotSupportedAsync("dbset-any-entity", nameof(NamedEntityPostSpec), () => db.Companies.AnyAsync(entitySpec));
     await VerifyNotSupportedAsync("dbset-any-custom-upcast", nameof(CustomUpcastProjectionPostSpec), () => db.Companies.AnyAsync((ISpecification<Company>)customUpcastSpec));
+    await VerifyNotSupportedAsync("dbset-any-hybrid-upcast", nameof(HybridCustomProjectionPostSpec), () => db.Companies.AnyAsync((ISpecification<Company>)hybridUpcastSpec));
     VerifySyncNotSupported("dbset-stream-entity", nameof(NamedEntityPostSpec), () => _ = db.Companies.AsAsyncEnumerable(entitySpec));
     VerifySyncNotSupported("dbset-stream-proj", nameof(NamedProjectionPostSpec), () => _ = db.Companies.AsAsyncEnumerable(projSpec));
     await VerifyNotSupportedAsync("dbset-paged-entity", nameof(NamedEntityPostSpec), () => db.Companies.ToPagedListAsync(entitySpec, filter));
@@ -263,6 +272,7 @@ async Task VerifyUnsupportedPostProcessingAsync()
     VerifySyncNotSupported("inmem-evalpaged-proj", nameof(NamedProjectionPostSpec), () => _ = projSpec.EvaluatePaged(mem, filter), source: mem);
     VerifySyncNotSupported("inmem-evalpaged-entity-on-proj", nameof(NamedEntityOnProjectionSpec), () => _ = entityOnProjSpec.EvaluatePaged(mem, filter), source: mem);
     VerifySyncNotSupported("inmem-evalpaged-custom-upcast", nameof(CustomUpcastProjectionPostSpec), () => _ = InMemorySpecificationEvaluator.Default.EvaluatePaged(mem, (ISpecification<Company>)customUpcastSpec, filter), source: mem);
+    VerifySyncNotSupported("inmem-evalpaged-hybrid-upcast", nameof(HybridCustomProjectionPostSpec), () => _ = hybridUpcastSpec.EvaluatePaged(mem, filter), source: mem);
 
     // Verify 0 DB mutations occurred
     var remaining = await db.Companies.AsNoTracking().OrderBy(c => c.Name).Select(c => $"{c.Name}:{c.Tagline}").ToListAsync();
@@ -790,6 +800,14 @@ public sealed class NamedGroupByProjectionPostSpec : Specification<Company, stri
         Query.GroupBy(c => c.RegionId, g => $"{g.Count()}")
              .PostProcessingAction(items => items.Select(x => $"G:{x}"));
     }
+}
+
+public sealed class HybridCustomProjectionPostSpec : Specification<Company>, ISpecification<Company, string>
+{
+    public System.Linq.Expressions.Expression<Func<Company, string>>? Selector => c => c.Name;
+    public System.Linq.Expressions.Expression<Func<Company, IEnumerable<string>>>? SelectorMany => null;
+    Func<IEnumerable<string>, IEnumerable<string>>? ISpecification<Company, string>.PostProcessingAction => items => items.Reverse();
+    IEnumerable<string> ISpecification<Company, string>.Evaluate(IEnumerable<Company> entities) => entities.Select(c => c.Name);
 }
 
 public sealed class CustomUpcastProjectionPostSpec : ISpecification<Company, string>

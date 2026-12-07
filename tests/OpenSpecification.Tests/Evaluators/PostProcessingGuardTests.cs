@@ -116,6 +116,28 @@ public class PostProcessingGuardTests
         bool ISpecification<Product>.IsSatisfiedBy(Product entity) => true;
     }
 
+    private sealed class HybridProjectionPostSpec : Specification<Customer>, ISpecification<Customer, string>
+    {
+        public Expression<Func<Customer, string>>? Selector => c => c.FirstName;
+        public Expression<Func<Customer, IEnumerable<string>>>? SelectorMany => null;
+        Func<IEnumerable<string>, IEnumerable<string>>? ISpecification<Customer, string>.PostProcessingAction => items => items.Reverse();
+        IEnumerable<string> ISpecification<Customer, string>.Evaluate(IEnumerable<Customer> entities) => entities.Select(c => c.FirstName);
+    }
+
+    private sealed class CrossEntityHybridSpec : Specification<Customer>, ISpecification<Product, string>
+    {
+        public Expression<Func<Product, string>>? Selector => p => p.Name;
+        public Expression<Func<Product, IEnumerable<string>>>? SelectorMany => null;
+        Func<IEnumerable<string>, IEnumerable<string>>? ISpecification<Product, string>.PostProcessingAction => items => items.Reverse();
+        Func<IEnumerable<Product>, IEnumerable<Product>>? ISpecification<Product>.PostProcessingAction => null;
+        IEnumerable<WhereExpressionInfo<Product>> ISpecification<Product>.WhereExpressions => [];
+        IEnumerable<OrderExpressionInfo<Product>> ISpecification<Product>.OrderExpressions => [];
+        IEnumerable<SearchExpressionInfo<Product>> ISpecification<Product>.SearchCriterias => [];
+        IEnumerable<Product> ISpecification<Product>.Evaluate(IEnumerable<Product> entities) => entities;
+        IEnumerable<string> ISpecification<Product, string>.Evaluate(IEnumerable<Product> entities) => entities.Select(p => p.Name);
+        bool ISpecification<Product>.IsSatisfiedBy(Product entity) => true;
+    }
+
     [Fact]
     public void EvaluatePaged_ThrowsNotSupportedExceptionWithZeroEnumerations_ForEntityProjectionAndUpcastPostProcessingAction()
     {
@@ -126,6 +148,7 @@ public class PostProcessingGuardTests
         var projSpec = new NamedProjectionPostSpec();
         var entityOnProjSpec = new NamedEntityOnProjectionSpec();
         var customSpec = new CustomProjectionPostSpec();
+        var hybridSpec = new HybridProjectionPostSpec();
 
         Action a1 = () => entitySpec.EvaluatePaged(source, filter);
         Action a2 = () => projSpec.EvaluatePaged(source, filter);
@@ -133,6 +156,8 @@ public class PostProcessingGuardTests
         Action a4 = () => InMemorySpecificationEvaluator.Default.EvaluatePaged(source, (ISpecification<Customer>)projSpec, filter);
         Action a5 = () => InMemorySpecificationEvaluator.Default.EvaluatePaged(source, (ISpecification<Customer>)customSpec, filter);
         Action a6 = () => InMemorySpecificationEvaluator.Default.EvaluatePaged(source, customSpec, filter);
+        Action a7 = () => hybridSpec.EvaluatePaged(source, filter);
+        Action a8 = () => InMemorySpecificationEvaluator.Default.EvaluatePaged(source, (ISpecification<Customer>)hybridSpec, filter);
 
         a1.Should().Throw<NotSupportedException>().WithMessage($"*{nameof(NamedEntityPostSpec)}*PostProcessingAction*Evaluate*");
         a2.Should().Throw<NotSupportedException>().WithMessage($"*{nameof(NamedProjectionPostSpec)}*PostProcessingAction*Evaluate*");
@@ -140,6 +165,8 @@ public class PostProcessingGuardTests
         a4.Should().Throw<NotSupportedException>().WithMessage($"*{nameof(NamedProjectionPostSpec)}*PostProcessingAction*Evaluate*");
         a5.Should().Throw<NotSupportedException>().WithMessage($"*{nameof(CustomProjectionPostSpec)}*PostProcessingAction*Evaluate*");
         a6.Should().Throw<NotSupportedException>().WithMessage($"*{nameof(CustomProjectionPostSpec)}*PostProcessingAction*Evaluate*");
+        a7.Should().Throw<NotSupportedException>().WithMessage($"*{nameof(HybridProjectionPostSpec)}*PostProcessingAction*Evaluate*");
+        a8.Should().Throw<NotSupportedException>().WithMessage($"*{nameof(HybridProjectionPostSpec)}*PostProcessingAction*Evaluate*");
         source.EnumerationCount.Should().Be(0);
     }
 
@@ -148,10 +175,13 @@ public class PostProcessingGuardTests
     {
         var source = new List<Customer> { new(1, "Ada", "Lovelace") };
         var spec = new CrossEntityCustomSpec();
+        var hybridCross = new CrossEntityHybridSpec();
 
         var page = InMemorySpecificationEvaluator.Default.EvaluatePaged(source, (ISpecification<Customer>)spec, new PagingFilter { Page = 1, PageSize = 10 });
+        var hybridPage = hybridCross.EvaluatePaged(source, new PagingFilter { Page = 1, PageSize = 10 });
 
         page.Items.Should().ContainSingle();
+        hybridPage.Items.Should().ContainSingle();
     }
 
     [Fact]

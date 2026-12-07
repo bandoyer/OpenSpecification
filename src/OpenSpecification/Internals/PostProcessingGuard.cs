@@ -11,17 +11,13 @@ internal static class PostProcessingGuard
             ThrowUnsupported(specification, operationName);
         }
 
-        if (specification is Specification<T> concrete)
+        if (specification is Specification<T> { HasPostProcessingAction: true })
         {
-            if (concrete.HasPostProcessingAction)
-            {
-                ThrowUnsupported(specification, operationName);
-            }
-
-            return;
+            ThrowUnsupported(specification, operationName);
         }
 
-        if (HasCustomProjectionPostProcessingAction(specification))
+        if (specification.GetType() != typeof(Specification<T>)
+            && HasCustomProjectionPostProcessingAction(specification))
         {
             ThrowUnsupported(specification, operationName);
         }
@@ -32,7 +28,8 @@ internal static class PostProcessingGuard
         ArgumentNullException.ThrowIfNull(specification);
 
         if (specification.PostProcessingAction is not null
-            || ((ISpecification<T>)specification).PostProcessingAction is not null)
+            || ((ISpecification<T>)specification).PostProcessingAction is not null
+            || specification is Specification<T> { HasPostProcessingAction: true })
         {
             ThrowUnsupported(specification, operationName);
         }
@@ -42,7 +39,8 @@ internal static class PostProcessingGuard
     {
         ArgumentNullException.ThrowIfNull(specification);
 
-        if (((ISpecification<T>)specification).PostProcessingAction is not null)
+        if (((ISpecification<T>)specification).PostProcessingAction is not null
+            || (specification is Specification<T> concrete && concrete.PostProcessingAction is not null))
         {
             throw new NotSupportedException(
                 $"Specification '{FormatTypeName(specification.GetType())}' defines an entity-level PostProcessingAction, which is not supported by {operationName}. " +
