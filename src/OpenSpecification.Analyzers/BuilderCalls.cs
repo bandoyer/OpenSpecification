@@ -16,7 +16,7 @@ internal enum Stage
 }
 
 // One SpecificationBuilderExtensions call on a root's own builder. Unconditional means it always runs when the root
-// runs: it has no bool condition argument (or a constant true one), nor does any call before it in its chain, and its
+// runs: it isn't the bool condition overload, nor is any call before it in its chain, and its
 // statement sits directly in the root's body, outside any if, switch, loop, try, local function or lambda.
 internal sealed class BuilderCall
 {
@@ -145,8 +145,7 @@ internal sealed class Root
     {
         foreach (var argument in invocation.Arguments)
         {
-            if (argument.Parameter is { Name: "condition", Type.SpecialType: SpecialType.System_Boolean }
-                && !(argument.Value.ConstantValue is { HasValue: true, Value: true }))
+            if (argument.Parameter is { Name: "condition", Type.SpecialType: SpecialType.System_Boolean })
             {
                 return false;
             }

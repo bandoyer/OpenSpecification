@@ -14,7 +14,7 @@ The analyzer reads only what always runs:
 - the constructors of a class deriving from `Specification<T>` or `Specification<T, TResult>`, in your own project;
 - the lambda passed to `Specification.For<T>(q => ...)` or `Specification.For<T, TResult>(q => ...)`.
 
-A call with a `bool condition` argument (unless it's the constant `true`), a call under an `if`, `switch`, loop or `try`, a call in a helper method, and a `Query` handed to other code never make a rule fire, since the analyzer can't tell whether they run. A specification held as `ISpecification<T>`, or declared in another assembly, isn't checked where it's executed either.
+A call with a `bool condition` argument, even a constant one, a call under an `if`, `switch`, loop or `try`, a call in a helper method, and a `Query` handed to other code never make a rule fire, since the analyzer can't tell whether they run. A specification held as `ISpecification<T>`, or declared in another assembly, isn't checked where it's executed either.
 
 | Rule | Warns when | Throws at run time |
 |---|---|---|

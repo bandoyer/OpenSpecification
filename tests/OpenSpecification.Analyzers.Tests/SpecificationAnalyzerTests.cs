@@ -161,6 +161,7 @@ public class PagedWithSkipTakeTests
     public Task IgnoresSpecificationsThatMayNotSetSkipOrTake() => VerifyAsync("""
         public class FirstTen : Specification<Product> { public FirstTen() => Query.Take(10); }
         public class MaybeTake : Specification<Product> { public MaybeTake(bool flag) => Query.Take(10, flag); }
+        public class ConstantCondition : Specification<Product> { public ConstantCondition() => Query.Take(10, condition: true); }
         public class IfTake : Specification<Product> { public IfTake(bool flag) { if (flag) Query.Take(10); } }
         public class OneConstructorTakes : Specification<Product>
         {
@@ -174,6 +175,7 @@ public class PagedWithSkipTakeTests
             {
                 await repo.ListAsync(new FirstTen());
                 await repo.PagedListAsync(new MaybeTake(true), filter);
+                await repo.PagedListAsync(new ConstantCondition(), filter);
                 await repo.PagedListAsync(new IfTake(true), filter);
                 await repo.PagedListAsync(new OneConstructorTakes(), filter);
                 await repo.PagedListAsync(either, filter);

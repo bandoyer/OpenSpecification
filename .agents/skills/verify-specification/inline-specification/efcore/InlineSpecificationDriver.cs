@@ -193,7 +193,10 @@ async Task VerifyFailuresAsync()
     Console.WriteLine($"failure-null-configure-projection: {nullProjection}");
     Check("failure-null-configure-projection", nullProjection.Split(':')[0], "ArgumentNullException (ParamName configure)");
 
+    // #135's analyzer reports this deliberately failing specification at build time; the driver checks the throw.
+#pragma warning disable OSPEC005
     var duplicateSkip = await Outcome(() => Task.FromResult(Specification.For<Country>(q => q.Skip(1).Skip(2))));
+#pragma warning restore OSPEC005
     Console.WriteLine($"failure-configure-throws: {duplicateSkip}");
     Check("failure-configure-throws", duplicateSkip.Split(':')[0], "DuplicateSkipException");
 
@@ -201,7 +204,10 @@ async Task VerifyFailuresAsync()
     {
         var repo = new CountryRepository(db);
         var named = await Outcome(() => repo.ListAsync(new NoSelect()));
+        // #135's analyzer reports this deliberately failing specification at build time; the driver checks the throw.
+#pragma warning disable OSPEC001
         var inline = await Outcome(() => repo.ListAsync(Specification.For<Country, string>(q => q.Where(x => x.Population > 4))));
+#pragma warning restore OSPEC001
         Console.WriteLine($"failure-no-select: named {named} | inline {inline}");
         Check("failure-no-select", $"inline {inline.Split(':')[0]}, same as named {named == inline}", "inline SelectorNotFoundException, same as named True");
     }
@@ -278,10 +284,13 @@ public sealed class ContinentTotals : Specification<Country, ContinentTotal>
         .Select(g => new ContinentTotal(g.Key, g.Count(), g.Sum(x => x.Population)));
 }
 
+// #135's analyzer reports this deliberately failing specification at build time; the driver checks the throw.
+#pragma warning disable OSPEC001
 public sealed class NoSelect : Specification<Country, string>
 {
     public NoSelect() => Query.Where(x => x.Population > 4);
 }
+#pragma warning restore OSPEC001
 
 public sealed class AtlasContext(DbContextOptions<AtlasContext> options) : DbContext(options)
 {

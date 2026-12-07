@@ -26,6 +26,11 @@ public class ConditionalEverything : Specification<Product, string>
     }
 }
 
+public class ConstantCondition : Specification<Product>
+{
+    public ConstantCondition() => Query.Take(10, condition: true);
+}
+
 public class DynamicFlags : Specification<Product, string>
 {
     public DynamicFlags(bool byPrice, bool tags)
@@ -94,6 +99,7 @@ public static class QuietProbes
         await repository.PagedListAsync(unknown, Filters.FirstPage); // PROBE quiet-paged-interface: none
         await repository.PagedListAsync(Specification.For<Product>(q => q.Take(5, flag)), Filters.FirstPage); // PROBE quiet-paged-conditional: none
         await memory.CountAsync(new CheapProducts()); // PROBE quiet-count: none
+        await repository.PagedListAsync(new ConstantCondition(), Filters.FirstPage); // PROBE quiet-constant-condition: none
         _ = new CheapProducts().Evaluate(products);
     }
 }
