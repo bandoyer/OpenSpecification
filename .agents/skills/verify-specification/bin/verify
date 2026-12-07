@@ -465,9 +465,33 @@ cmd_build() {
     return $status
 }
 
+# Prints the pid and command of the first process, this one or an ancestor, holding a descriptor that owns the flock
+# on $LOCK. /proc/<pid>/fdinfo/<fd> lists a "lock:" line only for descriptors sharing the open file description that
+# took the lock, so a sibling holding the lock, or an ancestor that merely has the file open, doesn't match.
+ancestor_lock_holder() {
+    local lock pid=$$ fd
+    [[ -r /proc/self/fdinfo ]] || return 1
+    lock=$(realpath -m -- "$LOCK")
+    while [[ -n $pid && $pid -gt 1 ]]; do
+        for fd in /proc/"$pid"/fd/*; do
+            [[ $(readlink "$fd" 2>/dev/null) == "$lock" ]] || continue
+            if grep -q '^lock:.*FLOCK' "/proc/$pid/fdinfo/${fd##*/}" 2>/dev/null; then
+                printf '%s (%s)\n' "$pid" "$(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null | sed 's/ $//')"
+                return 0
+            fi
+        done
+        pid=$(awk '/^PPid:/ { print $2 }' "/proc/$pid/status" 2>/dev/null)
+    done
+    return 1
+}
+
 cmd_run() {
     [[ $# -eq 1 ]] || die "usage: verify run <consumer>"
-    local dir
+    local dir holder
+    # verify run takes the shared lock itself, so a caller already holding it would wait on itself forever.
+    if holder=$(ancestor_lock_holder); then
+        die "refused: process $holder already holds $LOCK, and verify run takes that lock itself, so it would wait forever; run it without the outer flock: verify run $1"
+    fi
     dir=$(item consumers "$1")
     run_build_with_diagnostics "$(consumer_tree_key "$dir")" run-build "$dir/run-build.log" "" \
         dotnet build "$dir/Consumer.csproj" -nologo -tl:off -v:quiet \

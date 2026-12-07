@@ -4,6 +4,8 @@
 # 1. Surviving child processes spawned by dotnet (such as VBCSCompiler) must NOT inherit the
 #    flock descriptor and keep the lock held after the foreground command exits.
 # 2. Concurrent foreground commands MUST still be excluded while the foreground command runs.
+# 3. verify run MUST wait its turn while an unrelated process holds the lock, and MUST refuse at once, naming the
+#    unwrapped command, when it runs inside a caller that already holds the lock.
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -133,6 +135,85 @@ check_foreground_exclusion() {
     echo "ok: $label excludes concurrent runners during foreground execution and releases on exit"
 }
 
+# A runner started inside a command that already holds $LOCK must refuse at once, naming the unwrapped command,
+# instead of waiting on its own caller's lock until something kills it.
+check_nested_refusal() {
+    local label="$1" holder="$2"
+    shift 2
+    local out="$TMP/nested-${label//[^a-zA-Z0-9]/_}" status=0
+    timeout 10 env \
+        HOME="$FAKE_HOME" \
+        PATH="$FAKE_BIN:$PATH" \
+        VERIFY_SPECIFICATION_SCRATCH="$SCRATCH" \
+        FAKE_DOTNET_MODE="spawn-survivor" \
+        FAKE_PIDS_FILE="$PIDS_FILE" \
+        bash -c "$holder" nested "$LOCK" "$@" >/dev/null 2>"$out" || status=$?
+    if [[ $status -eq 124 ]]; then
+        echo "fail: $label waited on its caller's lock until the 10-second timeout" >&2
+        exit 1
+    fi
+    if [[ $status -eq 0 ]]; then
+        echo "fail: $label ran under its caller's lock instead of refusing" >&2
+        exit 1
+    fi
+    if ! grep -q 'already holds' "$out" || ! grep -qF "run it without the outer flock: verify run ${!#}" "$out"; then
+        echo "fail: $label exited $status without naming the unwrapped command:" >&2
+        cat "$out" >&2
+        exit 1
+    fi
+    if ! flock --nonblock "$LOCK" true; then
+        echo "fail: $label left $LOCK locked after refusing" >&2
+        exit 1
+    fi
+    echo "ok: $label refuses at once (exit $status) and names the unwrapped command"
+}
+
+# A runner that finds $LOCK held by an unrelated process must still wait its turn, then run.
+check_sibling_wait() {
+    local label="$1"
+    shift
+    local release="$TMP/release-sibling-${label//[^a-zA-Z0-9]/_}" holder_pid runner_pid
+    rm -f "$release"
+    flock --close "$LOCK" bash -c 'while [[ ! -f $1 ]]; do sleep 0.05; done' sibling "$release" &
+    holder_pid=$!
+    local waited=0
+    while flock --nonblock "$LOCK" true; do
+        sleep 0.05
+        waited=$((waited + 1))
+        [[ $waited -le 100 ]] || { echo "fail: the sibling holder never took $LOCK" >&2; exit 1; }
+    done
+
+    env \
+        HOME="$FAKE_HOME" \
+        PATH="$FAKE_BIN:$PATH" \
+        VERIFY_SPECIFICATION_SCRATCH="$SCRATCH" \
+        FAKE_DOTNET_MODE="spawn-survivor" \
+        FAKE_PIDS_FILE="$PIDS_FILE" \
+        "$@" >/dev/null &
+    runner_pid=$!
+
+    sleep 1
+    if ! kill -0 "$runner_pid" 2>/dev/null; then
+        : > "$release"
+        wait "$holder_pid" || true
+        echo "fail: $label exited while an unrelated process held $LOCK instead of waiting its turn" >&2
+        exit 1
+    fi
+
+    : > "$release"
+    wait "$holder_pid"
+    if ! timeout 10 tail --pid="$runner_pid" -f /dev/null; then
+        kill "$runner_pid" 2>/dev/null || true
+        echo "fail: $label did not finish after the sibling released $LOCK" >&2
+        exit 1
+    fi
+    if ! wait "$runner_pid"; then
+        echo "fail: $label failed after waiting for the sibling's lock" >&2
+        exit 1
+    fi
+    echo "ok: $label waits while an unrelated process holds $LOCK, then runs"
+}
+
 check_descendant_release "tests/check.sh --filter (multi-target)" \
     "$ROOT/tests/check.sh" --filter "FakeFilter" target-one.csproj target-two.csproj
 
@@ -143,6 +224,18 @@ check_descendant_release "verify run" \
     "$ROOT/.agents/skills/verify-specification/bin/verify" run "$SCRATCH/consumers/fake-consumer"
 
 check_foreground_exclusion "verify run" \
+    "$ROOT/.agents/skills/verify-specification/bin/verify" run "$SCRATCH/consumers/fake-consumer"
+
+check_sibling_wait "verify run" \
+    "$ROOT/.agents/skills/verify-specification/bin/verify" run "$SCRATCH/consumers/fake-consumer"
+
+check_nested_refusal "verify run under flock --close" 'flock --close "$1" "${@:2}"' \
+    "$ROOT/.agents/skills/verify-specification/bin/verify" run "$SCRATCH/consumers/fake-consumer"
+
+check_nested_refusal "verify run under flock" 'flock "$1" "${@:2}"' \
+    "$ROOT/.agents/skills/verify-specification/bin/verify" run "$SCRATCH/consumers/fake-consumer"
+
+check_nested_refusal "verify run under a held descriptor" 'exec 9>"$1"; flock 9; "${@:2}"' \
     "$ROOT/.agents/skills/verify-specification/bin/verify" run "$SCRATCH/consumers/fake-consumer"
 
 echo "PASSED: all spec-sql lock ownership checks passed."
