@@ -6,6 +6,11 @@
 /// A <see cref="IRepositoryBase{T}" /> can be used to query and save instances of <typeparamref name="T" />.
 /// An <see cref="ISpecification{T}"/> (or derived) is used to encapsulate the LINQ queries against the database.
 /// </para>
+/// <para>
+/// When each write saves is up to the implementation. To commit staged writes, a caller also needs an
+/// <see cref="IUnitOfWork"/>, such as a repository that implements both or a composite
+/// <c>interface IRepository&lt;T&gt; : IRepositoryBase&lt;T&gt;, IUnitOfWork</c>.
+/// </para>
 /// </summary>
 /// <typeparam name="T">The type of entity being operated on by this repository.</typeparam>
 public interface IRepositoryBase<T> : IReadRepositoryBase<T> where T : class
@@ -71,10 +76,4 @@ public interface IRepositoryBase<T> : IReadRepositoryBase<T> where T : class
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>A task that represents the asynchronous operation. The task result contains the number of state entries written to the database.</returns>
     Task<int> DeleteRangeAsync(ISpecification<T> specification, CancellationToken cancellationToken = default);
-
-    /// <summary>
-    /// Persists changes to the database.
-    /// </summary>
-    /// <returns>A task that represents the asynchronous operation.</returns>
-    Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 }

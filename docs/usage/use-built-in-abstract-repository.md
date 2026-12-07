@@ -121,6 +121,16 @@ public class Repository<T> : RepositoryBase<T>, IRepository<T> where T : class
 }
 ```
 
+`IRepositoryBase<T>` has no `SaveChangesAsync`: committing is the job of `OpenSpecification.IUnitOfWork`, which `RepositoryBase<T>` implements. To commit through your own repository interface, compose both:
+
+```csharp
+public interface IRepository<T> : IRepositoryBase<T>, IUnitOfWork where T : class
+{
+}
+```
+
+or inject `IUnitOfWork` beside `IRepositoryBase<T>`, registered to the same scoped repository.
+
 With `AutoSaveChanges` set to `false`, write methods stage changes on the shared `DbContext` without calling `SaveChangesAsync`: `AddAsync` and `AddRangeAsync` still return the entity or entities, while `UpdateAsync`, `UpdateRangeAsync`, `DeleteAsync`, and both `DeleteRangeAsync` overloads return `0` (since no state entries have been written to the database yet). Commit the Unit of Work with a single `SaveChangesAsync` call:
 
 ```csharp
@@ -132,7 +142,31 @@ await customerRepo.UpdateAsync(customer, cancellationToken);
 await orderRepo.SaveChangesAsync(cancellationToken);
 ```
 
-`ContextFactoryRepositoryBaseOfT<TEntity, TContext>` does not have `AutoSaveChanges`, because each of its write methods creates and disposes its own `DbContext`.
+### Repositories over a `DbContext` factory (`ContextFactoryRepositoryBaseOfT`)
+
+`ContextFactoryRepositoryBaseOfT<TEntity, TContext>` takes an `IDbContextFactory<TContext>` and creates a `DbContext` for each call, disposing it when the call ends (for `AsAsyncEnumerable`, one per enumeration, disposed when the enumeration ends), which suits long-lived consumers such as Blazor components. Each write saves on its own context before it returns, so the repository has no `AutoSaveChanges` and no unit of work: it implements `IRepositoryBase<TEntity>` but not `IUnitOfWork`. Use `RepositoryBase<T>` over a scoped `DbContext` when several writes must commit together.
+
+Every public method is `virtual`. The change-tracked writes (`AddAsync`, `AddRangeAsync`, `UpdateAsync`, `UpdateRangeAsync`, `DeleteAsync`, and both `DeleteRangeAsync` overloads) save through `protected virtual Task<int> SaveChangesAsync(TContext dbContext, CancellationToken cancellationToken = default)` once, on the context they created, when they reach their save step. `UpdateRangeAsync` with no entities returns 0 without creating a context, and a failure while staging the changes (such as two instances with the same key) disposes the context without calling it. `ExecuteDeleteAsync` and `ExecuteUpdateAsync` send their SQL directly without the change tracker, so they don't call it. Override it to run code around each save; an exception it throws reaches the caller, and the context is still disposed:
+
+```csharp
+public class AuditedCountryRepository(IDbContextFactory<SampleDbContext> factory)
+    : ContextFactoryRepositoryBaseOfT<Country, SampleDbContext>(factory)
+{
+    protected override async Task<int> SaveChangesAsync(SampleDbContext dbContext, CancellationToken cancellationToken = default)
+    {
+        StampAuditColumns(dbContext.ChangeTracker);
+        return await base.SaveChangesAsync(dbContext, cancellationToken);
+    }
+}
+```
+
+v11 removed `EFRepositoryFactory<TRepository, TConcreteRepository, TContext>` and `IRepositoryFactory<TRepository>`. To get a `RepositoryBase<T>` over a fresh context, inject `IDbContextFactory<TContext>` and own the context yourself:
+
+```csharp
+await using var db = await dbContextFactory.CreateDbContextAsync(cancellationToken);
+var repo = new CountryRepository(db);
+await repo.AddAsync(country, cancellationToken);
+```
 
 ### Updating entities (`UpdateAsync` and `UpdateRangeAsync`)
 
