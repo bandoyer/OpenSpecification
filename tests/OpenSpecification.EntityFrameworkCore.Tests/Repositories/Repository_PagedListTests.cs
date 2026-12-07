@@ -46,16 +46,16 @@ public class Repository_PagedListTests(TestFactory factory) : IntegrationTest(fa
     }
 
     [Fact]
-    public async Task PagedListAsync_IgnoresPostProcessingAction()
+    public async Task PagedListAsync_ThrowsNotSupportedException_GivenPostProcessingAction()
     {
         await SeedMatchesAsync();
         var repo = new Repository<Country>(DbContext);
         var spec = new Specification<Country>();
         spec.Query.Where(x => x.Name!.StartsWith("m")).OrderBy(x => x.Name).PostProcessingAction(x => x.Reverse());
 
-        var result = await repo.PagedListAsync(spec, new PagingFilter { Page = 2, PageSize = 10 });
-
-        result.Items.Select(x => x.Name).Should().Equal(Names(11, 20));
+        await repo.Invoking(r => r.PagedListAsync(spec, new PagingFilter { Page = 2, PageSize = 10 }))
+            .Should().ThrowAsync<NotSupportedException>()
+            .WithMessage("*PostProcessingAction*PagedListAsync*");
     }
 
     [Fact]

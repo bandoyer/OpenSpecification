@@ -1,0 +1,482 @@
+using System.Data.Common;
+using System.Threading;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+
+namespace Tests.Repositories;
+
+[Collection("SharedCollection")]
+public class Repository_UpdateTrackingTests(TestFactory factory) : IntegrationTest(factory)
+{
+    private readonly TestFactory _factory = factory;
+
+    private sealed class SqlCaptureInterceptor : DbCommandInterceptor
+    {
+        public List<string> Commands { get; } = [];
+        public void Clear() => Commands.Clear();
+
+        public override InterceptionResult<DbDataReader> ReaderExecuting(DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result)
+        {
+            Commands.Add(command.CommandText);
+            return base.ReaderExecuting(command, eventData, result);
+        }
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            Commands.Add(command.CommandText);
+            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+        }
+
+        public override InterceptionResult<int> NonQueryExecuting(DbCommand command, CommandEventData eventData, InterceptionResult<int> result)
+        {
+            Commands.Add(command.CommandText);
+            return base.NonQueryExecuting(command, eventData, result);
+        }
+
+        public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(DbCommand command, CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            Commands.Add(command.CommandText);
+            return base.NonQueryExecutingAsync(command, eventData, result, cancellationToken);
+        }
+    }
+
+    private sealed class DeferredRepository<T>(TestDbContext dbContext) : RepositoryBase<T>(dbContext) where T : class
+    {
+        protected override bool AutoSaveChanges => false;
+    }
+
+    private sealed class FactoryCompanyRepository(IDbContextFactory<TestDbContext> contextFactory)
+        : ContextFactoryRepositoryBaseOfT<Company, TestDbContext>(contextFactory);
+
+    private (TestDbContext Context, SqlCaptureInterceptor Interceptor) CreateCapturedContext()
+    {
+        var interceptor = new SqlCaptureInterceptor();
+        var options = new DbContextOptionsBuilder<TestDbContext>(_factory.DbContextOptions)
+            .AddInterceptors(interceptor)
+            .Options;
+        return (new TestDbContext(options), interceptor);
+    }
+
+    private async Task<(Country Country, Company Company, Store Store)> SeedGraphAsync()
+    {
+        var country = new Country { Name = "North", No = 1 };
+        await SeedAsync(country);
+
+        var company = new Company { Name = "Acme", CountryId = country.Id };
+        await SeedAsync(company);
+
+        var store = new Store { Name = "Main", City = "Boston", CompanyId = company.Id };
+        await SeedAsync(store);
+
+        return (country, company, store);
+    }
+
+    [Fact]
+    public async Task RepositoryBase_TrackedUpdateAsync_UpdatesOnlyModifiedRootColumn_WithoutTouchingNavigations()
+    {
+        var (_, _, seededStore) = await SeedGraphAsync();
+
+        var (context, sql) = CreateCapturedContext();
+        await using var contextScope = context;
+        var repo = new Repository<Store>(context);
+
+        var store = await context.Stores
+            .Include(s => s.Company)
+            .ThenInclude(c => c.Country)
+            .SingleAsync(s => s.Id == seededStore.Id);
+        store.Name = "Main-Updated";
+
+        sql.Clear();
+        var written = await repo.UpdateAsync(store);
+
+        written.Should().Be(1);
+        var updates = sql.Commands.Where(c => c.Contains("UPDATE ", StringComparison.OrdinalIgnoreCase)).ToList();
+        updates.Should().ContainSingle();
+        updates[0].Should().Contain("[Stores]");
+        updates[0].Should().Contain("[Name]");
+        updates[0].Should().NotContain("[City]");
+        updates[0].Should().NotContain("[Companies]");
+        updates[0].Should().NotContain("[Countries]");
+
+        // Fresh readback
+        await using var fresh = new TestDbContext(_factory.DbContextOptions);
+        var reloaded = await fresh.Stores.AsNoTracking().Include(s => s.Company).SingleAsync(s => s.Id == seededStore.Id);
+        reloaded.Name.Should().Be("Main-Updated");
+        reloaded.City.Should().Be("Boston");
+        reloaded.Company.Name.Should().Be("Acme");
+    }
+
+    [Fact]
+    public async Task RepositoryBase_TrackedUnchangedUpdateAsync_ExecutesZeroSqlAndReturnsZero()
+    {
+        var (_, _, seededStore) = await SeedGraphAsync();
+
+        var (context, sql) = CreateCapturedContext();
+        await using var contextScope = context;
+        var repo = new Repository<Store>(context);
+
+        var store = await context.Stores.SingleAsync(s => s.Id == seededStore.Id);
+
+        sql.Clear();
+        var written = await repo.UpdateAsync(store);
+
+        written.Should().Be(0);
+        sql.Commands.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task RepositoryBase_TrackedUpdateAsync_WithAutoDetectChangesDisabled_DetectsSingleAndSequentialMutations()
+    {
+        var (_, _, seededStore) = await SeedGraphAsync();
+
+        var (context, sql) = CreateCapturedContext();
+        await using var contextScope = context;
+        context.ChangeTracker.AutoDetectChangesEnabled = false;
+        var deferredRepo = new DeferredRepository<Store>(context);
+
+        var store = await context.Stores.SingleAsync(s => s.Id == seededStore.Id);
+
+        // First mutation detected when Unchanged
+        store.Name = "Manual-1";
+        await deferredRepo.UpdateAsync(store);
+        context.Entry(store).State.Should().Be(EntityState.Modified);
+        context.Entry(store).Property(s => s.Name).IsModified.Should().BeTrue();
+        context.Entry(store).Property(s => s.City).IsModified.Should().BeFalse();
+
+        // Second mutation detected when already Modified
+        store.City = "Seattle";
+        await deferredRepo.UpdateAsync(store);
+        context.Entry(store).Property(s => s.City).IsModified.Should().BeTrue();
+
+        sql.Clear();
+        var saved = await deferredRepo.SaveChangesAsync();
+        saved.Should().Be(1);
+        sql.Commands.Should().ContainSingle(c => c.Contains("UPDATE ", StringComparison.OrdinalIgnoreCase));
+
+        await using var fresh = new TestDbContext(_factory.DbContextOptions);
+        var reloaded = await fresh.Stores.AsNoTracking().SingleAsync(s => s.Id == seededStore.Id);
+        reloaded.Name.Should().Be("Manual-1");
+        reloaded.City.Should().Be("Seattle");
+    }
+
+    [Fact]
+    public async Task RepositoryBase_TrackedAddedEntity_PreservesAddedStateUnderAutoSaveChangesFalse()
+    {
+        var country = new Country { Name = "Host", No = 1 };
+        await SeedAsync(country);
+
+        var (context, sql) = CreateCapturedContext();
+        await using var contextScope = context;
+        var deferredRepo = new DeferredRepository<Company>(context);
+
+        var added = new Company { Name = "NewCo", CountryId = country.Id };
+        await deferredRepo.AddAsync(added);
+        added.Name = "NewCo-Renamed";
+
+        sql.Clear();
+        var staged = await deferredRepo.UpdateAsync(added);
+
+        staged.Should().Be(0);
+        sql.Commands.Should().BeEmpty();
+        context.Entry(added).State.Should().Be(EntityState.Added);
+
+        var saved = await deferredRepo.SaveChangesAsync();
+        saved.Should().Be(1);
+        added.Id.Should().BeGreaterThan(0);
+
+        await using var fresh = new TestDbContext(_factory.DbContextOptions);
+        (await fresh.Companies.AsNoTracking().SingleAsync(c => c.Id == added.Id)).Name.Should().Be("NewCo-Renamed");
+    }
+
+    [Fact]
+    public async Task RepositoryBase_DetachedUpdateAsync_UpdatesRootOnlyWithoutTouchingOrTrackingNavigations()
+    {
+        var (_, seededCompany, _) = await SeedGraphAsync();
+
+        Company detached;
+        await using (var reader = new TestDbContext(_factory.DbContextOptions))
+        {
+            detached = await reader.Companies.AsNoTracking()
+                .Include(c => c.Country)
+                .Include(c => c.Stores)
+                .SingleAsync(c => c.Id == seededCompany.Id);
+        }
+
+        detached.Name = "Acme-Detached";
+        detached.Country.Name = "Country-ShouldNotSave";
+        detached.Stores[0].Name = "Store-ShouldNotSave";
+
+        var (context, sql) = CreateCapturedContext();
+        await using var contextScope = context;
+        var repo = new Repository<Company>(context);
+
+        sql.Clear();
+        var written = await repo.UpdateAsync(detached);
+
+        written.Should().Be(1);
+        context.ChangeTracker.Entries().Select(e => e.Entity.GetType()).Should().Equal(typeof(Company));
+        var updates = sql.Commands.Where(c => c.Contains("UPDATE ", StringComparison.OrdinalIgnoreCase)).ToList();
+        updates.Should().ContainSingle();
+        updates[0].Should().Contain("[Companies]");
+        updates[0].Should().NotContain("[Countries]");
+        updates[0].Should().NotContain("[Stores]");
+
+        await using var fresh = new TestDbContext(_factory.DbContextOptions);
+        var reloaded = await fresh.Companies.AsNoTracking()
+            .Include(c => c.Country)
+            .Include(c => c.Stores)
+            .SingleAsync(c => c.Id == seededCompany.Id);
+        reloaded.Name.Should().Be("Acme-Detached");
+        reloaded.Country.Name.Should().Be("North");
+        reloaded.Stores.Single().Name.Should().Be("Main");
+    }
+
+    [Fact]
+    public async Task ContextFactoryRepository_DetachedUpdateAsyncAndUpdateRangeAsync_UpdateRootOnlyWithoutTouchingNavigations()
+    {
+        var (country, company1, _) = await SeedGraphAsync();
+        var company2 = new Company { Name = "Globex", CountryId = country.Id };
+        await SeedAsync(company2);
+        await SeedAsync(new Store { Name = "Globex-Store", City = "NYC", CompanyId = company2.Id });
+
+        List<Company> detached;
+        await using (var reader = new TestDbContext(_factory.DbContextOptions))
+        {
+            detached = await reader.Companies.AsNoTracking()
+                .Include(c => c.Country)
+                .Include(c => c.Stores)
+                .OrderBy(c => c.Id)
+                .ToListAsync();
+        }
+
+        var sql = new SqlCaptureInterceptor();
+        var options = new DbContextOptionsBuilder<TestDbContext>(_factory.DbContextOptions)
+            .AddInterceptors(sql)
+            .Options;
+        var contextFactory = new RecordingContextFactory(options);
+        var factoryRepo = new FactoryCompanyRepository(contextFactory);
+
+        // Single UpdateAsync
+        detached[0].Name = "Acme-Factory";
+        detached[0].Country.Name = "Mutated-1";
+        detached[0].Stores[0].Name = "Mutated-Store-1";
+        sql.Clear();
+        var writtenSingle = await factoryRepo.UpdateAsync(detached[0]);
+        writtenSingle.Should().Be(1);
+        sql.Commands.Where(c => c.Contains("UPDATE ", StringComparison.OrdinalIgnoreCase))
+            .Should().OnlyContain(c => c.Contains("[Companies]", StringComparison.OrdinalIgnoreCase)
+                && !c.Contains("[Countries]", StringComparison.OrdinalIgnoreCase)
+                && !c.Contains("[Stores]", StringComparison.OrdinalIgnoreCase));
+
+        // UpdateRangeAsync
+        detached[0].Name = "Acme-FactoryRange";
+        detached[1].Name = "Globex-FactoryRange";
+        detached[1].Country.Name = "Mutated-2";
+        detached[1].Stores[0].Name = "Mutated-Store-2";
+        sql.Clear();
+        var writtenRange = await factoryRepo.UpdateRangeAsync(detached);
+        writtenRange.Should().Be(2);
+        contextFactory.Made.Should().HaveCount(2).And.OnlyContain(c => c.IsDisposed);
+
+        await using var fresh = new TestDbContext(_factory.DbContextOptions);
+        var rows = await fresh.Companies.AsNoTracking()
+            .Include(c => c.Country)
+            .Include(c => c.Stores)
+            .OrderBy(c => c.Id)
+            .ToListAsync();
+        rows[0].Name.Should().Be("Acme-FactoryRange");
+        rows[0].Country.Name.Should().Be("North");
+        rows[0].Stores.Single().Name.Should().Be("Main");
+        rows[1].Name.Should().Be("Globex-FactoryRange");
+        rows[1].Country.Name.Should().Be("North");
+        rows[1].Stores.Single().Name.Should().Be("Globex-Store");
+    }
+
+    [Fact]
+    public async Task RepositoryBase_DetachedUpdateAsync_SucceedsWhenNavigationDuplicatesAlreadyTrackedEntity()
+    {
+        var (seededCountry, seededCompany, _) = await SeedGraphAsync();
+
+        var (context, _) = CreateCapturedContext();
+        await using var contextScope = context;
+        var repo = new Repository<Company>(context);
+
+        var trackedCountry = await context.Countries.SingleAsync(c => c.Id == seededCountry.Id);
+        var detachedCompany = new Company
+        {
+            Id = seededCompany.Id,
+            Name = "Acme-DupNavSafe",
+            CountryId = trackedCountry.Id,
+            Country = new Country { Id = trackedCountry.Id, Name = "StaleDuplicateCountry", No = 999 },
+        };
+
+        var written = await repo.UpdateAsync(detachedCompany);
+
+        written.Should().Be(1);
+        context.Entry(trackedCountry).State.Should().Be(EntityState.Unchanged);
+        trackedCountry.Name.Should().Be("North");
+
+        await using var fresh = new TestDbContext(_factory.DbContextOptions);
+        (await fresh.Companies.AsNoTracking().SingleAsync(c => c.Id == seededCompany.Id)).Name.Should().Be("Acme-DupNavSafe");
+        (await fresh.Countries.AsNoTracking().SingleAsync(c => c.Id == seededCountry.Id)).Name.Should().Be("North");
+    }
+
+    [Fact]
+    public async Task RepositoryBase_DetachedUpdateAsync_ThrowsInvalidOperationExceptionWithZeroSql_WhenRootPkConflicts()
+    {
+        var (_, seededCompany, _) = await SeedGraphAsync();
+
+        var (context, sql) = CreateCapturedContext();
+        await using var contextScope = context;
+        var repo = new Repository<Company>(context);
+
+        var trackedCompany = await context.Companies.SingleAsync(c => c.Id == seededCompany.Id);
+        var conflicting = new Company
+        {
+            Id = trackedCompany.Id,
+            Name = "ConflictingName",
+            CountryId = trackedCompany.CountryId,
+        };
+
+        sql.Clear();
+        await repo.Invoking(r => r.UpdateAsync(conflicting)).Should().ThrowAsync<InvalidOperationException>();
+        sql.Commands.Should().BeEmpty();
+
+        await using var fresh = new TestDbContext(_factory.DbContextOptions);
+        (await fresh.Companies.AsNoTracking().SingleAsync(c => c.Id == seededCompany.Id)).Name.Should().Be("Acme");
+    }
+
+    [Fact]
+    public async Task RepositoryBase_MixedTrackedAndDetachedUpdateRangeAsync_UnderAutoSaveChangesFalse_StagesRootsOnlyAndCommits()
+    {
+        var (country, company1, _) = await SeedGraphAsync();
+        var company2 = new Company { Name = "Globex", CountryId = country.Id };
+        await SeedAsync(company2);
+        await SeedAsync(new Store { Name = "Globex-Store", City = "NYC", CompanyId = company2.Id });
+
+        Company detached2;
+        await using (var reader = new TestDbContext(_factory.DbContextOptions))
+        {
+            detached2 = await reader.Companies.AsNoTracking()
+                .Include(c => c.Country)
+                .Include(c => c.Stores)
+                .SingleAsync(c => c.Id == company2.Id);
+        }
+        detached2.Name = "Globex-MixedDetached";
+        detached2.Country.Name = "ShouldNotSave";
+        detached2.Stores[0].Name = "ShouldNotSave";
+
+        var (context, sql) = CreateCapturedContext();
+        await using var contextScope = context;
+        var deferredRepo = new DeferredRepository<Company>(context);
+
+        var tracked1 = await context.Companies.SingleAsync(c => c.Id == company1.Id);
+        tracked1.Name = "Acme-MixedTracked";
+
+        sql.Clear();
+        var staged = await deferredRepo.UpdateRangeAsync([tracked1, detached2]);
+        staged.Should().Be(0);
+        sql.Commands.Should().BeEmpty();
+        context.ChangeTracker.Entries().Select(e => e.Entity.GetType()).Should().Equal(typeof(Company), typeof(Company));
+
+        var saved = await deferredRepo.SaveChangesAsync();
+        saved.Should().Be(2);
+
+        await using var fresh = new TestDbContext(_factory.DbContextOptions);
+        var rows = await fresh.Companies.AsNoTracking().Include(c => c.Country).Include(c => c.Stores).OrderBy(c => c.Id).ToListAsync();
+        rows[0].Name.Should().Be("Acme-MixedTracked");
+        rows[1].Name.Should().Be("Globex-MixedDetached");
+        rows[1].Country.Name.Should().Be("North");
+        rows[1].Stores.Single().Name.Should().Be("Globex-Store");
+    }
+
+    [Fact]
+    public async Task UpdateAsyncAndUpdateRangeAsync_NullArgumentsAndNullElement_ThrowEagerlyWithoutPartialTrackingOrContexts()
+    {
+        var (_, seededCompany, _) = await SeedGraphAsync();
+        var detached = new Company { Id = seededCompany.Id, Name = "ShouldNotStage", CountryId = seededCompany.CountryId };
+
+        var (context, sql) = CreateCapturedContext();
+        await using var contextScope = context;
+        var repo = new Repository<Company>(context);
+
+        var factorySql = new SqlCaptureInterceptor();
+        var factoryOptions = new DbContextOptionsBuilder<TestDbContext>(_factory.DbContextOptions)
+            .AddInterceptors(factorySql)
+            .Options;
+        var contextFactory = new RecordingContextFactory(factoryOptions);
+        var factoryRepo = new FactoryCompanyRepository(contextFactory);
+
+        sql.Clear();
+        await repo.Invoking(r => r.UpdateAsync(null!)).Should().ThrowAsync<ArgumentNullException>();
+        await repo.Invoking(r => r.UpdateRangeAsync(null!)).Should().ThrowAsync<ArgumentNullException>();
+        await repo.Invoking(r => r.UpdateRangeAsync([detached, null!])).Should().ThrowAsync<ArgumentNullException>();
+        context.ChangeTracker.Entries().Should().BeEmpty();
+        sql.Commands.Should().BeEmpty();
+
+        await factoryRepo.Invoking(r => r.UpdateAsync(null!)).Should().ThrowAsync<ArgumentNullException>();
+        await factoryRepo.Invoking(r => r.UpdateRangeAsync(null!)).Should().ThrowAsync<ArgumentNullException>();
+        await factoryRepo.Invoking(r => r.UpdateRangeAsync([detached, null!])).Should().ThrowAsync<ArgumentNullException>();
+        (await factoryRepo.UpdateRangeAsync([])).Should().Be(0);
+        contextFactory.Made.Should().BeEmpty();
+        factorySql.Commands.Should().BeEmpty();
+
+        await using var fresh = new TestDbContext(_factory.DbContextOptions);
+        (await fresh.Companies.AsNoTracking().SingleAsync(c => c.Id == seededCompany.Id)).Name.Should().Be("Acme");
+    }
+
+    private sealed class InMemoryItem
+    {
+        public int Id { get; set; }
+        public string Name { get; set; } = string.Empty;
+    }
+
+    private sealed class InMemoryUpdateDbContext(DbContextOptions<InMemoryUpdateDbContext> options) : DbContext(options)
+    {
+        public DbSet<InMemoryItem> Items => Set<InMemoryItem>();
+    }
+
+    private sealed class InMemoryItemRepository(InMemoryUpdateDbContext context) : RepositoryBase<InMemoryItem>(context);
+
+    private sealed class InMemoryItemFactoryRepository(IDbContextFactory<InMemoryUpdateDbContext> contextFactory)
+        : ContextFactoryRepositoryBaseOfT<InMemoryItem, InMemoryUpdateDbContext>(contextFactory);
+
+    private sealed class InMemoryContextFactory(DbContextOptions<InMemoryUpdateDbContext> options)
+        : IDbContextFactory<InMemoryUpdateDbContext>
+    {
+        public InMemoryUpdateDbContext CreateDbContext() => new(options);
+    }
+
+    [Fact]
+    public async Task DetachedUpdates_OnNonRelationalInMemoryProvider_PersistRootWithoutError()
+    {
+        var dbName = $"SpecInMemoryUpdateTest_{Guid.NewGuid():N}";
+        var inMemoryOptions = new DbContextOptionsBuilder<InMemoryUpdateDbContext>()
+            .UseInMemoryDatabase(dbName)
+            .Options;
+
+        await using (var setup = new InMemoryUpdateDbContext(inMemoryOptions))
+        {
+            setup.Items.AddRange(
+                new InMemoryItem { Id = 1, Name = "I1" },
+                new InMemoryItem { Id = 2, Name = "I2" },
+                new InMemoryItem { Id = 3, Name = "I3" },
+                new InMemoryItem { Id = 4, Name = "I4" });
+            await setup.SaveChangesAsync();
+        }
+
+        await using (var ctx = new InMemoryUpdateDbContext(inMemoryOptions))
+        {
+            var repo = new InMemoryItemRepository(ctx);
+            (await repo.UpdateAsync(new InMemoryItem { Id = 1, Name = "I1-Scoped" })).Should().Be(1);
+            (await repo.UpdateRangeAsync([new InMemoryItem { Id = 2, Name = "I2-ScopedRange" }])).Should().Be(1);
+        }
+
+        var factoryRepo = new InMemoryItemFactoryRepository(new InMemoryContextFactory(inMemoryOptions));
+        (await factoryRepo.UpdateAsync(new InMemoryItem { Id = 3, Name = "I3-Factory" })).Should().Be(1);
+        (await factoryRepo.UpdateRangeAsync([new InMemoryItem { Id = 4, Name = "I4-FactoryRange" }])).Should().Be(1);
+
+        await using var verify = new InMemoryUpdateDbContext(inMemoryOptions);
+        var items = await verify.Items.AsNoTracking().OrderBy(i => i.Id).ToListAsync();
+        items.Select(i => i.Name).Should().Equal("I1-Scoped", "I2-ScopedRange", "I3-Factory", "I4-FactoryRange");
+    }
+}

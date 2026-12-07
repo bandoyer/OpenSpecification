@@ -25,19 +25,16 @@ public class ContextFactoryRepository_BulkOperationsTests(TestFactory factory) :
         ]);
 
         var repo = new FactoryRepository(_contextFactory);
-        var postCalled = false;
         var spec = new Specification<Country>();
         spec.Query
             .Where(x => x.Name!.StartsWith("Batch-"))
             .OrderBy(x => x.No)
             .Skip(1)
-            .Take(1)
-            .PostProcessingAction(items => { postCalled = true; return items; });
+            .Take(1);
 
         var affected = await repo.ExecuteDeleteAsync(spec);
 
         affected.Should().Be(1);
-        postCalled.Should().BeFalse();
         _contextFactory.Made.Should().ContainSingle().Which.IsDisposed.Should().BeTrue();
         (await ReadAllCountriesFreshAsync()).Select(x => x.Name).Should().Equal("Batch-1", "Batch-3", "SoftDeleted");
 
@@ -61,13 +58,11 @@ public class ContextFactoryRepository_BulkOperationsTests(TestFactory factory) :
         ]);
 
         var repo = new FactoryRepository(_contextFactory);
-        var postCalled = false;
         var spec = new Specification<Country>();
         spec.Query
             .OrderBy(x => x.No)
             .Skip(1)
-            .Take(2)
-            .PostProcessingAction(items => { postCalled = true; return items; });
+            .Take(2);
 
         var affected = await repo.ExecuteUpdateAsync(spec, s =>
         {
@@ -76,7 +71,6 @@ public class ContextFactoryRepository_BulkOperationsTests(TestFactory factory) :
         });
 
         affected.Should().Be(2);
-        postCalled.Should().BeFalse();
         _contextFactory.Made.Should().ContainSingle().Which.IsDisposed.Should().BeTrue();
         (await ReadAllCountriesFreshAsync()).Select(x => (x.Name, x.No)).Should().Equal(
             ("A", 1),

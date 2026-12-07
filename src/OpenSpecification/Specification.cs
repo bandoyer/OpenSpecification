@@ -61,6 +61,8 @@ public class Specification<T, TResult> : Specification<T>, ISpecification<T, TRe
 
     internal override bool IsProjection => true;
 
+    internal override bool HasPostProcessingAction => PostProcessingAction is not null || base.HasPostProcessingAction;
+
     /// <inheritdoc/>
     public new virtual IEnumerable<TResult> Evaluate(IEnumerable<T> entities)
     {
@@ -71,8 +73,10 @@ public class Specification<T, TResult> : Specification<T>, ISpecification<T, TRe
     /// <summary>
     /// Evaluates this projection specification against an in-memory sequence and returns the requested page and its pagination details.
     /// <para>
-    /// Both entity-level and projection-level <c>PostProcessingAction</c> delegates are ignored so the page agrees with the
-    /// total count, matching the EF Core provider.
+    /// <see cref="Pagination.TotalItems"/> counts the rows the pages hold: one per matching entity for <c>Select</c>,
+    /// flattened rows for <c>SelectMany</c>, deduplicated projected values when <c>Distinct</c> is enabled, and surviving
+    /// (or distinct projected) groups for <c>GroupBy</c>. Specifications with an entity-level or projection-level
+    /// <c>PostProcessingAction</c> throw <see cref="NotSupportedException"/> before enumerating the source.
     /// </para>
     /// </summary>
     /// <param name="entities">The entities to evaluate.</param>
@@ -80,7 +84,7 @@ public class Specification<T, TResult> : Specification<T>, ISpecification<T, TRe
     /// <returns>The page's projected items and pagination details.</returns>
     /// <exception cref="ArgumentNullException">If <paramref name="entities"/> or <paramref name="filter"/> is null.</exception>
     /// <exception cref="ArgumentException">If this specification defines <c>Skip</c> (&gt; 0) or <c>Take</c> (&gt;= 0), including group-level <c>Skip</c> or <c>Take</c>.</exception>
-    /// <exception cref="NotSupportedException">If <see cref="Specification{T}.Evaluator"/> does not inherit from <see cref="InMemorySpecificationEvaluator"/>.</exception>
+    /// <exception cref="NotSupportedException">If <see cref="Specification{T}.Evaluator"/> does not inherit from <see cref="InMemorySpecificationEvaluator"/>, or if this specification defines a <c>PostProcessingAction</c>.</exception>
     /// <remarks>Uses <see cref="PaginationSettings.Default"/> for the default page size and limit.</remarks>
     public new virtual PagedResult<TResult> EvaluatePaged(IEnumerable<T> entities, IPagingFilter filter)
     {
@@ -91,8 +95,10 @@ public class Specification<T, TResult> : Specification<T>, ISpecification<T, TRe
     /// <summary>
     /// Evaluates this projection specification against an in-memory sequence and returns the requested page and its pagination details.
     /// <para>
-    /// Both entity-level and projection-level <c>PostProcessingAction</c> delegates are ignored so the page agrees with the
-    /// total count, matching the EF Core provider.
+    /// <see cref="Pagination.TotalItems"/> counts the rows the pages hold: one per matching entity for <c>Select</c>,
+    /// flattened rows for <c>SelectMany</c>, deduplicated projected values when <c>Distinct</c> is enabled, and surviving
+    /// (or distinct projected) groups for <c>GroupBy</c>. Specifications with an entity-level or projection-level
+    /// <c>PostProcessingAction</c> throw <see cref="NotSupportedException"/> before enumerating the source.
     /// </para>
     /// </summary>
     /// <param name="entities">The entities to evaluate.</param>
@@ -101,7 +107,7 @@ public class Specification<T, TResult> : Specification<T>, ISpecification<T, TRe
     /// <returns>The page's projected items and pagination details.</returns>
     /// <exception cref="ArgumentNullException">If <paramref name="entities"/>, <paramref name="filter"/>, or <paramref name="settings"/> is null.</exception>
     /// <exception cref="ArgumentException">If this specification defines <c>Skip</c> (&gt; 0) or <c>Take</c> (&gt;= 0), including group-level <c>Skip</c> or <c>Take</c>.</exception>
-    /// <exception cref="NotSupportedException">If <see cref="Specification{T}.Evaluator"/> does not inherit from <see cref="InMemorySpecificationEvaluator"/>.</exception>
+    /// <exception cref="NotSupportedException">If <see cref="Specification{T}.Evaluator"/> does not inherit from <see cref="InMemorySpecificationEvaluator"/>, or if this specification defines a <c>PostProcessingAction</c>.</exception>
     public new virtual PagedResult<TResult> EvaluatePaged(IEnumerable<T> entities, IPagingFilter filter, PaginationSettings settings)
     {
         _ = entities ?? throw new ArgumentNullException(nameof(entities));
@@ -150,7 +156,7 @@ public class Specification<T> : ISpecification<T>, IDistinctSpecification, IIgno
     /// <summary>
     /// Evaluates this specification against an in-memory sequence and returns the requested page and its pagination details.
     /// <para>
-    /// <see cref="PostProcessingAction"/> is ignored so the page agrees with the total count, matching the EF Core provider.
+    /// Specifications that define <see cref="PostProcessingAction"/> throw <see cref="NotSupportedException"/> before enumerating the source.
     /// </para>
     /// </summary>
     /// <param name="entities">The entities to evaluate.</param>
@@ -158,7 +164,7 @@ public class Specification<T> : ISpecification<T>, IDistinctSpecification, IIgno
     /// <returns>The page's items and pagination details.</returns>
     /// <exception cref="ArgumentNullException">If <paramref name="entities"/> or <paramref name="filter"/> is null.</exception>
     /// <exception cref="ArgumentException">If this specification defines <c>Skip</c> (&gt; 0) or <c>Take</c> (&gt;= 0).</exception>
-    /// <exception cref="NotSupportedException">If <see cref="Evaluator"/> does not inherit from <see cref="InMemorySpecificationEvaluator"/>.</exception>
+    /// <exception cref="NotSupportedException">If <see cref="Evaluator"/> does not inherit from <see cref="InMemorySpecificationEvaluator"/>, or if this specification defines a <see cref="PostProcessingAction"/>.</exception>
     /// <remarks>Uses <see cref="PaginationSettings.Default"/> for the default page size and limit.</remarks>
     public virtual PagedResult<T> EvaluatePaged(IEnumerable<T> entities, IPagingFilter filter)
     {
@@ -169,7 +175,7 @@ public class Specification<T> : ISpecification<T>, IDistinctSpecification, IIgno
     /// <summary>
     /// Evaluates this specification against an in-memory sequence and returns the requested page and its pagination details.
     /// <para>
-    /// <see cref="PostProcessingAction"/> is ignored so the page agrees with the total count, matching the EF Core provider.
+    /// Specifications that define <see cref="PostProcessingAction"/> throw <see cref="NotSupportedException"/> before enumerating the source.
     /// </para>
     /// </summary>
     /// <param name="entities">The entities to evaluate.</param>
@@ -178,7 +184,7 @@ public class Specification<T> : ISpecification<T>, IDistinctSpecification, IIgno
     /// <returns>The page's items and pagination details.</returns>
     /// <exception cref="ArgumentNullException">If <paramref name="entities"/>, <paramref name="filter"/>, or <paramref name="settings"/> is null.</exception>
     /// <exception cref="ArgumentException">If this specification defines <c>Skip</c> (&gt; 0) or <c>Take</c> (&gt;= 0).</exception>
-    /// <exception cref="NotSupportedException">If <see cref="Evaluator"/> does not inherit from <see cref="InMemorySpecificationEvaluator"/>.</exception>
+    /// <exception cref="NotSupportedException">If <see cref="Evaluator"/> does not inherit from <see cref="InMemorySpecificationEvaluator"/>, or if this specification defines a <see cref="PostProcessingAction"/>.</exception>
     public virtual PagedResult<T> EvaluatePaged(IEnumerable<T> entities, IPagingFilter filter, PaginationSettings settings)
     {
         _ = entities ?? throw new ArgumentNullException(nameof(entities));
@@ -250,6 +256,8 @@ public class Specification<T> : ISpecification<T>, IDistinctSpecification, IIgno
     public bool IsDistinct { get; internal set; } = false;
 
     internal virtual bool IsProjection => false;
+
+    internal virtual bool HasPostProcessingAction => PostProcessingAction is not null;
 
     /// <inheritdoc/>
     public Dictionary<string, object> Items => _items ??= [];

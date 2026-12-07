@@ -49,22 +49,24 @@ public virtual async Task<List<T>> ListAsync(
 
 ## Methods that apply it
 
-Only the methods that return a list apply `PostProcessingAction`. Each one passes the rows the query returns to the delegate.
+Only the methods that materialize a list or sequence apply `PostProcessingAction`. Each one passes the rows the query returns to the delegate:
 
-- `ListAsync` on `RepositoryBase<T>` and `ContextFactoryRepositoryBaseOfT<TEntity, TContext>`.
+- `ListAsync` on `RepositoryBase<T>` and `ContextFactoryRepositoryBaseOfT<TEntity, TContext>` (entity-level `PostProcessingAction` for `ISpecification<T>`, projection-level `PostProcessingAction` for `ISpecification<T, TResult>`).
 - `ToListAsync` and `ToEnumerableAsync` on a `DbSet<T>`, from `DbSetExtensions`.
-- `InMemorySpecificationEvaluator.Evaluate`, which `Specification<T>.Evaluate` calls.
+- `InMemorySpecificationEvaluator.Evaluate`, which `Specification<T>.Evaluate` and `Specification<T, TResult>.Evaluate` call.
 
-These methods ignore it, on the repositories and on a `DbSet<T>`:
+## Unsupported paths fail fast with `NotSupportedException`
 
-- `CountAsync`
-- `AnyAsync`
-- `FirstOrDefaultAsync`
-- `SingleOrDefaultAsync`
-- `AsAsyncEnumerable`
-- `PagedListAsync` on the repositories, `ToPagedListAsync` on a `DbSet<T>`, and `EvaluatePaged` on `Specification<T>`, `Specification<T, TResult>`, and `InMemorySpecificationEvaluator`, so the page agrees with its count across in-memory and database providers. See [How to get a page of results](../usage/use-paged-results.md).
-- `DeleteRangeAsync(ISpecification<T>)` on the repositories, and EF Core's bulk `ExecuteDeleteAsync` and `ExecuteUpdateAsync` on `RepositoryBase<T>`, `ContextFactoryRepositoryBaseOfT<TEntity, TContext>`, and `DbSetExtensions`, because set-based bulk commands run directly in SQL without materializing entities.
+Starting in v11, passing a specification that defines an entity-level or projection-level `PostProcessingAction` to an execution path that cannot honor it throws `NotSupportedException` up front (0 SQL executed, 0 factory `DbContext` instances created, 0 in-memory source enumerations), naming the offending specification type and advising callers to remove `PostProcessingAction` or switch to `ListAsync`, `ToListAsync`, `ToEnumerableAsync`, or `Evaluate`:
 
-`CountAsync` and `AnyAsync` evaluate only the specification's criteria, such as `Where` and `Search`, and run in SQL. They skip `Include`, `OrderBy`, `Skip` and `Take`, and they load no rows for `PostProcessingAction` to run on. So a filter in `PostProcessingAction` makes `ListAsync` and `CountAsync` disagree. `ListAsync` applies `Skip` and `Take` in SQL, and then the delegate removes rows from the page it loaded. `CountAsync` still counts the removed rows, so a page count built from it is too high, as [issue #18](https://github.com/bandoyer/OpenSpecification/issues/18) found when paging.
+- `FirstOrDefaultAsync` (entity and projection)
+- `SingleOrDefaultAsync` (entity and projection)
+- `CountAsync` and `AnyAsync` (including projection specifications upcast to `ISpecification<T>`)
+- `AsAsyncEnumerable` (entity and projection, checked eagerly when called before enumeration begins)
+- `PagedListAsync` on the repositories, `ToPagedListAsync` on a `DbSet<T>`, and `EvaluatePaged` on `Specification<T>`, `Specification<T, TResult>`, and `InMemorySpecificationEvaluator` (see [How to get a page of results](../usage/use-paged-results.md))
+- `DeleteRangeAsync(ISpecification<T>)` on the repositories, and EF Core's bulk `ExecuteDeleteAsync` and `ExecuteUpdateAsync` on `RepositoryBase<T>`, `ContextFactoryRepositoryBaseOfT<TEntity, TContext>`, and `DbSetExtensions`
+- Entity-level `((ISpecification<T>)spec).PostProcessingAction` on a projection specification (`ISpecification<T, TResult>`, for example copied via `WithProjectionOf`) passed to EF Core `ListAsync<TResult>`, `ToListAsync<TSource, TResult>`, `ToEnumerableAsync<TSource, TResult>`, or in-memory `GroupBy` `Evaluate<T, TResult>` — because entities are not materialized before SQL projection or grouping. Move the transform to a projection-level `PostProcessingAction` or express the filter in `Where`.
 
-A filter that a page count must include goes in `Where`, so the database applies it.
+`SpecificationEvaluator.GetQuery`, `DbSetExtensions.WithSpecification`, and `Specification<T>.IsSatisfiedBy` do not throw when `PostProcessingAction` is set.
+
+A filter that must affect counts, existence checks, paging totals, or bulk writes belongs in `Where` so the database applies it.

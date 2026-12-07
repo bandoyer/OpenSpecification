@@ -103,7 +103,7 @@ public class Repository_BulkOperationsTests(TestFactory factory) : IntegrationTe
     }
 
     [Fact]
-    public async Task ExecuteDeleteAsync_EmitsTagWithInSqlAndIgnoresPostProcessingAction()
+    public async Task ExecuteDeleteAsync_EmitsTagWithInSqlAndRejectsPostProcessingAction()
     {
         await SeedRangeAsync<Country>([
             new() { Name = "Tagged", No = 1 },
@@ -117,21 +117,21 @@ public class Repository_BulkOperationsTests(TestFactory factory) : IntegrationTe
         await using var taggedContext = new TestDbContext(options);
         var repo = new Repository<Country>(taggedContext);
 
-        var postProcessingInvoked = false;
+        var postSpec = new Specification<Country>();
+        postSpec.Query
+            .Where(x => x.Name == "Tagged")
+            .PostProcessingAction(items => []);
+        await repo.Invoking(r => r.ExecuteDeleteAsync(postSpec)).Should().ThrowAsync<NotSupportedException>();
+        interceptor.Commands.Should().BeEmpty();
+
         var spec = new Specification<Country>();
         spec.Query
             .Where(x => x.Name == "Tagged")
-            .TagWith("bulk-delete-sql-tag")
-            .PostProcessingAction(items =>
-            {
-                postProcessingInvoked = true;
-                return [];
-            });
+            .TagWith("bulk-delete-sql-tag");
 
         var affected = await repo.ExecuteDeleteAsync(spec);
 
         affected.Should().Be(1);
-        postProcessingInvoked.Should().BeFalse();
         interceptor.Commands.Should().Contain(sql => sql.Contains("bulk-delete-sql-tag", StringComparison.Ordinal));
         (await ReadAllCountriesFreshAsync()).Select(x => x.Name).Should().Equal("Other");
     }
@@ -180,7 +180,7 @@ public class Repository_BulkOperationsTests(TestFactory factory) : IntegrationTe
     }
 
     [Fact]
-    public async Task ExecuteUpdateAsync_AppliesTagWithAndIgnoresPostProcessingAction()
+    public async Task ExecuteUpdateAsync_AppliesTagWithAndRejectsPostProcessingAction()
     {
         await SeedRangeAsync<Country>([
             new() { Name = "Tagged", No = 1 },
@@ -188,16 +188,17 @@ public class Repository_BulkOperationsTests(TestFactory factory) : IntegrationTe
         ]);
 
         var repo = new Repository<Country>(DbContext);
-        var postProcessingInvoked = false;
+        var postSpec = new Specification<Country>();
+        postSpec.Query
+            .Where(x => x.Name == "Tagged")
+            .PostProcessingAction(items => []);
+        await repo.Invoking(r => r.ExecuteUpdateAsync(postSpec, s => s.SetProperty(x => x.No, 42)))
+            .Should().ThrowAsync<NotSupportedException>();
+
         var spec = new Specification<Country>();
         spec.Query
             .Where(x => x.Name == "Tagged")
-            .TagWith("bulk-update-sql-tag")
-            .PostProcessingAction(items =>
-            {
-                postProcessingInvoked = true;
-                return [];
-            });
+            .TagWith("bulk-update-sql-tag");
 
         // Confirm QueryTagEvaluator attached the tag on the specification query itself (EF Core 10.0.x drops tags
         // during UpdateExpression SQL generation in dotnet/efcore#36908, whereas ExecuteDelete emits them in SQL).
@@ -206,7 +207,6 @@ public class Repository_BulkOperationsTests(TestFactory factory) : IntegrationTe
         var affected = await repo.ExecuteUpdateAsync(spec, s => s.SetProperty(x => x.No, 42));
 
         affected.Should().Be(1);
-        postProcessingInvoked.Should().BeFalse();
         (await ReadAllCountriesFreshAsync()).Select(x => (x.Name, x.No)).Should().Equal(("Other", 2), ("Tagged", 42));
     }
 

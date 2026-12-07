@@ -32,9 +32,17 @@ public class Repository_OrderResultTests(TestFactory factory) : IntegrationTest(
         var repo = new Repository<Store>(DbContext);
         var factoryRepo = new StoreFactoryRepository(_contextFactory);
 
-        // Non-distinct Select + OrderBy + ThenByDescending + Skip/Take + PostProcessingAction
+        // Non-distinct Select + OrderBy + ThenByDescending + Skip/Take (with and without PostProcessingAction)
         var selectSpec = new Specification<Store, StoreDto>();
         selectSpec.Query
+            .Select(s => new StoreDto { Name = s.Name, City = s.City })
+            .OrderBy(d => d.City)
+            .ThenByDescending(d => d.Name)
+            .Skip(1)
+            .Take(3);
+
+        var selectPostSpec = new Specification<Store, StoreDto>();
+        selectPostSpec.Query
             .Select(s => new StoreDto { Name = s.Name, City = s.City })
             .OrderBy(d => d.City)
             .ThenByDescending(d => d.Name)
@@ -43,8 +51,8 @@ public class Repository_OrderResultTests(TestFactory factory) : IntegrationTest(
             .PostProcessingAction(rows => rows.Select(r => new StoreDto { Name = "*" + r.Name, City = r.City }));
 
         // Sorted (City ASC, Name DESC): Austin:S4, Austin:S2, Austin:S1, Dallas:S3, Denver:S7, Denver:S6, Denver:S5
-        var selectList = await repo.ListAsync(selectSpec);
-        var selectDbSet = await DbContext.Stores.ToListAsync(selectSpec);
+        var selectList = await repo.ListAsync(selectPostSpec);
+        var selectDbSet = await DbContext.Stores.ToListAsync(selectPostSpec);
         var selectFirst = await repo.FirstOrDefaultAsync(selectSpec);
         var selectStream = new List<string?>();
         await foreach (var item in factoryRepo.AsAsyncEnumerable(selectSpec))
@@ -56,6 +64,8 @@ public class Repository_OrderResultTests(TestFactory factory) : IntegrationTest(
         selectDbSet.Select(x => x.Name).Should().Equal("*S2", "*S1", "*S3");
         selectFirst!.Name.Should().Be("S2");
         selectStream.Should().Equal("S2", "S1", "S3");
+        await repo.Invoking(r => r.FirstOrDefaultAsync(selectPostSpec)).Should().ThrowAsync<NotSupportedException>();
+        factoryRepo.Invoking(r => _ = r.AsAsyncEnumerable(selectPostSpec)).Should().Throw<NotSupportedException>();
 
         // Distinct scalar Select + OrderByDescending + Skip/Take + PagedListAsync (page 1 & page 2)
         var distinctCitySpec = new Specification<Store, string?>();
