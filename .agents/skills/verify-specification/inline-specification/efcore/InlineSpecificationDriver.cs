@@ -209,6 +209,10 @@ async Task VerifyFailuresAsync()
     await using (var db = new AtlasContext(options))
     {
         var repo = new CountryRepository(db);
+        var counted = commands.Count;
+        _ = await repo.CountAsync(Specification.For<Country>(q => q.Where(x => x.Population > 4)));
+        Check("failure-postprocessing-counter-counts", $"a plain CountAsync runs {commands.Count - counted} sql command", "a plain CountAsync runs 1 sql command");
+
         var spec = Specification.For<Country>(q => q.PostProcessingAction(countries => countries.Reverse()));
         var before = commands.Count;
         var outcome = await Outcome(() => repo.CountAsync(spec));
