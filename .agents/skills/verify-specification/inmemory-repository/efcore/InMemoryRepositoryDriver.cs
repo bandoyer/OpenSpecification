@@ -195,7 +195,8 @@ async Task VerifyUnitOfWorkAsync()
     Check("uow-saved-visible", $"list {Rows(await staged.ListAsync())}, count {await staged.CountAsync()}, fiji {(await staged.GetByIdAsync(100))?.Name ?? "<null>"}, peru {(await staged.GetByIdAsync(peru.Id))!.Name}, iceland {(await staged.GetByIdAsync(iceland.Id))?.Name ?? "<null>"}", "list [norway, albania, peru2, chile, kenya, ghana, fiji], count 7, fiji fiji, peru peru2, iceland <null>");
 
     var auto = new InMemoryRepository<Country>(rows);
-    var autoWrites = $"add {(await auto.AddAsync(new Country { Id = 100, Name = \"fiji\", Continent = \"oceania\" })).Name}, update {await auto.UpdateAsync(renamedPeru)}, delete {await auto.DeleteAsync(iceland)}, list {Rows(await auto.ListAsync())}, fiji {(await auto.GetByIdAsync(100))?.Name ?? \"<null>\"}";
+    var fiji = new Country { Id = 100, Name = "fiji", Continent = "oceania" };
+    var autoWrites = $"add {(await auto.AddAsync(fiji)).Name}, update {await auto.UpdateAsync(renamedPeru)}, delete {await auto.DeleteAsync(iceland)}, list {Rows(await auto.ListAsync())}, fiji {(await auto.GetByIdAsync(100))?.Name ?? "<null>"}";
     Check("uow-default-saves-at-once", autoWrites, "add fiji, update 1, delete 1, list [norway, albania, peru2, chile, kenya, ghana, fiji], fiji fiji");
 
     var bulk = new InMemoryRepository<Country>(rows) { AutoSaveChanges = false };
