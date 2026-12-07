@@ -4,6 +4,8 @@ namespace Tests.Repositories;
 [Collection("SharedCollection")]
 public class Repository_UnitOfWorkTests(TestFactory factory) : IntegrationTest(factory)
 {
+    private readonly DbContextOptions _options = factory.DbContextOptions;
+
     [Fact]
     public async Task SaveChangesAsync_ThroughIUnitOfWork_CommitsWritesStagedThroughIRepositoryBase()
     {
@@ -38,7 +40,7 @@ public class Repository_UnitOfWorkTests(TestFactory factory) : IntegrationTest(f
 
     private async Task<int> CountInFreshContextAsync()
     {
-        await using var fresh = new TestDbContext(factory.DbContextOptions);
+        await using var fresh = new TestDbContext(_options);
         return await fresh.Countries.CountAsync();
     }
 
