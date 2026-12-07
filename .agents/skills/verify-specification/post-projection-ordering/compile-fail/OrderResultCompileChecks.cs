@@ -64,9 +64,13 @@ static class OrderResultCompileChecks
         IOrderedProjectedSpecificationBuilder<Item, ItemDto> orderedProjected = projected.OrderBy(r => r.Category);
         _ = orderedProjected.Where(x => x.Id > 0); // WHERE_AFTER_ORDERED_SELECT
         _ = orderedProjected.Distinct().ThenBy(r => r.Name); // THENBY_AFTER_PROJ_DISTINCT
+        _ = orderedProjected.Distinct().ThenByDescending(r => r.Name); // THENBYDESC_AFTER_PROJ_DISTINCT
         _ = orderedProjected.Skip(1).ThenBy(r => r.Name); // THENBY_AFTER_PROJ_SKIP
+        _ = orderedProjected.Skip(1).ThenByDescending(r => r.Name); // THENBYDESC_AFTER_PROJ_SKIP
         _ = orderedProjected.Take(1).ThenBy(r => r.Name); // THENBY_AFTER_PROJ_TAKE
+        _ = orderedProjected.Take(1).ThenByDescending(r => r.Name); // THENBYDESC_AFTER_PROJ_TAKE
         _ = orderedProjected.PostProcessingAction(x => x).ThenBy(r => r.Name); // THENBY_AFTER_PROJ_POSTPROCESSING
+        _ = orderedProjected.PostProcessingAction(x => x).ThenByDescending(r => r.Name); // THENBYDESC_AFTER_PROJ_POSTPROCESSING
 
         var groupedSpec = new Specification<Item, ItemDto>();
         IGroupedResultSpecificationBuilder<Item, ItemDto> groupResult =
@@ -76,8 +80,12 @@ static class OrderResultCompileChecks
 
         IOrderedGroupedResultSpecificationBuilder<Item, ItemDto> orderedGroupResult = groupResult.OrderBy(r => r.Category);
         _ = orderedGroupResult.Distinct().ThenBy(r => r.Name); // THENBY_AFTER_GROUPRESULT_DISTINCT
+        _ = orderedGroupResult.Distinct().ThenByDescending(r => r.Name); // THENBYDESC_AFTER_GROUPRESULT_DISTINCT
         _ = orderedGroupResult.Skip(1).ThenBy(r => r.Name); // THENBY_AFTER_GROUPRESULT_SKIP
+        _ = orderedGroupResult.Skip(1).ThenByDescending(r => r.Name); // THENBYDESC_AFTER_GROUPRESULT_SKIP
         _ = orderedGroupResult.Take(1).ThenBy(r => r.Name); // THENBY_AFTER_GROUPRESULT_TAKE
+        _ = orderedGroupResult.Take(1).ThenByDescending(r => r.Name); // THENBYDESC_AFTER_GROUPRESULT_TAKE
         _ = orderedGroupResult.PostProcessingAction(x => x).ThenBy(r => r.Name); // THENBY_AFTER_GROUPRESULT_POSTPROCESSING
+        _ = orderedGroupResult.PostProcessingAction(x => x).ThenByDescending(r => r.Name); // THENBYDESC_AFTER_GROUPRESULT_POSTPROCESSING
     }
 }
