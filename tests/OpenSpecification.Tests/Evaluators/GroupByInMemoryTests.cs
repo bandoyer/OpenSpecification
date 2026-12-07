@@ -725,14 +725,6 @@ public class GroupByInMemoryTests
             .ThenByDescending(r => r.Sum);
         shorthandSpec.Evaluate(orders).Select(x => x.Category).Should().Equal("Cat-C", "Cat-B", "Cat-A");
 
-        // Shared Query.OrderByResult before GroupBy
-        var sharedSpec = new Specification<Order, string>();
-        sharedSpec.Query
-            .OrderByResultDescending(c => c)
-            .GroupBy(o => o.Category)
-            .Select(g => g.Key);
-        sharedSpec.Evaluate(orders).Should().Equal("Cat-C", "Cat-B", "Cat-A");
-
         // Conflict: active group OrderBy + active post-select OrderBy throws NotSupportedException
         var conflictSpec = new Specification<Order, string>();
         conflictSpec.Query
@@ -743,12 +735,12 @@ public class GroupByInMemoryTests
         Action actConflict = () => conflictSpec.Evaluate(orders);
         actConflict.Should().Throw<NotSupportedException>();
 
-        // Duplicate: OrderByResult + post-select OrderBy throws DuplicateOrderChainException
+        // Duplicate: two active post-select OrderBy chains throw DuplicateOrderChainException
         var dupSpec = new Specification<Order, string>();
         dupSpec.Query
-            .OrderByResult(c => c)
             .GroupBy(o => o.Category)
             .Select(g => g.Key)
+            .OrderBy(c => c)
             .OrderByDescending(c => c);
         Action actDup = () => dupSpec.Evaluate(orders);
         actDup.Should().Throw<DuplicateOrderChainException>();

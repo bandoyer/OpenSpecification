@@ -32,7 +32,7 @@ public class Builder_OrderByDescending
     [Fact]
     public void AddsOrderByDescending_GivenOrderByDescending()
     {
-        Expression<Func<Customer, object?>> expr = x => x.FirstName;
+        Expression<Func<Customer, string>> expr = x => x.FirstName;
         var spec1 = new Specification<Customer>();
         spec1.Query
             .OrderByDescending(expr);

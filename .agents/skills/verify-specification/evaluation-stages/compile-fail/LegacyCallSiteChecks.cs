@@ -1,6 +1,7 @@
 // Body-level compile-failure checks proving removed v10 bool evaluateCriteriaOnly arguments and
 // IEvaluator.IsCriteriaEvaluator property fail to compile on v11 (#126).
 // Kept separate from declaration-level checks so Roslyn binds method bodies and reports every error.
+// ACCEPT-CODES: CS1061, CS1503, CS1739
 using OpenSpecification;
 using OpenSpecification.EntityFrameworkCore;
 

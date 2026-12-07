@@ -14,7 +14,7 @@ public class SpecificationTests
         spec.WhereExpressions.Should().BeSameAs(Enumerable.Empty<WhereExpressionInfo<Customer>>());
         spec.SearchCriterias.Should().BeSameAs(Enumerable.Empty<SearchExpressionInfo<Customer>>());
         spec.OrderExpressions.Should().BeSameAs(Enumerable.Empty<OrderExpressionInfo<Customer>>());
-        spec.IncludeExpressions.Should().BeSameAs(Enumerable.Empty<IncludeExpressionInfo>());
+        spec.IncludeExpressions.Should().BeSameAs(Enumerable.Empty<IncludeExpressionInfo<Customer>>());
         spec.IncludeStrings.Should().BeSameAs(Enumerable.Empty<string>());
         spec.IgnoredQueryFilters.Should().BeSameAs(Enumerable.Empty<string>());
     }

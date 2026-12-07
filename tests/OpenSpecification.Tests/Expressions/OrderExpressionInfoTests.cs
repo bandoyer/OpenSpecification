@@ -5,31 +5,22 @@ public class OrderExpressionInfoTests
     public record Customer(int Id, string Name);
 
     [Fact]
-    public void Constructor_ThrowsArgumentNullException_GivenNullExpression()
+    public void Create_ThrowsArgumentNullException_GivenNullExpression()
     {
-        var sut = () => new OrderExpressionInfo<Customer>(null!, OrderTypeEnum.OrderBy);
+        var sut = () => OrderExpressionInfo<Customer>.Create<int>(null!, OrderTypeEnum.OrderBy);
 
         sut.Should().Throw<ArgumentNullException>().WithParameterName("keySelector");
     }
 
     [Fact]
-    public void Constructor_GivenValidValues()
+    public void Create_KeepsTypedKeySelector_GivenValueTypeKey()
     {
-        Expression<Func<Customer, object?>> expr = x => x.Name;
+        Expression<Func<Customer, int>> expr = x => x.Id;
 
-        var sut = new OrderExpressionInfo<Customer>(expr, OrderTypeEnum.OrderBy);
+        var sut = OrderExpressionInfo<Customer>.Create(expr, OrderTypeEnum.ThenByDescending);
 
-        sut.KeySelector.Should().Be(expr);
-        sut.OrderType.Should().Be(OrderTypeEnum.OrderBy);
-        Accessors<Customer>.FuncFieldOf(sut).Should().BeNull();
-        sut.KeySelectorFunc.Should().NotBeNull();
-        //sut.KeySelectorFunc.Should().BeEquivalentTo(expr.Compile());
-        Accessors<Customer>.FuncFieldOf(sut).Should().NotBeNull();
-    }
-
-    private class Accessors<T>
-    {
-        [System.Runtime.CompilerServices.UnsafeAccessor(System.Runtime.CompilerServices.UnsafeAccessorKind.Field, Name = "_keySelectorFunc")]
-        public static extern ref Func<T, object?>? FuncFieldOf(OrderExpressionInfo<T> @this);
+        sut.KeySelector.Should().BeSameAs(expr);
+        sut.KeySelector.ReturnType.Should().Be(typeof(int));
+        sut.OrderType.Should().Be(OrderTypeEnum.ThenByDescending);
     }
 }

@@ -819,7 +819,7 @@ public sealed class CustomUpcastProjectionPostSpec : ISpecification<Company, str
     public Dictionary<string, object> Items { get; } = [];
     public IEnumerable<WhereExpressionInfo<Company>> WhereExpressions => [];
     public IEnumerable<OrderExpressionInfo<Company>> OrderExpressions => [];
-    public IEnumerable<IncludeExpressionInfo> IncludeExpressions => [];
+    public IEnumerable<IncludeExpressionInfo<Company>> IncludeExpressions => [];
     public IEnumerable<string> IncludeStrings => [];
     public IEnumerable<SearchExpressionInfo<Company>> SearchCriterias => [];
     public IEnumerable<string> QueryTags => [];

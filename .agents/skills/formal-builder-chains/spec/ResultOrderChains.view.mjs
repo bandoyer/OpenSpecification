@@ -1,9 +1,9 @@
-export const title = "Post-Projection Ordering Chain State (OrderByResult and post-select grouped OrderBy)";
+export const title = "Post-Projection Ordering Chain State (staged Select/SelectMany and grouped post-select OrderBy)";
 
 const handles = (v) => [
   [v.entState, v.entFlag],
-  [v.resOrdState, v.resOrdFlag],
-  [v.resOrdBranchState, v.resOrdBranchFlag],
+  [v.projOrdState, v.projOrdFlag],
+  [v.projOrdBranchState, v.projOrdBranchFlag],
   [v.grpResOrdState, v.grpResOrdFlag],
   [v.grpResOrdBranchState, v.grpResOrdBranchFlag],
 ];
@@ -23,6 +23,9 @@ export const state = (v) => {
   const hasActive = list.some(([s]) => s === "active");
   const hasDiscarded = list.some(([s]) => s === "discarded");
   if (!hasActive && !hasDiscarded) {
+    if (v.projStage === "projected" && v.grpStage === "selected") return "Projected & grouped result (unordered)";
+    if (v.projStage === "projected" && v.grpStage === "grouped") return "Projected & grouped (before Select)";
+    if (v.projStage === "projected") return "Projected (unordered)";
     if (v.grpStage === "selected") return "Grouped result (unordered)";
     if (v.grpStage === "grouped") return "Grouped (before Select)";
     return "Start";
@@ -36,9 +39,12 @@ export const step = (action, from, to) => {
   if (from.orphanEmitted && from.activeDropped) return null;
   if ((from.orphanEmitted || from.activeDropped) && !(to.orphanEmitted && to.activeDropped)) return null;
   switch (action) {
+    case "SelectOrSelectMany":
+    case "SelectFromEntity":
+    case "LinearSelect":
+      return "Select / SelectMany (enter projected stage)";
     case "GroupBy1Arg":
     case "GroupBy1ArgFromEntity":
-    case "GroupBy1ArgFromResult":
     case "LinearGroupBy1Arg":
       return "GroupBy(key) (enter grouped stage)";
     case "GroupSelect":
@@ -46,36 +52,29 @@ export const step = (action, from, to) => {
       return "Select (enter grouped result stage)";
     case "GroupBy2Arg":
     case "GroupBy2ArgFromEntity":
-    case "GroupBy2ArgFromResult":
     case "LinearGroupBy2Arg":
       return "GroupBy(key, result) (enter grouped result stage)";
     case "EntityOrderByTrue":
-    case "OrderByResultTrue":
-    case "SiblingOrderByResultTrue":
+    case "ProjectedOrderByTrue":
+    case "SiblingProjectedOrderByTrue":
     case "GroupedResultOrderByTrue":
     case "SiblingGroupedResultOrderByTrue":
     case "LinearEntityOrderByTrue":
-    case "LinearOrderByResultTrue":
+    case "LinearProjectedOrderByTrue":
     case "LinearGroupedResultOrderByTrue":
       return "start chain (true)";
     case "EntityOrderByFalse":
-    case "OrderByResultFalse":
-    case "SiblingOrderByResultFalse":
+    case "ProjectedOrderByFalse":
+    case "SiblingProjectedOrderByFalse":
     case "GroupedResultOrderByFalse":
     case "SiblingGroupedResultOrderByFalse":
     case "LinearEntityOrderByFalse":
-    case "LinearOrderByResultFalse":
+    case "LinearProjectedOrderByFalse":
     case "LinearGroupedResultOrderByFalse":
       return "start chain (false)";
-    case "EntityOrderByTrueFromResult":
-    case "OrderByResultTrueFromEntity":
-      return "handoff to new chain (true)";
-    case "EntityOrderByFalseFromResult":
-    case "OrderByResultFalseFromEntity":
-      return "handoff to new chain (false)";
     case "EntityThenByTrue":
-    case "ThenByResultTrue":
-    case "ContinueResOrdBranchTrue":
+    case "ProjectedThenByTrue":
+    case "ContinueProjOrdBranchTrue":
     case "GroupedResultThenByTrue":
     case "ContinueGrpResOrdBranchTrue":
       return to.orphanEmitted && !from.orphanEmitted
@@ -83,7 +82,7 @@ export const step = (action, from, to) => {
         : to.activeDropped && !from.activeDropped
           ? "continue chain (true) [dropped!]"
           : "continue chain (true)";
-    case "BranchThenByResultTrue":
+    case "BranchProjectedThenByTrue":
     case "BranchGroupedResultThenByTrue":
       return to.orphanEmitted && !from.orphanEmitted
         ? "branch handle (true) [orphan!]"
@@ -91,19 +90,19 @@ export const step = (action, from, to) => {
           ? "branch handle (true) [dropped!]"
           : "branch handle (true)";
     case "EntityThenByFalse":
-    case "ThenByResultFalse":
-    case "ContinueResOrdBranchFalse":
+    case "ProjectedThenByFalse":
+    case "ContinueProjOrdBranchFalse":
     case "GroupedResultThenByFalse":
     case "ContinueGrpResOrdBranchFalse":
       return "continue chain (false)";
-    case "BranchThenByResultFalse":
+    case "BranchProjectedThenByFalse":
     case "BranchGroupedResultThenByFalse":
       return "branch handle (false)";
-    case "StripResultOrderPrimary":
-    case "StripResultOrderBranch":
-    case "StripResultOrderKeepSaved":
-    case "LinearStripResultOrder":
-      return "fluent strip OrderByResult handle";
+    case "StripProjectedOrderPrimary":
+    case "StripProjectedOrderBranch":
+    case "StripProjectedOrderKeepSaved":
+    case "LinearStripProjectedOrder":
+      return "strip projected ordered handle";
     case "StripGroupedResultPrimary":
     case "StripGroupedResultBranch":
     case "StripGroupedResultKeepSaved":
@@ -120,7 +119,7 @@ export const group = (v) => {
   if (v.orphanEmitted || v.activeDropped) return "broken";
   const list = handles(v);
   if (list.some(([s, f]) => (s === "discarded" && !f) || (s === "active" && f))) return "broken";
-  if (list.every(([s]) => s === "none")) return v.grpStage === "none" ? "start" : "building";
+  if (list.every(([s]) => s === "none")) return v.projStage === "none" && v.grpStage === "none" ? "start" : "building";
   return "building";
 };
 

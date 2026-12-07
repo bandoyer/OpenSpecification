@@ -4,7 +4,7 @@ Since #99, #100, #101, and #96, `Query.GroupBy(keySelector)` and the 2-argument 
 
 ## Sub-features
 
-- `contract-surface`: `IGroupedSpecificationBuilder<T, TKey, TResult>`, `IOrderedGroupedSpecificationBuilder<T, TKey, TResult>` (inheriting `IGroupedSpecificationBuilder<T, TKey, TResult>`), `IGroupedResultSpecificationBuilder<T, TResult>`, and `DuplicateGroupByException` are public and isolated from `ISpecificationBuilder<T, TResult>`; `ISpecification<T>`, `ISpecification<T, TResult>`, `IReadRepositoryBase<T>`, and `void` `Select`/`SelectMany` are unchanged.
+- `contract-surface`: `IGroupedSpecificationBuilder<T, TKey, TResult>`, `IOrderedGroupedSpecificationBuilder<T, TKey, TResult>` (inheriting `IGroupedSpecificationBuilder<T, TKey, TResult>`), `IGroupedResultSpecificationBuilder<T, TResult>`, and `DuplicateGroupByException` are public and isolated from `ISpecificationBuilder<T, TResult>`; `ISpecification<T>`, `ISpecification<T, TResult>`, and `IReadRepositoryBase<T>` are unchanged; and `Select`/`SelectMany` return `IProjectedSpecificationBuilder<T, TResult>`.
 - `compile-time-isolation`: 1-arg and 2-arg `Query.GroupBy(...)` fail to compile on `Specification<T>`, entity clauses (`Where`, `Include`, `OrderBy(T)`, `Select(T)`) fail to compile on `IGroupedSpecificationBuilder` and `IOrderedGroupedSpecificationBuilder`, `ThenBy`/`ThenByDescending` fail to compile without `OrderBy`/`OrderByDescending` or after `.Having(...)`, `.Skip(...)`, or `.Take(...)`, `Distinct()` fails to compile on `IGroupedSpecificationBuilder` and `IOrderedGroupedSpecificationBuilder`, and `.Having(...)`, grouped `.OrderBy(...)`, and a second `.Select(...)` fail to compile on `IGroupedResultSpecificationBuilder` (including the result of 2-arg `GroupBy`).
 - `groupby-single-and-composite`: single-key, anonymous composite-key, and member-initialized record/DTO composite-key projections with `Count`, `Sum`, `Min`, `Max`, `Average`, pre-group `Where`/`Search`/EF query-shaping flags, and empty input sequences (including constant keys) execute across In-Memory and EF Core via `ListAsync`, `FirstOrDefaultAsync`, `SingleOrDefaultAsync`, `AsAsyncEnumerable`, `WithSpecification`, `ToListAsync`, `ToEnumerableAsync`, and `Evaluate`.
 - `groupby-shorthand`: 2-argument `Query.GroupBy(keySelector, resultSelector)` returns `IGroupedResultSpecificationBuilder<T, TResult>` directly with zero overload ambiguity alongside 1-arg `GroupBy`, supports single-key and composite-key projections, post-projection `.Distinct()`, `.Skip(...)`/`.Take(...)`, `.PostProcessingAction(...)`, `WithProjectionOf`, and EF Core `PagedListAsync`/`ToPagedListAsync`; validates null `builder`/`keySelector`/`resultSelector` atomically without mutating `GroupByPlan`; throws `DuplicateGroupByException` on duplicate calls (2-arg/2-arg, 1-arg/2-arg, 2-arg/1-arg) without mutating the first plan; and fails fast with 0 SQL on entity `Select`/`SelectMany` (`ConcurrentSelectorsException`) and pre-group entity `OrderBy`/`Skip`/`Take` (`NotSupportedException`), while ignoring pre-group `Include`/`IncludeString`.
@@ -38,7 +38,7 @@ Preconditions:
 
   | Label | Expected result |
   |---|---|
-  | `contract-surface` | `grouped=True; ordered=True/True; result=True; dupEx=True; isolated=True; ifacesUntouched=True; selectVoid=True` |
+  | `contract-surface` | `grouped=True; ordered=True/True; result=True; dupEx=True; isolated=True; ifacesUntouched=True; selectStaged=True` |
   | `groupby-single-and-composite` | `single=[Cat-1:3/90/10/50/30,Cat-2:4/200/20/80/50]; surfacesMatch=True; tag=True; ignoreFilter=[Cat-1:3/140,Cat-2:2/60]; tracking=[Cat-1:1/50,Cat-2:2/140]; first=Cat-1:50; singleRes=Cat-1:50; composite=[Alpha/Cat-1:2/40,Alpha/Cat-2:2/60,Beta/Cat-1:1/50,Beta/Cat-2:2/140]; compositeMatch=True; empty=0/0/0/0` |
   | `having-and-ordering` | `having=[Beta/Cat-2:2/140,Alpha/Cat-2:2/60]; havingMatch=True; aggOrder=[Alpha/Cat-2,Alpha/Cat-1,Beta/Cat-2,Beta/Cat-1]; aggSurfacesMatch=True; avg=[Alpha/Cat-1,Alpha/Cat-2,Beta/Cat-1,Beta/Cat-2]; max=[Beta/Cat-2,Beta/Cat-1,Alpha/Cat-2,Alpha/Cat-1]; avgMaxMatch=True; discardedPrimary=[Beta/Cat-2,Alpha/Cat-2,Beta/Cat-1,Alpha/Cat-1]; nestedDiscard=[Alpha/Cat-1,Alpha/Cat-2,Beta/Cat-2,Beta/Cat-1]; chainIsolationMatch=True; empty=0/0; dupOrder=True/sql=0; oneActive=[Cat-1,Cat-2]; nullGuards=True/inactiveCount=2; cloneNoLeak=True` |
   | `skip-take-distinct-paging` | `slice=[Alpha/Cat-2,Beta/Cat-1]/match=True; skip0=True; take0=True; dupGuards=True; nullGuards=True; distinct=True; orderDistinctBlocked=True; ensurePageable=True/skip0Pageable=True/blockedSql=0; orderedPaging=True; unorderedPaging=True; distinctPaging=True; clone=True` |
@@ -47,15 +47,13 @@ Preconditions:
   | `composition-and-custom-evaluator` | `composed=[Cat-1,Cat-2]; noLeak=True; composedConflicts=True; customEf=[Cat-1,Cat-2]; customMem=[Cat-1,Cat-2]; upcast=4/True/hasGroupBy=False; isSatisfiedBy=True` |
   | `groupby-shorthand` | `single=[Cat-1:3/90/10/50/30,Cat-2:4/200/20/80/50]; surfacesMatch=True; first=Cat-1:50; singleRes=Cat-1:50; paged=True; composite=[Alpha/Cat-1:2/40,Alpha/Cat-2:2/60,Beta/Cat-1:1/50,Beta/Cat-2:2/140]; compositeMatch=True; postChain=True; composed=True; nullAtomic=True; dup=True; conflicts=True/sql=0; includeIgnored=True` |
 
-- **Compile-time isolation snippet.** Copy `"$S"/compile-fail/GroupByCompileChecks.cs` into a dedicated consumer and build it:
+- **Compile-time isolation checks.** Run `tests/compile-fail.sh` for this feature:
 
   ```bash
-  C=$(verify efcore-consumer "$T" "$(basename "$T")-groupby-compile-fail")
-  cp "$S"/compile-fail/GroupByCompileChecks.cs "$C/"
-  verify build "$C" 2>&1
+  .agents/skills/verify-specification/tests/compile-fail.sh --ref <commit> --fixture groupby
   ```
 
-  Expect `build: exit 1` and a compiler error on all twenty-three marked lines (`GROUPBY_ON_ENTITY`, `GROUPBY2_ON_ENTITY`, `WHERE_AFTER_GROUPBY`, `INCLUDE_AFTER_GROUPBY`, `ORDERBY_ENTITY_AFTER_GROUPBY`, `SELECT_ENTITY_AFTER_GROUPBY`, `THENBY_WITHOUT_ORDERBY`, `THENBYDESC_WITHOUT_ORDERBY`, `DISTINCT_ON_GROUPED_BUILDER`, `WHERE_AFTER_ORDERED_GROUPBY`, `INCLUDE_AFTER_ORDERED_GROUPBY`, `SELECT_ENTITY_AFTER_ORDERED_GROUPBY`, `DISTINCT_ON_ORDERED_GROUPED_BUILDER`, `THENBY_AFTER_HAVING`, `THENBYDESC_AFTER_HAVING`, `THENBY_AFTER_GROUP_SKIP`, `THENBYDESC_AFTER_GROUP_SKIP`, `THENBY_AFTER_GROUP_TAKE`, `THENBYDESC_AFTER_GROUP_TAKE`, `SECOND_SELECT_AFTER_RESULT`, `HAVING_AFTER_GROUPBY2`, `ORDERBY_AFTER_GROUPBY2`, `SECOND_SELECT_AFTER_GROUPBY2`).
+  Expect exit `0` with `ok: groupby/compile-fail/GroupByCompileChecks.cs (23/23 marked lines rejected: ...)`. The marked lines and accepted diagnostic codes (`// ACCEPT-CODES:`) live in `groupby/compile-fail/GroupByCompileChecks.cs`.
 
 - **Existing queries.** Drive the default EF Core consumer on `$B` and `$T` and `diff` their `verify run` outputs, checking both hold rows.
 
@@ -63,4 +61,3 @@ Preconditions:
 
 - Remove the template's `.cs` files before copying `efcore/GroupByDriver.cs` so there is only one top-level statements file (avoids CS8802).
 - The driver creates and drops its own SQL Server database (`VerifySpecificationGroupByEFCore`).
-- Put `GroupByCompileChecks.cs` in its own consumer so its expected compile errors do not block the runnable driver.

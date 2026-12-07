@@ -250,7 +250,7 @@ public class IgnoreQueryFiltersEvaluatorTests(TestFactory factory) : Integration
         public Dictionary<string, object> Items { get; } = [];
         public IEnumerable<WhereExpressionInfo<FilteredEntity>> WhereExpressions => [];
         public IEnumerable<OrderExpressionInfo<FilteredEntity>> OrderExpressions => [];
-        public IEnumerable<IncludeExpressionInfo> IncludeExpressions => [];
+        public IEnumerable<IncludeExpressionInfo<FilteredEntity>> IncludeExpressions => [];
         public IEnumerable<string> IncludeStrings => [];
         public IEnumerable<SearchExpressionInfo<FilteredEntity>> SearchCriterias => [];
         public int Take => -1;

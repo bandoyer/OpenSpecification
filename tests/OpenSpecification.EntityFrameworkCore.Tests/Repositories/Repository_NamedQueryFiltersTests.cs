@@ -99,9 +99,9 @@ public class Repository_NamedQueryFiltersTests(TestFactory factory) : Integratio
             var distinctSpec = new Specification<TenantItem, string>();
             distinctSpec.Query
                 .IgnoreQueryFilters("SoftDelete")
+                .Select(x => x.Category)
                 .Distinct()
-                .OrderByResult(x => x);
-            distinctSpec.Query.Select(x => x.Category);
+                .OrderBy(x => x);
             (await repo.ListAsync(distinctSpec)).Should().Equal("Alpha", "Beta", "Gamma");
 
             var projOnly = new Specification<TenantItem, string>();
@@ -228,7 +228,7 @@ public class Repository_NamedQueryFiltersTests(TestFactory factory) : Integratio
         public Dictionary<string, object> Items { get; } = [];
         public IEnumerable<WhereExpressionInfo<TenantItem>> WhereExpressions => [];
         public IEnumerable<OrderExpressionInfo<TenantItem>> OrderExpressions => [];
-        public IEnumerable<IncludeExpressionInfo> IncludeExpressions => [];
+        public IEnumerable<IncludeExpressionInfo<TenantItem>> IncludeExpressions => [];
         public IEnumerable<string> IncludeStrings => [];
         public IEnumerable<SearchExpressionInfo<TenantItem>> SearchCriterias => [];
         public int Take => -1;

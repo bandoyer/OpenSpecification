@@ -64,7 +64,7 @@ public class Builder_OrderThenByDescending
     [Fact]
     public void AddsThenByDescending_GivenThenByDescending()
     {
-        Expression<Func<Customer, object?>> expr = x => x.LastName;
+        Expression<Func<Customer, string>> expr = x => x.LastName;
 
         var spec1 = new Specification<Customer>();
         spec1.Query

@@ -4,6 +4,25 @@ public static partial class SpecificationBuilderExtensions
 {
 
     /// <summary>
+    /// Specifies an in-memory function to apply to the projected query results returned by list-returning methods.
+    /// </summary>
+    /// <typeparam name="T">The type of the entity.</typeparam>
+    /// <typeparam name="TResult">The type of the projected result.</typeparam>
+    /// <param name="builder">The projected specification builder.</param>
+    /// <param name="filter">The post-processing function.</param>
+    /// <returns>The updated projected specification builder.</returns>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="builder"/> is <see langword="null"/>.</exception>
+    public static IProjectedSpecificationBuilder<T, TResult> PostProcessingAction<T, TResult>(
+        this IProjectedSpecificationBuilder<T, TResult> builder,
+        Func<IEnumerable<TResult>, IEnumerable<TResult>> filter)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+
+        builder.Specification.PostProcessingAction = filter;
+        return StripOrderedProjectedBuilder(builder);
+    }
+
+    /// <summary>
     /// Specify a function to apply to the result of the query. It's an in-memory operation.
     /// </summary>
     /// <typeparam name="T">The type of the entity.</typeparam>

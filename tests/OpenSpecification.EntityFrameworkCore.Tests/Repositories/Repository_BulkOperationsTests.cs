@@ -353,7 +353,7 @@ public class Repository_BulkOperationsTests(TestFactory factory) : IntegrationTe
         groupedSpec.Query.GroupBy(c => c.Id).Having(g => g.Count() > 1).Select(g => g.First());
 
         var resultOrderedSpec = new Specification<Country, Country>();
-        resultOrderedSpec.Query.OrderByResultDescending(c => c.No).Take(1).Select(c => c);
+        resultOrderedSpec.Query.Select(c => c).OrderByDescending(c => c.No).Take(1);
 
         var selectSpec = new Specification<Country, string?>();
         selectSpec.Query.Where(c => c.No == 1).Select(c => c.Name);
@@ -401,6 +401,7 @@ public class Repository_BulkOperationsTests(TestFactory factory) : IntegrationTe
         IEnumerable<string?> ISpecification<Company, string?>.Evaluate(IEnumerable<Company> entities) => entities.Select(x => x.Name);
         IEnumerable<WhereExpressionInfo<Company>> ISpecification<Company>.WhereExpressions => [];
         IEnumerable<OrderExpressionInfo<Company>> ISpecification<Company>.OrderExpressions => [];
+        IEnumerable<IncludeExpressionInfo<Company>> ISpecification<Company>.IncludeExpressions => [];
         IEnumerable<SearchExpressionInfo<Company>> ISpecification<Company>.SearchCriterias => [];
         Func<IEnumerable<Company>, IEnumerable<Company>>? ISpecification<Company>.PostProcessingAction => null;
         IEnumerable<Company> ISpecification<Company>.Evaluate(IEnumerable<Company> entities) => entities;

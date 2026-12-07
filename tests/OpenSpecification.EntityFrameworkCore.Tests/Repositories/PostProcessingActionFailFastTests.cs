@@ -93,7 +93,7 @@ public class PostProcessingActionFailFastTests(TestFactory factory) : Integratio
         public Dictionary<string, object> Items { get; } = [];
         public IEnumerable<WhereExpressionInfo<Country>> WhereExpressions => [];
         public IEnumerable<OrderExpressionInfo<Country>> OrderExpressions => [];
-        public IEnumerable<IncludeExpressionInfo> IncludeExpressions => [];
+        public IEnumerable<IncludeExpressionInfo<Country>> IncludeExpressions => [];
         public IEnumerable<string> IncludeStrings => [];
         public IEnumerable<SearchExpressionInfo<Country>> SearchCriterias => [];
         public IEnumerable<string> QueryTags => [];

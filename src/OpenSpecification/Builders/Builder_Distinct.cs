@@ -3,6 +3,41 @@ namespace OpenSpecification;
 public static partial class SpecificationBuilderExtensions
 {
     /// <summary>
+    /// Configures the projected specification to deduplicate projected results.
+    /// </summary>
+    /// <typeparam name="T">The type of the entity.</typeparam>
+    /// <typeparam name="TResult">The type of the projected result.</typeparam>
+    /// <param name="builder">The projected specification builder.</param>
+    /// <returns>The updated projected specification builder.</returns>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="builder"/> is <see langword="null"/>.</exception>
+    public static IProjectedSpecificationBuilder<T, TResult> Distinct<T, TResult>(
+        this IProjectedSpecificationBuilder<T, TResult> builder)
+        => Distinct(builder, true);
+
+    /// <summary>
+    /// Configures the projected specification to deduplicate projected results when <paramref name="condition"/> is <see langword="true"/>.
+    /// </summary>
+    /// <typeparam name="T">The type of the entity.</typeparam>
+    /// <typeparam name="TResult">The type of the projected result.</typeparam>
+    /// <param name="builder">The projected specification builder.</param>
+    /// <param name="condition">The condition to evaluate.</param>
+    /// <returns>The updated projected specification builder.</returns>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="builder"/> is <see langword="null"/>.</exception>
+    public static IProjectedSpecificationBuilder<T, TResult> Distinct<T, TResult>(
+        this IProjectedSpecificationBuilder<T, TResult> builder,
+        bool condition)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+
+        if (condition)
+        {
+            builder.Specification.IsDistinct = true;
+        }
+
+        return StripOrderedProjectedBuilder(builder);
+    }
+
+    /// <summary>
     /// Configures the specification to deduplicate query results.
     /// </summary>
     /// <typeparam name="T">The type of the entity.</typeparam>

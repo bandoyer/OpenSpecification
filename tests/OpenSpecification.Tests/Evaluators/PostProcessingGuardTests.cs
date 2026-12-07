@@ -67,7 +67,7 @@ public class PostProcessingGuardTests
         public Dictionary<string, object> Items { get; } = [];
         public IEnumerable<WhereExpressionInfo<Customer>> WhereExpressions => [];
         public IEnumerable<OrderExpressionInfo<Customer>> OrderExpressions => [];
-        public IEnumerable<IncludeExpressionInfo> IncludeExpressions => [];
+        public IEnumerable<IncludeExpressionInfo<Customer>> IncludeExpressions => [];
         public IEnumerable<string> IncludeStrings => [];
         public IEnumerable<SearchExpressionInfo<Customer>> SearchCriterias => [];
         public IEnumerable<string> QueryTags => [];
@@ -94,7 +94,7 @@ public class PostProcessingGuardTests
         public Dictionary<string, object> Items { get; } = [];
         public IEnumerable<WhereExpressionInfo<Customer>> WhereExpressions => [];
         public IEnumerable<OrderExpressionInfo<Customer>> OrderExpressions => [];
-        public IEnumerable<IncludeExpressionInfo> IncludeExpressions => [];
+        public IEnumerable<IncludeExpressionInfo<Customer>> IncludeExpressions => [];
         public IEnumerable<string> IncludeStrings => [];
         public IEnumerable<SearchExpressionInfo<Customer>> SearchCriterias => [];
         public IEnumerable<string> QueryTags => [];
@@ -108,6 +108,7 @@ public class PostProcessingGuardTests
         public bool AsNoTrackingWithIdentityResolution => false;
         IEnumerable<WhereExpressionInfo<Product>> ISpecification<Product>.WhereExpressions => [];
         IEnumerable<OrderExpressionInfo<Product>> ISpecification<Product>.OrderExpressions => [];
+        IEnumerable<IncludeExpressionInfo<Product>> ISpecification<Product>.IncludeExpressions => [];
         IEnumerable<SearchExpressionInfo<Product>> ISpecification<Product>.SearchCriterias => [];
         public IEnumerable<Customer> Evaluate(IEnumerable<Customer> entities) => entities;
         IEnumerable<Product> ISpecification<Product>.Evaluate(IEnumerable<Product> entities) => entities;
@@ -132,6 +133,7 @@ public class PostProcessingGuardTests
         Func<IEnumerable<Product>, IEnumerable<Product>>? ISpecification<Product>.PostProcessingAction => null;
         IEnumerable<WhereExpressionInfo<Product>> ISpecification<Product>.WhereExpressions => [];
         IEnumerable<OrderExpressionInfo<Product>> ISpecification<Product>.OrderExpressions => [];
+        IEnumerable<IncludeExpressionInfo<Product>> ISpecification<Product>.IncludeExpressions => [];
         IEnumerable<SearchExpressionInfo<Product>> ISpecification<Product>.SearchCriterias => [];
         IEnumerable<Product> ISpecification<Product>.Evaluate(IEnumerable<Product> entities) => entities;
         IEnumerable<string> ISpecification<Product, string>.Evaluate(IEnumerable<Product> entities) => entities.Select(p => p.Name);

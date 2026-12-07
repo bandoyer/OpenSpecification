@@ -23,12 +23,9 @@ public class OrderEvaluator : IEvaluator, IInMemoryEvaluator
             if (spec.OneOrManyOrderExpressions.IsEmpty) return query;
             if (spec.OneOrManyOrderExpressions.SingleOrDefault is { } orderExpression)
             {
-                return orderExpression.OrderType switch
-                {
-                    OrderTypeEnum.OrderBy => query.OrderBy(orderExpression.KeySelector),
-                    OrderTypeEnum.OrderByDescending => query.OrderByDescending(orderExpression.KeySelector),
-                    _ => query
-                };
+                return orderExpression.OrderType is OrderTypeEnum.OrderBy or OrderTypeEnum.OrderByDescending
+                    ? orderExpression.ApplyPrimary(query)
+                    : query;
             }
         }
 
@@ -36,25 +33,15 @@ public class OrderEvaluator : IEvaluator, IInMemoryEvaluator
         var chainCount = 0;
         foreach (var orderExpression in specification.OrderExpressions)
         {
-            if (orderExpression.OrderType == OrderTypeEnum.OrderBy)
+            if (orderExpression.OrderType is OrderTypeEnum.OrderBy or OrderTypeEnum.OrderByDescending)
             {
                 chainCount++;
                 if (chainCount == 2) throw new DuplicateOrderChainException();
-                orderedQuery = query.OrderBy(orderExpression.KeySelector);
+                orderedQuery = orderExpression.ApplyPrimary(query);
             }
-            else if (orderExpression.OrderType == OrderTypeEnum.OrderByDescending)
+            else if (orderExpression.OrderType is OrderTypeEnum.ThenBy or OrderTypeEnum.ThenByDescending)
             {
-                chainCount++;
-                if (chainCount == 2) throw new DuplicateOrderChainException();
-                orderedQuery = query.OrderByDescending(orderExpression.KeySelector);
-            }
-            else if (orderExpression.OrderType == OrderTypeEnum.ThenBy)
-            {
-                orderedQuery = orderedQuery!.ThenBy(orderExpression.KeySelector);
-            }
-            else if (orderExpression.OrderType == OrderTypeEnum.ThenByDescending)
-            {
-                orderedQuery = orderedQuery!.ThenByDescending(orderExpression.KeySelector);
+                orderedQuery = orderExpression.ApplyThen(orderedQuery!);
             }
         }
 
@@ -74,12 +61,9 @@ public class OrderEvaluator : IEvaluator, IInMemoryEvaluator
             if (spec.OneOrManyOrderExpressions.IsEmpty) return query;
             if (spec.OneOrManyOrderExpressions.SingleOrDefault is { } orderExpression)
             {
-                return orderExpression.OrderType switch
-                {
-                    OrderTypeEnum.OrderBy => query.OrderBy(orderExpression.KeySelectorFunc),
-                    OrderTypeEnum.OrderByDescending => query.OrderByDescending(orderExpression.KeySelectorFunc),
-                    _ => query
-                };
+                return orderExpression.OrderType is OrderTypeEnum.OrderBy or OrderTypeEnum.OrderByDescending
+                    ? orderExpression.ApplyPrimary(query)
+                    : query;
             }
         }
 
@@ -87,25 +71,15 @@ public class OrderEvaluator : IEvaluator, IInMemoryEvaluator
         var chainCount = 0;
         foreach (var orderExpression in specification.OrderExpressions)
         {
-            if (orderExpression.OrderType == OrderTypeEnum.OrderBy)
+            if (orderExpression.OrderType is OrderTypeEnum.OrderBy or OrderTypeEnum.OrderByDescending)
             {
                 chainCount++;
                 if (chainCount == 2) throw new DuplicateOrderChainException();
-                orderedQuery = query.OrderBy(orderExpression.KeySelectorFunc);
+                orderedQuery = orderExpression.ApplyPrimary(query);
             }
-            else if (orderExpression.OrderType == OrderTypeEnum.OrderByDescending)
+            else if (orderExpression.OrderType is OrderTypeEnum.ThenBy or OrderTypeEnum.ThenByDescending)
             {
-                chainCount++;
-                if (chainCount == 2) throw new DuplicateOrderChainException();
-                orderedQuery = query.OrderByDescending(orderExpression.KeySelectorFunc);
-            }
-            else if (orderExpression.OrderType == OrderTypeEnum.ThenBy)
-            {
-                orderedQuery = orderedQuery!.ThenBy(orderExpression.KeySelectorFunc);
-            }
-            else if (orderExpression.OrderType == OrderTypeEnum.ThenByDescending)
-            {
-                orderedQuery = orderedQuery!.ThenByDescending(orderExpression.KeySelectorFunc);
+                orderedQuery = orderExpression.ApplyThen(orderedQuery!);
             }
         }
 

@@ -6,8 +6,8 @@ Since #126 (v11), `ISpecificationEvaluator.GetQuery<T>`, `SpecificationEvaluator
 
 - `contract-surface`: `SpecificationEvaluationStage` (`Full = 0`, `CriteriaOnly = 1`, `ProjectionInput = 2`, non-flags) in `OpenSpecification`; `GetQuery<T>` and `ApplySpecification` default to `SpecificationEvaluationStage.Full`; `IEvaluator` and `IInMemoryEvaluator` declare `bool AppliesTo(SpecificationEvaluationStage)` with `IsCriteriaEvaluator` removed; `IInMemorySpecificationEvaluator` keeps its two 2-arg `Evaluate` methods; and `SpecificationEvaluator` has zero `[ThreadStatic]` fields or projection-input shim methods.
 - `builtin-stage-matrix`: built-in evaluators match the stage matrix (`Where`, `Search`, `SearchMemory`, and all EF query-shaping flags apply to `Full`, `CriteriaOnly`, and `ProjectionInput`; `Distinct` applies to `Full` and `CriteriaOnly`; `Include` and `IncludeString` apply to `Full` and `ProjectionInput`; `Order` and `Pagination` apply to `Full` only).
-- `efcore-stage-queries`: SQL Server execution through `RepositoryBase<T>`, `ContextFactoryRepositoryBaseOfT`, and `DbSetExtensions` for entity `ListAsync`/`CountAsync`/`AnyAsync`/`PagedListAsync`, `GroupBy` projections, identity-projection `Include` + `OrderByResult` (`ProjectionInput`), and `Distinct` + `OrderByResult`.
-- `custom-ef-evaluators` / `custom-inmemory-evaluators`: custom `IEvaluator` and `IInMemoryEvaluator` implementations run in registered order only for stages where `AppliesTo(stage)` returns `true` across EF Core (`Full`, `CriteriaOnly`, `ProjectionInput`, `OrderByResult`, `GroupBy`) and In-Memory (`Evaluate` and `EvaluatePaged`).
+- `efcore-stage-queries`: SQL Server execution through `RepositoryBase<T>`, `ContextFactoryRepositoryBaseOfT`, and `DbSetExtensions` for entity `ListAsync`/`CountAsync`/`AnyAsync`/`PagedListAsync`, `GroupBy` projections, identity-projection `Include` + post-projection `OrderBy` (`ProjectionInput`), and `Distinct` + post-projection `OrderBy`.
+- `custom-ef-evaluators` / `custom-inmemory-evaluators`: custom `IEvaluator` and `IInMemoryEvaluator` implementations run in registered order only for stages where `AppliesTo(stage)` returns `true` across EF Core (`Full`, `CriteriaOnly`, `ProjectionInput`, post-projection `OrderBy`, `GroupBy`) and In-Memory (`Evaluate` and `EvaluatePaged`).
 - `reentrant-getquery-override` / `repository-apply-overrides`: derived `SpecificationEvaluator.GetQuery<T>` (including nested/re-entrant calls across stages on the same specification) and `RepositoryBase<T>` / `ContextFactoryRepositoryBaseOfT.ApplySpecification` overrides observe exact stages with zero cross-call interference.
 - `invalid-stage-failure`: out-of-range `(SpecificationEvaluationStage)99` throws `ArgumentOutOfRangeException` (`paramName: "stage"`) with 0 SQL commands sent across `SpecificationEvaluator.GetQuery<T>`, `RepositoryBase<T>.ApplySpecification`, and `ContextFactoryRepositoryBaseOfT.ApplySpecification`.
 - `legacy-compile-failures`: removed v10 `evaluateCriteriaOnly: true` arguments, `ApplySpecification(..., bool)` overrides, `IEvaluator.IsCriteriaEvaluator`, and `IInMemoryEvaluator` without `AppliesTo` fail to compile.
@@ -35,19 +35,13 @@ Preconditions:
 
   `EvaluationStagesDriver.cs` asserts every check internally and exits `0` only when all eight checks pass (`contract-surface`, `builtin-stage-matrix`, `efcore-stage-queries`, `custom-ef-evaluators`, `custom-inmemory-evaluators`, `reentrant-getquery-override`, `repository-apply-overrides`, `invalid-stage-failure`).
 
-- **Legacy v10 compile-failure checks.** Build each compile-failure file in its own consumer (Roslyn stops before method-body binding when declaration errors are present):
+- **Legacy v10 compile-failure checks.** Run `tests/compile-fail.sh` for this feature (each file builds in its own isolated consumer because Roslyn stops before method-body binding when declaration errors are present):
 
   ```bash
-  CF1=$(verify efcore-consumer "$T" "$(basename "$T")-stages-compile-fail-calls")
-  cp "$S"/compile-fail/LegacyCallSiteChecks.cs "$CF1/"
-  verify build "$CF1" 2>&1
-
-  CF2=$(verify efcore-consumer "$T" "$(basename "$T")-stages-compile-fail-decls")
-  cp "$S"/compile-fail/LegacyDeclarationChecks.cs "$CF2/"
-  verify build "$CF2" 2>&1
+  .agents/skills/verify-specification/tests/compile-fail.sh --ref <commit> --fixture evaluation-stages
   ```
 
-  Expect `build: exit 1` on both: `LegacyCallSiteChecks.cs` fails on all three marked lines (`LEGACY_GETQUERY_BOOL_NAMED`, `LEGACY_GETQUERY_BOOL_POS`, `LEGACY_READ_ISCRITERIAEVALUATOR`), and `LegacyDeclarationChecks.cs` fails on all four marked lines (`LEGACY_APPLYSPEC_BOOL_REPO`, `LEGACY_APPLYSPEC_BOOL_FACTORY`, `LEGACY_ISCRITERIAEVALUATOR`, `MISSING_INMEMORY_APPLIESTO`).
+  Expect exit `0` with `ok:` lines for `evaluation-stages/compile-fail/LegacyCallSiteChecks.cs` (`3/3`) and `evaluation-stages/compile-fail/LegacyDeclarationChecks.cs` (`4/4`). The marked lines and accepted diagnostic codes (`// ACCEPT-CODES:`) live in those two files.
 
 - **Multi-TFM warnings and packed `net10.0` / `net11.0` consumers.** Pack the tree, check warnings on both libraries across `net10.0` and `net11.0`, then drive packed consumers:
 
@@ -70,6 +64,6 @@ Preconditions:
 ## Gotchas
 
 - Remove the template's `.cs` files before copying `efcore/EvaluationStagesDriver.cs` so there is only one top-level statements file (avoids CS8802).
-- Put `LegacyCallSiteChecks.cs` and `LegacyDeclarationChecks.cs` in separate dedicated consumers so declaration-phase errors do not suppress body-phase binding errors, and neither blocks the runnable driver.
+- Keep `LegacyCallSiteChecks.cs` and `LegacyDeclarationChecks.cs` as separate files so declaration-phase errors do not suppress body-phase binding errors.
 - `EvaluationStagesDriver.cs` uses its own database (`VerifySpecificationEvaluationStagesEFCore`) and drops it in `finally`.
 - Run `verify pack "$T"` before `--package` consumers.

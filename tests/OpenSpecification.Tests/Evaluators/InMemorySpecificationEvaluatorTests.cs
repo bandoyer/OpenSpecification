@@ -384,8 +384,7 @@ public class InMemorySpecificationEvaluatorTests
         };
 
         var orderedSpec = new Specification<Customer, string>();
-        orderedSpec.Query.Select(x => x.FirstName);
-        orderedSpec.Query.OrderByResult(x => x);
+        orderedSpec.Query.Select(x => x.FirstName).OrderBy(x => x);
 
         evaluator.Evaluate(customers, orderedSpec).Should().Equal("A", "A", "B");
         calls.Should().Equal("custom");
@@ -457,8 +456,7 @@ public class InMemorySpecificationEvaluatorTests
         calls.Should().Equal("all", "projInput");
 
         var orderResultSpec = new Specification<Customer, string>();
-        orderResultSpec.Query.Select(x => x.FirstName);
-        orderResultSpec.Query.OrderByResult(x => x);
+        orderResultSpec.Query.Select(x => x.FirstName).OrderBy(x => x);
         calls.Clear();
         evaluator.Evaluate(customers, orderResultSpec).Should().Equal("A", "A", "B");
         calls.Should().Equal("all", "projInput");

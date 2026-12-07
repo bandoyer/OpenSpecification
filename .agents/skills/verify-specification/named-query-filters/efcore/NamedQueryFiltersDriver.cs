@@ -203,8 +203,7 @@ static class NamedQueryFiltersDriver
         var groupRes = string.Join(",", await repo.ListAsync(groupSpec));
 
         var distinctSpec = new Specification<TenantItem, string>();
-        distinctSpec.Query.IgnoreQueryFilters("SoftDelete").Distinct().OrderByResult(x => x);
-        distinctSpec.Query.Select(x => x.Category);
+        distinctSpec.Query.IgnoreQueryFilters("SoftDelete").Select(x => x.Category).Distinct().OrderBy(x => x);
         var distinctRes = string.Join(",", await repo.ListAsync(distinctSpec));
 
         // Clone / WithProjectionOf isolation
@@ -407,7 +406,11 @@ class PlainCustomSpec : ISpecification<TenantItem>
     public Dictionary<string, object> Items { get; } = [];
     public IEnumerable<WhereExpressionInfo<TenantItem>> WhereExpressions => [];
     public IEnumerable<OrderExpressionInfo<TenantItem>> OrderExpressions => [];
+#if TYPED_INCLUDE_EXPRESSIONS
+    public IEnumerable<IncludeExpressionInfo<TenantItem>> IncludeExpressions => [];
+#else
     public IEnumerable<IncludeExpressionInfo> IncludeExpressions => [];
+#endif
     public IEnumerable<string> IncludeStrings => [];
     public IEnumerable<SearchExpressionInfo<TenantItem>> SearchCriterias => [];
     public int Take => -1;
