@@ -8,7 +8,7 @@
 \*   - src/OpenSpecification/Builders/Builder_GroupBy.cs (GroupBy / Having / Skip / Take / grouped OrderBy / ThenBy)
 \*   - src/OpenSpecification/Specification.cs (Query factory)
 \*
-\* Sync commit: c3aae8086dfe03dab36cebce55a9f53b8fbe2e9a
+\* Sync commit: 17cb54077ea87475a0e7b0f38848d0d691e8fc27
 \*
 \* Each caller handle (primary Include, branched Include, primary entity OrderBy,
 \* branched entity OrderBy, primary grouped OrderBy, and branched/sibling grouped

@@ -7,12 +7,13 @@ public static partial class SpecificationBuilderExtensions
     /// </summary>
     /// <typeparam name="T">The type of the entity.</typeparam>
     /// <typeparam name="TResult">The type of the result.</typeparam>
+    /// <typeparam name="TKey">The type of the key returned by <paramref name="keySelector"/>.</typeparam>
     /// <param name="builder">The specification builder.</param>
     /// <param name="keySelector">The key selector expression.</param>
     /// <returns>The updated ordered specification builder.</returns>
-    public static IOrderedSpecificationBuilder<T, TResult> OrderBy<T, TResult>(
+    public static IOrderedSpecificationBuilder<T, TResult> OrderBy<T, TResult, TKey>(
         this ISpecificationBuilder<T, TResult> builder,
-        Expression<Func<T, object?>> keySelector)
+        Expression<Func<T, TKey>> keySelector)
         => OrderBy(builder, keySelector, true);
 
     /// <summary>
@@ -20,13 +21,14 @@ public static partial class SpecificationBuilderExtensions
     /// </summary>
     /// <typeparam name="T">The type of the entity.</typeparam>
     /// <typeparam name="TResult">The type of the result.</typeparam>
+    /// <typeparam name="TKey">The type of the key returned by <paramref name="keySelector"/>.</typeparam>
     /// <param name="builder">The specification builder.</param>
     /// <param name="keySelector">The key selector expression.</param>
     /// <param name="condition">The condition to evaluate.</param>
     /// <returns>The updated ordered specification builder.</returns>
-    public static IOrderedSpecificationBuilder<T, TResult> OrderBy<T, TResult>(
+    public static IOrderedSpecificationBuilder<T, TResult> OrderBy<T, TResult, TKey>(
         this ISpecificationBuilder<T, TResult> builder,
-        Expression<Func<T, object?>> keySelector,
+        Expression<Func<T, TKey>> keySelector,
         bool condition)
         => AddOrderStart(builder, keySelector, OrderTypeEnum.OrderBy, condition);
 
@@ -34,25 +36,27 @@ public static partial class SpecificationBuilderExtensions
     /// Adds an OrderBy clause to the specification.
     /// </summary>
     /// <typeparam name="T">The type of the entity.</typeparam>
+    /// <typeparam name="TKey">The type of the key returned by <paramref name="keySelector"/>.</typeparam>
     /// <param name="builder">The specification builder.</param>
     /// <param name="keySelector">The key selector expression.</param>
     /// <returns>The updated ordered specification builder.</returns>
-    public static IOrderedSpecificationBuilder<T> OrderBy<T>(
+    public static IOrderedSpecificationBuilder<T> OrderBy<T, TKey>(
         this ISpecificationBuilder<T> builder,
-        Expression<Func<T, object?>> keySelector)
+        Expression<Func<T, TKey>> keySelector)
         => OrderBy(builder, keySelector, true);
 
     /// <summary>
     /// Adds an OrderBy clause to the specification if the condition is true.
     /// </summary>
     /// <typeparam name="T">The type of the entity.</typeparam>
+    /// <typeparam name="TKey">The type of the key returned by <paramref name="keySelector"/>.</typeparam>
     /// <param name="builder">The specification builder.</param>
     /// <param name="keySelector">The key selector expression.</param>
     /// <param name="condition">The condition to evaluate.</param>
     /// <returns>The updated ordered specification builder.</returns>
-    public static IOrderedSpecificationBuilder<T> OrderBy<T>(
+    public static IOrderedSpecificationBuilder<T> OrderBy<T, TKey>(
         this ISpecificationBuilder<T> builder,
-        Expression<Func<T, object?>> keySelector,
+        Expression<Func<T, TKey>> keySelector,
         bool condition)
         => AddOrderStart(builder, keySelector, OrderTypeEnum.OrderBy, condition);
 
@@ -61,12 +65,13 @@ public static partial class SpecificationBuilderExtensions
     /// </summary>
     /// <typeparam name="T">The type of the entity.</typeparam>
     /// <typeparam name="TResult">The type of the result.</typeparam>
+    /// <typeparam name="TKey">The type of the key returned by <paramref name="keySelector"/>.</typeparam>
     /// <param name="builder">The specification builder.</param>
     /// <param name="keySelector">The key selector expression.</param>
     /// <returns>The updated ordered specification builder.</returns>
-    public static IOrderedSpecificationBuilder<T, TResult> OrderByDescending<T, TResult>(
+    public static IOrderedSpecificationBuilder<T, TResult> OrderByDescending<T, TResult, TKey>(
         this ISpecificationBuilder<T, TResult> builder,
-        Expression<Func<T, object?>> keySelector)
+        Expression<Func<T, TKey>> keySelector)
         => OrderByDescending(builder, keySelector, true);
 
     /// <summary>
@@ -74,13 +79,14 @@ public static partial class SpecificationBuilderExtensions
     /// </summary>
     /// <typeparam name="T">The type of the entity.</typeparam>
     /// <typeparam name="TResult">The type of the result.</typeparam>
+    /// <typeparam name="TKey">The type of the key returned by <paramref name="keySelector"/>.</typeparam>
     /// <param name="builder">The specification builder.</param>
     /// <param name="keySelector">The key selector expression.</param>
     /// <param name="condition">The condition to evaluate.</param>
     /// <returns>The updated ordered specification builder.</returns>
-    public static IOrderedSpecificationBuilder<T, TResult> OrderByDescending<T, TResult>(
+    public static IOrderedSpecificationBuilder<T, TResult> OrderByDescending<T, TResult, TKey>(
         this ISpecificationBuilder<T, TResult> builder,
-        Expression<Func<T, object?>> keySelector,
+        Expression<Func<T, TKey>> keySelector,
         bool condition)
         => AddOrderStart(builder, keySelector, OrderTypeEnum.OrderByDescending, condition);
 
@@ -88,25 +94,27 @@ public static partial class SpecificationBuilderExtensions
     /// Adds an OrderByDescending clause to the specification.
     /// </summary>
     /// <typeparam name="T">The type of the entity.</typeparam>
+    /// <typeparam name="TKey">The type of the key returned by <paramref name="keySelector"/>.</typeparam>
     /// <param name="builder">The specification builder.</param>
     /// <param name="keySelector">The key selector expression.</param>
     /// <returns>The updated ordered specification builder.</returns>
-    public static IOrderedSpecificationBuilder<T> OrderByDescending<T>(
+    public static IOrderedSpecificationBuilder<T> OrderByDescending<T, TKey>(
         this ISpecificationBuilder<T> builder,
-        Expression<Func<T, object?>> keySelector)
+        Expression<Func<T, TKey>> keySelector)
         => OrderByDescending(builder, keySelector, true);
 
     /// <summary>
     /// Adds an OrderByDescending clause to the specification if the condition is true.
     /// </summary>
     /// <typeparam name="T">The type of the entity.</typeparam>
+    /// <typeparam name="TKey">The type of the key returned by <paramref name="keySelector"/>.</typeparam>
     /// <param name="builder">The specification builder.</param>
     /// <param name="keySelector">The key selector expression.</param>
     /// <param name="condition">The condition to evaluate.</param>
     /// <returns>The updated ordered specification builder.</returns>
-    public static IOrderedSpecificationBuilder<T> OrderByDescending<T>(
+    public static IOrderedSpecificationBuilder<T> OrderByDescending<T, TKey>(
         this ISpecificationBuilder<T> builder,
-        Expression<Func<T, object?>> keySelector,
+        Expression<Func<T, TKey>> keySelector,
         bool condition)
         => AddOrderStart(builder, keySelector, OrderTypeEnum.OrderByDescending, condition);
 
@@ -115,12 +123,13 @@ public static partial class SpecificationBuilderExtensions
     /// </summary>
     /// <typeparam name="T">The type of the entity.</typeparam>
     /// <typeparam name="TResult">The type of the result.</typeparam>
+    /// <typeparam name="TKey">The type of the key returned by <paramref name="keySelector"/>.</typeparam>
     /// <param name="builder">The ordered specification builder.</param>
     /// <param name="keySelector">The key selector expression.</param>
     /// <returns>The updated ordered specification builder.</returns>
-    public static IOrderedSpecificationBuilder<T, TResult> ThenBy<T, TResult>(
+    public static IOrderedSpecificationBuilder<T, TResult> ThenBy<T, TResult, TKey>(
         this IOrderedSpecificationBuilder<T, TResult> builder,
-        Expression<Func<T, object?>> keySelector)
+        Expression<Func<T, TKey>> keySelector)
         => ThenBy(builder, keySelector, true);
 
     /// <summary>
@@ -128,13 +137,14 @@ public static partial class SpecificationBuilderExtensions
     /// </summary>
     /// <typeparam name="T">The type of the entity.</typeparam>
     /// <typeparam name="TResult">The type of the result.</typeparam>
+    /// <typeparam name="TKey">The type of the key returned by <paramref name="keySelector"/>.</typeparam>
     /// <param name="builder">The ordered specification builder.</param>
     /// <param name="keySelector">The key selector expression.</param>
     /// <param name="condition">The condition to evaluate.</param>
     /// <returns>The updated ordered specification builder.</returns>
-    public static IOrderedSpecificationBuilder<T, TResult> ThenBy<T, TResult>(
+    public static IOrderedSpecificationBuilder<T, TResult> ThenBy<T, TResult, TKey>(
         this IOrderedSpecificationBuilder<T, TResult> builder,
-        Expression<Func<T, object?>> keySelector,
+        Expression<Func<T, TKey>> keySelector,
         bool condition)
         => AddOrderContinuation(builder, keySelector, OrderTypeEnum.ThenBy, condition);
 
@@ -142,25 +152,27 @@ public static partial class SpecificationBuilderExtensions
     /// Adds a ThenBy clause to the specification.
     /// </summary>
     /// <typeparam name="T">The type of the entity.</typeparam>
+    /// <typeparam name="TKey">The type of the key returned by <paramref name="keySelector"/>.</typeparam>
     /// <param name="builder">The ordered specification builder.</param>
     /// <param name="keySelector">The key selector expression.</param>
     /// <returns>The updated ordered specification builder.</returns>
-    public static IOrderedSpecificationBuilder<T> ThenBy<T>(
+    public static IOrderedSpecificationBuilder<T> ThenBy<T, TKey>(
         this IOrderedSpecificationBuilder<T> builder,
-        Expression<Func<T, object?>> keySelector)
+        Expression<Func<T, TKey>> keySelector)
         => ThenBy(builder, keySelector, true);
 
     /// <summary>
     /// Adds a ThenBy clause to the specification if the condition is true.
     /// </summary>
     /// <typeparam name="T">The type of the entity.</typeparam>
+    /// <typeparam name="TKey">The type of the key returned by <paramref name="keySelector"/>.</typeparam>
     /// <param name="builder">The ordered specification builder.</param>
     /// <param name="keySelector">The key selector expression.</param>
     /// <param name="condition">The condition to evaluate.</param>
     /// <returns>The updated ordered specification builder.</returns>
-    public static IOrderedSpecificationBuilder<T> ThenBy<T>(
+    public static IOrderedSpecificationBuilder<T> ThenBy<T, TKey>(
         this IOrderedSpecificationBuilder<T> builder,
-        Expression<Func<T, object?>> keySelector,
+        Expression<Func<T, TKey>> keySelector,
         bool condition)
         => AddOrderContinuation(builder, keySelector, OrderTypeEnum.ThenBy, condition);
 
@@ -169,12 +181,13 @@ public static partial class SpecificationBuilderExtensions
     /// </summary>
     /// <typeparam name="T">The type of the entity.</typeparam>
     /// <typeparam name="TResult">The type of the result.</typeparam>
+    /// <typeparam name="TKey">The type of the key returned by <paramref name="keySelector"/>.</typeparam>
     /// <param name="builder">The ordered specification builder.</param>
     /// <param name="keySelector">The key selector expression.</param>
     /// <returns>The updated ordered specification builder.</returns>
-    public static IOrderedSpecificationBuilder<T, TResult> ThenByDescending<T, TResult>(
+    public static IOrderedSpecificationBuilder<T, TResult> ThenByDescending<T, TResult, TKey>(
         this IOrderedSpecificationBuilder<T, TResult> builder,
-        Expression<Func<T, object?>> keySelector)
+        Expression<Func<T, TKey>> keySelector)
         => ThenByDescending(builder, keySelector, true);
 
     /// <summary>
@@ -182,13 +195,14 @@ public static partial class SpecificationBuilderExtensions
     /// </summary>
     /// <typeparam name="T">The type of the entity.</typeparam>
     /// <typeparam name="TResult">The type of the result.</typeparam>
+    /// <typeparam name="TKey">The type of the key returned by <paramref name="keySelector"/>.</typeparam>
     /// <param name="builder">The ordered specification builder.</param>
     /// <param name="keySelector">The key selector expression.</param>
     /// <param name="condition">The condition to evaluate.</param>
     /// <returns>The updated ordered specification builder.</returns>
-    public static IOrderedSpecificationBuilder<T, TResult> ThenByDescending<T, TResult>(
+    public static IOrderedSpecificationBuilder<T, TResult> ThenByDescending<T, TResult, TKey>(
         this IOrderedSpecificationBuilder<T, TResult> builder,
-        Expression<Func<T, object?>> keySelector,
+        Expression<Func<T, TKey>> keySelector,
         bool condition)
         => AddOrderContinuation(builder, keySelector, OrderTypeEnum.ThenByDescending, condition);
 
@@ -196,37 +210,39 @@ public static partial class SpecificationBuilderExtensions
     /// Adds a ThenByDescending clause to the specification.
     /// </summary>
     /// <typeparam name="T">The type of the entity.</typeparam>
+    /// <typeparam name="TKey">The type of the key returned by <paramref name="keySelector"/>.</typeparam>
     /// <param name="builder">The ordered specification builder.</param>
     /// <param name="keySelector">The key selector expression.</param>
     /// <returns>The updated ordered specification builder.</returns>
-    public static IOrderedSpecificationBuilder<T> ThenByDescending<T>(
+    public static IOrderedSpecificationBuilder<T> ThenByDescending<T, TKey>(
         this IOrderedSpecificationBuilder<T> builder,
-        Expression<Func<T, object?>> keySelector)
+        Expression<Func<T, TKey>> keySelector)
         => ThenByDescending(builder, keySelector, true);
 
     /// <summary>
     /// Adds a ThenByDescending clause to the specification if the condition is true.
     /// </summary>
     /// <typeparam name="T">The type of the entity.</typeparam>
+    /// <typeparam name="TKey">The type of the key returned by <paramref name="keySelector"/>.</typeparam>
     /// <param name="builder">The ordered specification builder.</param>
     /// <param name="keySelector">The key selector expression.</param>
     /// <param name="condition">The condition to evaluate.</param>
     /// <returns>The updated ordered specification builder.</returns>
-    public static IOrderedSpecificationBuilder<T> ThenByDescending<T>(
+    public static IOrderedSpecificationBuilder<T> ThenByDescending<T, TKey>(
         this IOrderedSpecificationBuilder<T> builder,
-        Expression<Func<T, object?>> keySelector,
+        Expression<Func<T, TKey>> keySelector,
         bool condition)
         => AddOrderContinuation(builder, keySelector, OrderTypeEnum.ThenByDescending, condition);
 
-    private static IOrderedSpecificationBuilder<T, TResult> AddOrderStart<T, TResult>(
+    private static IOrderedSpecificationBuilder<T, TResult> AddOrderStart<T, TResult, TKey>(
         ISpecificationBuilder<T, TResult> builder,
-        Expression<Func<T, object?>> keySelector,
+        Expression<Func<T, TKey>> keySelector,
         OrderTypeEnum orderType,
         bool condition)
     {
         if (condition)
         {
-            var expr = new OrderExpressionInfo<T>(keySelector, orderType);
+            var expr = OrderExpressionInfo<T>.Create(keySelector, orderType);
             builder.Specification.Add(expr);
             return builder is SpecificationBuilder<T, TResult> { IsChainDiscarded: false } existing
                 ? existing
@@ -236,15 +252,15 @@ public static partial class SpecificationBuilderExtensions
         return new SpecificationBuilder<T, TResult>(builder.Specification, isChainDiscarded: true);
     }
 
-    private static IOrderedSpecificationBuilder<T> AddOrderStart<T>(
+    private static IOrderedSpecificationBuilder<T> AddOrderStart<T, TKey>(
         ISpecificationBuilder<T> builder,
-        Expression<Func<T, object?>> keySelector,
+        Expression<Func<T, TKey>> keySelector,
         OrderTypeEnum orderType,
         bool condition)
     {
         if (condition)
         {
-            var expr = new OrderExpressionInfo<T>(keySelector, orderType);
+            var expr = OrderExpressionInfo<T>.Create(keySelector, orderType);
             builder.Specification.Add(expr);
             return builder is SpecificationBuilder<T> { IsChainDiscarded: false } existing
                 ? existing
@@ -254,16 +270,16 @@ public static partial class SpecificationBuilderExtensions
         return new SpecificationBuilder<T>(builder.Specification, isChainDiscarded: true);
     }
 
-    private static IOrderedSpecificationBuilder<T, TResult> AddOrderContinuation<T, TResult>(
+    private static IOrderedSpecificationBuilder<T, TResult> AddOrderContinuation<T, TResult, TKey>(
         IOrderedSpecificationBuilder<T, TResult> builder,
-        Expression<Func<T, object?>> keySelector,
+        Expression<Func<T, TKey>> keySelector,
         OrderTypeEnum orderType,
         bool condition)
     {
         var isDiscarded = builder is SpecificationBuilder<T> { IsChainDiscarded: true };
         if (condition && !isDiscarded)
         {
-            var expr = new OrderExpressionInfo<T>(keySelector, orderType);
+            var expr = OrderExpressionInfo<T>.Create(keySelector, orderType);
             builder.Specification.Add(expr);
             return builder;
         }
@@ -271,16 +287,16 @@ public static partial class SpecificationBuilderExtensions
         return isDiscarded ? builder : new SpecificationBuilder<T, TResult>(builder.Specification, isChainDiscarded: true);
     }
 
-    private static IOrderedSpecificationBuilder<T> AddOrderContinuation<T>(
+    private static IOrderedSpecificationBuilder<T> AddOrderContinuation<T, TKey>(
         IOrderedSpecificationBuilder<T> builder,
-        Expression<Func<T, object?>> keySelector,
+        Expression<Func<T, TKey>> keySelector,
         OrderTypeEnum orderType,
         bool condition)
     {
         var isDiscarded = builder is SpecificationBuilder<T> { IsChainDiscarded: true };
         if (condition && !isDiscarded)
         {
-            var expr = new OrderExpressionInfo<T>(keySelector, orderType);
+            var expr = OrderExpressionInfo<T>.Create(keySelector, orderType);
             builder.Specification.Add(expr);
             return builder;
         }
