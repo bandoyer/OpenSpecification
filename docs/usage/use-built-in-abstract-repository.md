@@ -144,9 +144,9 @@ await orderRepo.SaveChangesAsync(cancellationToken);
 
 ### Repositories over a `DbContext` factory (`ContextFactoryRepositoryBaseOfT`)
 
-`ContextFactoryRepositoryBaseOfT<TEntity, TContext>` takes an `IDbContextFactory<TContext>` and creates a `DbContext` for each call, disposing it when the call ends, which suits long-lived consumers such as Blazor components. Each write saves on its own context before it returns, so the repository has no `AutoSaveChanges` and no unit of work: it implements `IRepositoryBase<TEntity>` but not `IUnitOfWork`. Use `RepositoryBase<T>` over a scoped `DbContext` when several writes must commit together.
+`ContextFactoryRepositoryBaseOfT<TEntity, TContext>` takes an `IDbContextFactory<TContext>` and creates a `DbContext` for each call, disposing it when the call ends (for `AsAsyncEnumerable`, one per enumeration, disposed when the enumeration ends), which suits long-lived consumers such as Blazor components. Each write saves on its own context before it returns, so the repository has no `AutoSaveChanges` and no unit of work: it implements `IRepositoryBase<TEntity>` but not `IUnitOfWork`. Use `RepositoryBase<T>` over a scoped `DbContext` when several writes must commit together.
 
-Every public method is `virtual`, and every write saves through `protected virtual Task<int> SaveChangesAsync(TContext dbContext, CancellationToken cancellationToken = default)`, once per call, on the context it created. Override it to run code around each save; an exception it throws reaches the caller, and the context is still disposed:
+Every public method is `virtual`. The change-tracked writes (`AddAsync`, `AddRangeAsync`, `UpdateAsync`, `UpdateRangeAsync`, `DeleteAsync`, and both `DeleteRangeAsync` overloads) save through `protected virtual Task<int> SaveChangesAsync(TContext dbContext, CancellationToken cancellationToken = default)`, once per call, on the context they created; `UpdateRangeAsync` with no entities creates no context and returns 0. `ExecuteDeleteAsync` and `ExecuteUpdateAsync` send their SQL directly without the change tracker, so they don't call it. Override it to run code around each save; an exception it throws reaches the caller, and the context is still disposed:
 
 ```csharp
 public class AuditedCountryRepository(IDbContextFactory<SampleDbContext> factory)

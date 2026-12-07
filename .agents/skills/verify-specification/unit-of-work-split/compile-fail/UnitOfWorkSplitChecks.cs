@@ -1,7 +1,7 @@
 // Negative compile-time checks for #128: IRepositoryBase<T> no longer has SaveChangesAsync, the context-factory
 // repository is not an IUnitOfWork and keeps its per-call save helper protected, and EFRepositoryFactory /
 // IRepositoryFactory are removed. Unmarked lines show the v11 shapes that still compile.
-// ACCEPT-CODES: CS0029, CS0122, CS0246, CS0266, CS1061, CS1501, CS1503, CS7036
+// ACCEPT-CODES: CS0029, CS0122, CS0246, CS0266, CS1061
 using Microsoft.EntityFrameworkCore;
 using OpenSpecification;
 using OpenSpecification.EntityFrameworkCore;

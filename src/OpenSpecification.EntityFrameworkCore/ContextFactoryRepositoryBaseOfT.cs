@@ -6,10 +6,11 @@ namespace OpenSpecification.EntityFrameworkCore;
 
 /// <summary>
 /// A repository for <typeparamref name="TEntity"/> that creates a <typeparamref name="TContext"/> from an
-/// <see cref="IDbContextFactory{TContext}"/> for each call and disposes it when the call ends, so it suits long-lived
-/// consumers such as Blazor components. Each write saves on its own context before returning, so this repository
-/// has no unit of work and doesn't implement <see cref="IUnitOfWork"/>. Every public method is virtual, and
-/// <see cref="SaveChangesAsync(TContext, CancellationToken)"/> is the hook each write saves through.
+/// <see cref="IDbContextFactory{TContext}"/> for each call and disposes it when the call ends (for
+/// <c>AsAsyncEnumerable</c>, for each enumeration, when the enumeration ends), so it suits long-lived consumers such as
+/// Blazor components. Each write saves on its own context before returning, so this repository has no unit of work and
+/// doesn't implement <see cref="IUnitOfWork"/>. Every public method is virtual, and the change-tracked writes save
+/// through <see cref="SaveChangesAsync(TContext, CancellationToken)"/>.
 /// </summary>
 /// <typeparam name="TEntity">The type of entity being operated on by this repository.</typeparam>
 /// <typeparam name="TContext">The <see cref="DbContext"/> the factory creates.</typeparam>
@@ -395,9 +396,11 @@ public abstract class ContextFactoryRepositoryBaseOfT<TEntity, TContext> : IRepo
 
     /// <summary>
     /// Saves the changes a write method staged on <paramref name="dbContext"/>, the context it created for that call.
-    /// Each of <c>AddAsync</c>, <c>AddRangeAsync</c>, <c>UpdateAsync</c>, <c>UpdateRangeAsync</c>, <c>DeleteAsync</c>, and
-    /// both <c>DeleteRangeAsync</c> overloads calls it once, before disposing the context. Override it to run code around
-    /// each save, such as auditing; an exception it throws reaches the write's caller, and the context is still disposed.
+    /// <c>AddAsync</c>, <c>AddRangeAsync</c>, <c>UpdateAsync</c>, <c>UpdateRangeAsync</c>, <c>DeleteAsync</c>, and both
+    /// <c>DeleteRangeAsync</c> overloads each call it once per call that creates a context, before disposing that context
+    /// (<c>UpdateRangeAsync</c> with no entities creates none and returns 0). <c>ExecuteDeleteAsync</c> and
+    /// <c>ExecuteUpdateAsync</c> send their SQL directly and don't call it. Override it to run code around each save, such
+    /// as auditing; an exception it throws reaches the write's caller, and the context is still disposed.
     /// <para>
     /// This repository has no unit of work: every write saves on its own context, so it doesn't implement
     /// <see cref="IUnitOfWork"/>. Use <see cref="RepositoryBase{T}"/> over a scoped context to commit several writes together.

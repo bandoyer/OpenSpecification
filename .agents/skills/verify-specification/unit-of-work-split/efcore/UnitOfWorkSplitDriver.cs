@@ -159,8 +159,10 @@ async Task VerifyFactoryOverridesAsync()
     Check("override-async-enumerable", await JoinAsync(repository.AsAsyncEnumerable(startsWithA), c => c.Name), await JoinAsync(plain.AsAsyncEnumerable(startsWithA), c => c.Name));
     Check("override-async-enumerable-projected", await JoinAsync(repository.AsAsyncEnumerable(names), n => n), await JoinAsync(plain.AsAsyncEnumerable(names), n => n));
 
-    await repository.AddAsync(new Country { Id = 20, Name = "Chile" });
-    await repository.AddRangeAsync([new Country { Id = 21, Name = "China" }, new Country { Id = 22, Name = "Cuba" }]);
+    var chile = new Country { Id = 20, Name = "Chile" };
+    Check("override-add", ReferenceEquals(await repository.AddAsync(chile), chile) ? "the entity passed in" : "another entity", "the entity passed in");
+    Country[] range = [new Country { Id = 21, Name = "China" }, new Country { Id = 22, Name = "Cuba" }];
+    Check("override-add-range", ReferenceEquals(await repository.AddRangeAsync(range), range) ? "the entities passed in" : "other entities", "the entities passed in");
     Check("override-update", (await repository.UpdateAsync(new Country { Id = 20, Name = "Chile!" })).ToString(), "1");
     Check("override-update-range", (await repository.UpdateRangeAsync([new Country { Id = 21, Name = "China!" }, new Country { Id = 22, Name = "Cuba!" }])).ToString(), "2");
     Check("override-delete", (await repository.DeleteAsync(new Country { Id = 20, Name = "Chile!" })).ToString(), "1");

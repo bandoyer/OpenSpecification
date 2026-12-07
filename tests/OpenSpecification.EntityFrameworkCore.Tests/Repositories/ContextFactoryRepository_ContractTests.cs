@@ -95,6 +95,30 @@ public class ContextFactoryRepository_ContractTests(TestFactory factory) : Integ
     }
 
     [Fact]
+    public async Task UpdateRangeAsync_GivenNoEntities_CreatesNoContext_AndSkipsTheHook()
+    {
+        var repo = new AuditingRepository(_contextFactory);
+
+        (await repo.UpdateRangeAsync([])).Should().Be(0);
+
+        _contextFactory.Made.Should().BeEmpty();
+        repo.SavedOn.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task BulkOperations_SendTheirSqlDirectly_WithoutTheHook()
+    {
+        await SeedAsync(new Country { Name = "seeded" });
+        var repo = new AuditingRepository(_contextFactory);
+
+        (await repo.ExecuteUpdateAsync(NameIs("seeded"), s => s.SetProperty(x => x.Name, "renamed"))).Should().Be(1);
+        (await repo.ExecuteDeleteAsync(NameIs("renamed"))).Should().Be(1);
+
+        repo.SavedOn.Should().BeEmpty();
+        _contextFactory.Made.Should().HaveCount(2).And.OnlyContain(x => x.IsDisposed);
+    }
+
+    [Fact]
     public async Task AddAsync_SurfacesTheHooksException_DisposesTheContext_AndAddsNoRow()
     {
         var repo = new ThrowingHookRepository(_contextFactory);
