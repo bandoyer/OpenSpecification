@@ -252,6 +252,41 @@ public class InMemorySpecificationEvaluator : IInMemorySpecificationEvaluator
         return source;
     }
 
+    // The entities a count reads: the criteria-only stage, which skips ordering, Skip and Take, as EF Core's count does.
+    internal IEnumerable<T> EvaluateCriteria<T>(IEnumerable<T> source, ISpecification<T> specification)
+        => EvaluateStage(source, specification, SpecificationEvaluationStage.CriteriaOnly);
+
+    // The in-memory twin of EF Core's PagedQuery.CountAsync: the rows a projection's pages hold, from its criteria only.
+    // One per entity for Select, the flattened rows for SelectMany, distinct projected rows with Distinct(), and the
+    // surviving groups (or their distinct results) for GroupBy, whose own Skip and Take don't change it.
+    internal int CountProjected<T, TResult>(IEnumerable<T> source, ISpecification<T, TResult> specification)
+    {
+        var criteria = EvaluateCriteria(source, specification);
+        var isDistinct = DistinctEvaluator.IsDistinctSpecification(specification);
+
+        if (GroupByHelper.GetPlan(specification) is { } groupByPlan)
+        {
+            GroupByHelper.Validate(specification, groupByPlan);
+            return isDistinct
+                ? groupByPlan.ApplyDistinctCount(criteria.AsQueryable()).Count()
+                : groupByPlan.ApplyCount(criteria.AsQueryable()).Count();
+        }
+
+        if (specification.Selector is null && specification.SelectorMany is null) throw new SelectorNotFoundException();
+        if (specification.Selector is not null && specification.SelectorMany is not null) throw new ConcurrentSelectorsException();
+
+        if (isDistinct || ResultOrderHelper.HasOrdering(specification))
+        {
+            ResultOrderHelper.ValidateNonGroupedProjection(specification);
+        }
+
+        var projected = specification.Selector is not null
+            ? criteria.Select(specification.Selector.Compile())
+            : criteria.SelectMany(specification.SelectorMany!.Compile());
+
+        return isDistinct ? projected.Distinct().Count() : projected.Count();
+    }
+
     private static PagedResult<TItem> SlicePage<TItem>(IEnumerable<TItem> sequence, IPagingFilter filter, PaginationSettings settings)
     {
         if (sequence is List<TItem> concreteList)
