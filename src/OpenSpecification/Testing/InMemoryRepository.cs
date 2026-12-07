@@ -49,8 +49,8 @@ public class InMemoryRepository<[DynamicallyAccessedMembers(DynamicallyAccessedM
 
     /// <summary>
     /// Gets a value indicating whether write methods save at once. Set it to <see langword="false"/> to stage writes until
-    /// <see cref="SaveChangesAsync"/>, as an EF Core repository over a shared <c>DbContext</c> does: staged writes return 0
-    /// and queries don't see them, so a test catches a handler that never saves. The default is <see langword="true"/>.
+    /// <see cref="SaveChangesAsync"/>, as an EF Core repository over a shared <c>DbContext</c> does: staged updates and deletes
+    /// return 0, and queries don't see staged writes, so a test catches a handler that never saves. The default is <see langword="true"/>.
     /// </summary>
     public bool AutoSaveChanges { get; init; } = true;
 

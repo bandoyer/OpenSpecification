@@ -189,7 +189,7 @@ async Task VerifyUnitOfWorkAsync()
     var renamedPeru = new Country { Id = peru.Id, Name = "peru2", Continent = peru.Continent, Population = peru.Population };
     var iceland = rows.Single(c => c.Name == "iceland");
     var writes = $"add {(await staged.AddAsync(new Country { Id = 100, Name = "fiji", Continent = "oceania" })).Name}, update {await staged.UpdateAsync(renamedPeru)}, delete {await staged.DeleteAsync(iceland)}";
-    Check("uow-staged-writes-return-0", writes, "add fiji, update 0, delete 0");
+    Check("uow-staged-add-returns-entity-update-delete-return-0", writes, "add fiji, update 0, delete 0");
     Check("uow-staged-invisible", $"count {await staged.CountAsync()}, fiji {(await staged.GetByIdAsync(100))?.Name ?? "<null>"}, peru {(await staged.GetByIdAsync(peru.Id))!.Name}, iceland {(await staged.GetByIdAsync(iceland.Id))?.Name ?? "<null>"}", "count 7, fiji <null>, peru peru, iceland iceland");
     Check("uow-save-returns-staged-count", (await staged.SaveChangesAsync()).ToString(), "3");
     Check("uow-saved-visible", $"count {await staged.CountAsync()}, fiji {(await staged.GetByIdAsync(100))?.Name ?? "<null>"}, peru {(await staged.GetByIdAsync(peru.Id))!.Name}, iceland {(await staged.GetByIdAsync(iceland.Id))?.Name ?? "<null>"}", "count 7, fiji fiji, peru peru2, iceland <null>");
