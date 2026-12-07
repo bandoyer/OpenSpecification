@@ -91,8 +91,8 @@ public class InMemorySpecificationEvaluator : IInMemorySpecificationEvaluator
         var baseQuery = Evaluate(source, (ISpecification<T>)specification);
 
         var resultQuery = specification.Selector != null
-          ? baseQuery.Select(specification.Selector.Compile())
-          : baseQuery.SelectMany(specification.SelectorMany!.Compile());
+          ? baseQuery.Select(ProjectionSelectors.Selector(specification))
+          : baseQuery.SelectMany(ProjectionSelectors.SelectorMany(specification));
 
         return specification.PostProcessingAction is null
             ? resultQuery
@@ -190,10 +190,10 @@ public class InMemorySpecificationEvaluator : IInMemorySpecificationEvaluator
 
         if (specification.Selector is not null)
         {
-            return SliceProjectedPage(baseQuery, specification.Selector, filter, settings);
+            return SliceProjectedPage(baseQuery, ProjectionSelectors.Selector(specification), filter, settings);
         }
 
-        var flattened = baseQuery.SelectMany(specification.SelectorMany!.Compile());
+        var flattened = baseQuery.SelectMany(ProjectionSelectors.SelectorMany(specification));
         return SlicePage(flattened, filter, settings);
     }
 
@@ -277,14 +277,14 @@ public class InMemorySpecificationEvaluator : IInMemorySpecificationEvaluator
         if (isDistinct)
         {
             return specification.Selector is not null
-                ? criteria.Select(specification.Selector.Compile()).Distinct().Count()
-                : criteria.SelectMany(specification.SelectorMany!.Compile()).Distinct().Count();
+                ? criteria.Select(ProjectionSelectors.Selector(specification)).Distinct().Count()
+                : criteria.SelectMany(ProjectionSelectors.SelectorMany(specification)).Distinct().Count();
         }
 
         // As EF Core's count, a Select counts the entities without running its selector.
         return specification.SelectorMany is null
             ? criteria.Count()
-            : criteria.SelectMany(specification.SelectorMany.Compile()).Count();
+            : criteria.SelectMany(ProjectionSelectors.SelectorMany(specification)).Count();
     }
 
     // The in-memory twin of EF Core's PagedQuery.AnyAsync: whether CountProjected would be greater than zero, without
@@ -303,7 +303,7 @@ public class InMemorySpecificationEvaluator : IInMemorySpecificationEvaluator
 
         return specification.SelectorMany is null
             ? criteria.Any()
-            : criteria.SelectMany(specification.SelectorMany.Compile()).Any();
+            : criteria.SelectMany(ProjectionSelectors.SelectorMany(specification)).Any();
     }
 
     // The checks a non-grouped projection's evaluation runs, so a count fails as a list would.
@@ -381,7 +381,7 @@ public class InMemorySpecificationEvaluator : IInMemorySpecificationEvaluator
 
     private static PagedResult<TResult> SliceProjectedPage<T, TResult>(
         IEnumerable<T> sequence,
-        Expression<Func<T, TResult>> selectorExpression,
+        Func<T, TResult> selector,
         IPagingFilter filter,
         PaginationSettings settings)
     {
@@ -393,7 +393,6 @@ public class InMemorySpecificationEvaluator : IInMemorySpecificationEvaluator
 
             var start = pagination.Skip;
             var count = Math.Min(pagination.PageSize, list.Count - start);
-            var selector = selectorExpression.Compile();
             var items = new List<TResult>(count);
             for (var i = 0; i < count; i++)
             {
@@ -411,7 +410,6 @@ public class InMemorySpecificationEvaluator : IInMemorySpecificationEvaluator
 
             var start = pagination.Skip;
             var count = Math.Min(pagination.PageSize, readOnlyList.Count - start);
-            var selector = selectorExpression.Compile();
             var items = new List<TResult>(count);
             for (var i = 0; i < count; i++)
             {
@@ -425,7 +423,6 @@ public class InMemorySpecificationEvaluator : IInMemorySpecificationEvaluator
         var requestedSkip = (long)(requestedPage - 1) * pageSize;
         var requestedEnd = requestedSkip + pageSize;
 
-        Func<T, TResult>? compiledSelector = null;
         List<TResult>? pageItems = null;
         List<T>? lastChunk = null;
         var totalItems = 0;
@@ -440,10 +437,9 @@ public class InMemorySpecificationEvaluator : IInMemorySpecificationEvaluator
                 {
                     pageItems = [];
                     lastChunk = null;
-                    compiledSelector = selectorExpression.Compile();
                 }
 
-                pageItems.Add(compiledSelector!(item));
+                pageItems.Add(selector(item));
             }
             else if (pageItems is null)
             {
@@ -464,11 +460,10 @@ public class InMemorySpecificationEvaluator : IInMemorySpecificationEvaluator
         if (pageItems is not null)
             return new PagedResult<TResult>(pageItems, page);
 
-        compiledSelector = selectorExpression.Compile();
         var fallback = new List<TResult>(lastChunk!.Count);
         foreach (var item in lastChunk)
         {
-            fallback.Add(compiledSelector(item));
+            fallback.Add(selector(item));
         }
 
         return new PagedResult<TResult>(fallback, page);

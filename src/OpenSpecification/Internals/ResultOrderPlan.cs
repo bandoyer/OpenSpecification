@@ -154,8 +154,8 @@ internal static class ResultOrderHelper
     internal static IEnumerable<TResult> ApplyPostProjection<T, TResult>(IEnumerable<T> source, ISpecification<T, TResult> specification)
     {
         var projected = specification.Selector is not null
-            ? source.Select(specification.Selector.Compile())
-            : source.SelectMany(specification.SelectorMany!.Compile());
+            ? source.Select(ProjectionSelectors.Selector(specification))
+            : source.SelectMany(ProjectionSelectors.SelectorMany(specification));
 
         if (DistinctEvaluator.IsDistinctSpecification(specification))
         {

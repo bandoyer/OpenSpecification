@@ -8,8 +8,14 @@ public static class SpecificationExtensions
     /// <summary>
     /// Creates a new specification by applying a projection specification to the current specification.
     /// </summary>
-    /// <remarks>This method clones the source specification and applies the projection specification's select
-    /// statements to create a new specification. The input specifications remain unchanged.</remarks>
+    /// <remarks>
+    /// <para>This method clones the source specification and applies the projection specification's select
+    /// statements to create a new specification. The input specifications remain unchanged.</para>
+    /// <para>The new specification's <c>IsDistinct</c> is <paramref name="projectionSpec"/>'s, replacing <paramref name="source"/>'s.
+    /// On <paramref name="source"/>, <c>Distinct()</c> removes duplicate entities before projection; on the new projection
+    /// specification it would remove duplicate projected values instead, so keeping it would merge rows that differ only
+    /// in columns the projection drops. Call <c>Distinct()</c> on <paramref name="projectionSpec"/> to deduplicate the projected values.</para>
+    /// </remarks>
     /// <typeparam name="T">The type of the entity.</typeparam>
     /// <typeparam name="TResult">The type of the result.</typeparam>
     /// <param name="source">The source specification to which the projection will be applied. Cannot be <see langword="null"/>.</param>

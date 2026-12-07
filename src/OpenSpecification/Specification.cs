@@ -20,6 +20,11 @@ public class Specification<T, TResult> : Specification<T>, ISpecification<T, TRe
     /// <inheritdoc/>
     public new Func<IEnumerable<TResult>, IEnumerable<TResult>>? PostProcessingAction { get; internal set; } = null;
 
+    // The last selector compiled and its delegate, kept together so a reader never pairs one selector with another's
+    // delegate. Keyed by the expression's reference: expressions are immutable, so the same reference compiles the same.
+    private Tuple<Expression<Func<T, TResult>>, Func<T, TResult>>? _compiledSelector;
+    private Tuple<Expression<Func<T, IEnumerable<TResult>>>, Func<T, IEnumerable<TResult>>>? _compiledSelectorMany;
+
     private OneOrMany<OrderExpressionInfo<TResult>> _resultOrderSteps = new();
 
     // The value ResultOrderExpressions returns, kept until the steps change, so an evaluator can tell, by reference,
@@ -66,6 +71,32 @@ public class Specification<T, TResult> : Specification<T>, ISpecification<T, TRe
     {
         _resultOrderSteps.Add(OrderExpressionInfo<TResult>.Create(keySelector, orderType));
         _resultOrderExpressions = null;
+    }
+
+    internal Func<T, TResult> CompileSelector(Expression<Func<T, TResult>> selector)
+    {
+        var cached = _compiledSelector;
+        if (cached is not null && ReferenceEquals(cached.Item1, selector))
+        {
+            return cached.Item2;
+        }
+
+        var compiled = selector.Compile();
+        _compiledSelector = Tuple.Create(selector, compiled);
+        return compiled;
+    }
+
+    internal Func<T, IEnumerable<TResult>> CompileSelectorMany(Expression<Func<T, IEnumerable<TResult>>> selector)
+    {
+        var cached = _compiledSelectorMany;
+        if (cached is not null && ReferenceEquals(cached.Item1, selector))
+        {
+            return cached.Item2;
+        }
+
+        var compiled = selector.Compile();
+        _compiledSelectorMany = Tuple.Create(selector, compiled);
+        return compiled;
     }
 
     internal OneOrMany<OrderExpressionInfo<TResult>> CloneResultOrderSteps() => _resultOrderSteps.Clone();

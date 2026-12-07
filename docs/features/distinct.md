@@ -111,7 +111,9 @@ See [How to get a page of results](../usage/use-paged-results.md#projections-dis
 
 ## Composition with `WithProjectionOf`
 
-`source.WithProjectionOf(projectionSpec)` copies `IsDistinct` from `projectionSpec` (replacing `source`'s `IsDistinct`) and leaves both input specifications unchanged. `Clone()` also preserves `IsDistinct`.
+`source.WithProjectionOf(projectionSpec)` copies `IsDistinct` from `projectionSpec`, replacing `source`'s `IsDistinct`, and leaves both input specifications unchanged. `Clone()` also preserves `IsDistinct`.
+
+The two flags mean different things, so the combined specification can't keep both. On an entity specification (`Specification<T>`), `Distinct()` removes duplicate entities before anything is projected; on a projection specification, it removes duplicate projected values after `Select` or `SelectMany`. The combined specification is a projection, so its `IsDistinct` has only the second meaning. Keeping `source`'s flag would turn "distinct customers" into "distinct names": two customers both named `Bob`, projected with `Select(c => c.Name)`, would come back as one `Bob`. So call `Distinct()` on the projection specification when you want distinct projected values, and leave it off when you want one row per entity.
 
 Be careful not to combine an ordered `source` specification with a `Distinct()` projection specification — evaluating the combined specification throws `NotSupportedException` (see below). See [WithProjectionOf](./withprojectionof.md).
 
