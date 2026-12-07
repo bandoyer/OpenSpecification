@@ -74,8 +74,8 @@ Print("empty-conflict-entity-order-groupby", () => { new ConflictEntityOrderGrou
 Print("empty-conflict-group-order-distinct", () => { new ConflictGroupOrderDistinctSpec().EvaluatePaged(empty, page2); return "ok"; });
 Print("empty-conflict-group-order-postselect", () => { new ConflictGroupOrderPostSelectSpec().EvaluatePaged(empty, page2); return "ok"; });
 
-Print("custom-foreign-evaluator-entity", () => { new ForeignEvaluatorEntitySpec().EvaluatePaged(countries, page2); return "ok"; });
-Print("custom-foreign-evaluator-projection", () => { new ForeignEvaluatorProjectionSpec().EvaluatePaged(countries, page2); return "ok"; });
+Print("custom-foreign-evaluator-entity", () => { var spec = new ForeignEvaluatorEntitySpec(); var page = spec.EvaluatePaged(countries, page2); return $"Page {page.Pagination.Page}, TotalItems {page.Pagination.TotalItems}; foreignCalls={spec.Foreign.PagedCalls}"; });
+Print("custom-foreign-evaluator-projection", () => { var spec = new ForeignEvaluatorProjectionSpec(); var page = spec.EvaluatePaged(countries, page2); return $"Page {page.Pagination.Page}, TotalItems {page.Pagination.TotalItems}; foreignCalls={spec.Foreign.PagedCalls}"; });
 Print("custom-derived-evaluator", () => Show(new DerivedEvaluatorSpec().EvaluatePaged(countries, new PagingFilter { Page = 1, PageSize = 5 })));
 
 return 0;
@@ -364,20 +364,33 @@ sealed class ConflictGroupOrderPostSelectSpec : Specification<Country, string>
     public ConflictGroupOrderPostSelectSpec() => Query.GroupBy(c => c.Bucket).OrderBy(g => g.Key).Select(g => g.Key).OrderBy(k => k);
 }
 
+// Doesn't derive from InMemorySpecificationEvaluator. Since #84, Specification<T>.EvaluatePaged routes to its
+// EvaluatePaged methods (before #84 it threw NotSupportedException); they count the call and delegate to the default.
 sealed class ForeignEvaluator : IInMemorySpecificationEvaluator
 {
+    public int PagedCalls { get; private set; }
     public IEnumerable<TResult> Evaluate<T, TResult>(IEnumerable<T> source, ISpecification<T, TResult> specification) => [];
     public IEnumerable<T> Evaluate<T>(IEnumerable<T> source, ISpecification<T> specification) => [];
+    public PagedResult<TResult> EvaluatePaged<T, TResult>(IEnumerable<T> source, ISpecification<T, TResult> specification, IPagingFilter filter)
+    { PagedCalls++; return InMemorySpecificationEvaluator.Default.EvaluatePaged(source, specification, filter); }
+    public PagedResult<TResult> EvaluatePaged<T, TResult>(IEnumerable<T> source, ISpecification<T, TResult> specification, IPagingFilter filter, PaginationSettings settings)
+    { PagedCalls++; return InMemorySpecificationEvaluator.Default.EvaluatePaged(source, specification, filter, settings); }
+    public PagedResult<T> EvaluatePaged<T>(IEnumerable<T> source, ISpecification<T> specification, IPagingFilter filter)
+    { PagedCalls++; return InMemorySpecificationEvaluator.Default.EvaluatePaged(source, specification, filter); }
+    public PagedResult<T> EvaluatePaged<T>(IEnumerable<T> source, ISpecification<T> specification, IPagingFilter filter, PaginationSettings settings)
+    { PagedCalls++; return InMemorySpecificationEvaluator.Default.EvaluatePaged(source, specification, filter, settings); }
 }
 
 sealed class ForeignEvaluatorEntitySpec : Specification<Country>
 {
-    protected override IInMemorySpecificationEvaluator Evaluator { get; } = new ForeignEvaluator();
+    public ForeignEvaluator Foreign { get; } = new();
+    protected override IInMemorySpecificationEvaluator Evaluator => Foreign;
 }
 
 sealed class ForeignEvaluatorProjectionSpec : Specification<Country, string>
 {
-    protected override IInMemorySpecificationEvaluator Evaluator { get; } = new ForeignEvaluator();
+    public ForeignEvaluator Foreign { get; } = new();
+    protected override IInMemorySpecificationEvaluator Evaluator => Foreign;
     public ForeignEvaluatorProjectionSpec() => Query.Select(c => c.Name);
 }
 

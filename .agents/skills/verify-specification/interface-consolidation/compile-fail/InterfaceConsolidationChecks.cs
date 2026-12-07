@@ -157,8 +157,13 @@ public static class InterfaceConsolidationChecks
         PagedResult<Country> evaluatorEntitySettingsPage = evaluator.EvaluatePaged(countries, entityInterface, filter, PaginationSettings.Default);
         PagedResult<string> evaluatorProjectionPage = evaluator.EvaluatePaged(countries, projectionInterface, filter);
         PagedResult<string> evaluatorProjectionSettingsPage = evaluator.EvaluatePaged(countries, projectionInterface, filter, PaginationSettings.Default);
-
-        _ = typeof(IDistinctSpecification); // IDISTINCTSPECIFICATION_REMOVED
-        _ = typeof(IIgnoredQueryFiltersSpecification); // IIGNOREDQUERYFILTERSSPECIFICATION_REMOVED
     }
+}
+
+// Field types are bound with the declarations, so these lines report CS0246 even beside the CS0535 lines above (the
+// compiler skips method bodies once declarations have errors).
+public static class RemovedSideInterfaces
+{
+    public static IDistinctSpecification? Distinct; // IDISTINCTSPECIFICATION_REMOVED
+    public static IIgnoredQueryFiltersSpecification? IgnoredFilters; // IIGNOREDQUERYFILTERSSPECIFICATION_REMOVED
 }
