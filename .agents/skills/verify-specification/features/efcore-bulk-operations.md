@@ -21,7 +21,7 @@ Since #73, `OpenSpecification.EntityFrameworkCore` exposes specification-backed 
 Preconditions:
 
 - `verify doctor` passes.
-- `T` is a tree from `verify tree <commit>` containing #73, and `S` is `.agents/skills/verify-specification/bulk-operations`.
+- `T` is a tree from `verify tree <commit>` at v11 (#126+ and #127+, containing #73), and `S` is `.agents/skills/verify-specification/bulk-operations`.
 
 - **EF Core self-checking runtime driver (`net10.0` and `net11.0`).** Replace the EF Core consumer's `.cs` files with `"$S"/efcore/BulkOperations.cs`, then build (expecting 0 C# compiler warnings and `build: exit 0`) and run:
 

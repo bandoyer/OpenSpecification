@@ -149,11 +149,7 @@ static class GroupByDriver
                 Sum = g.Sum(p => p.Price),
             });
 
-#if HAS_SINGLE_RESULT_SPEC
-        var singleGroupSpec = new SingleResultSpecification<Product, CategorySummary>();
-#else
         var singleGroupSpec = new Specification<Product, CategorySummary>();
-#endif
         singleGroupSpec.Query
             .Where(p => p.Company!.Name == "Beta" && p.Category == "Cat-1")
             .GroupBy(p => p.Category)
@@ -710,11 +706,7 @@ static class GroupByDriver
 
     private static async Task RunPostProcessingAndCache(DbContextOptions<GroupByContext> options)
     {
-#if HAS_SINGLE_RESULT_SPEC
-        var spec = new SingleResultSpecification<Product, string>();
-#else
         var spec = new Specification<Product, string>();
-#endif
         spec.Query
             .Where(p => p.Company!.Name == "Beta" && p.Category == "Cat-1")
             .GroupBy(p => p.Category)
@@ -875,11 +867,7 @@ static class GroupByDriver
                     Avg = g.Average(p => p.Price),
                 });
 
-#if HAS_SINGLE_RESULT_SPEC
-        var singleGroupSpec = new SingleResultSpecification<Product, CategorySummary>();
-#else
         var singleGroupSpec = new Specification<Product, CategorySummary>();
-#endif
         singleGroupSpec.Query
             .Where(p => p.Company!.Name == "Beta" && p.Category == "Cat-1")
             .GroupBy(
@@ -913,11 +901,7 @@ static class GroupByDriver
             .GroupBy(p => new { CompanyName = p.Company!.Name, p.Category }, g => g.Count())
             .Distinct();
 
-#if HAS_SINGLE_RESULT_SPEC
-        var postSpec = new SingleResultSpecification<Product, string>();
-#else
         var postSpec = new Specification<Product, string>();
-#endif
         var postBuilder = postSpec.Query
             .Where(p => p.Company!.Name == "Beta" && p.Category == "Cat-1")
             .GroupBy(p => p.Category, g => g.Key)

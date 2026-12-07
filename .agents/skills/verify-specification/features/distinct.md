@@ -25,7 +25,7 @@ Since #98, `Query.Distinct()` and `Query.Distinct(bool condition)` deduplicate r
 Preconditions:
 
 - `verify doctor` passes.
-- `T` is a tree from `verify tree <commit>` of a commit with #98, `B` is a tree of `$(git merge-base origin/HEAD HEAD)`, and `S` is `.agents/skills/verify-specification/distinct`.
+- `T` is a tree from `verify tree <commit>` at v11 (#126+ and #127+, containing #98), `B` is a tree of `$(git merge-base origin/HEAD HEAD)`, and `S` is `.agents/skills/verify-specification/distinct`.
 
 - **EF Core driver.** Make an EF Core consumer, replace its `.cs` files with `"$S"/efcore/*.cs`, then build and run:
 

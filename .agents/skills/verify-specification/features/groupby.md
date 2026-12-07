@@ -23,7 +23,7 @@ Since #99, #100, #101, and #96, `Query.GroupBy(keySelector)` and the 2-argument 
 Preconditions:
 
 - `verify doctor` passes.
-- `T` is a tree from `verify tree <commit>` of a commit with #96, `B` is a tree of `$(git merge-base origin/HEAD HEAD)`, and `S` is `.agents/skills/verify-specification/groupby`.
+- `T` is a tree from `verify tree <commit>` at v11 (#126+ and #127+, containing #96), `B` is a tree of `$(git merge-base origin/HEAD HEAD)`, and `S` is `.agents/skills/verify-specification/groupby`.
 
 - **EF Core driver.** Make an EF Core consumer, replace its `.cs` files with `"$S"/efcore/*.cs`, then build and run:
 
