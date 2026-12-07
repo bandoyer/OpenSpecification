@@ -74,4 +74,5 @@ Recipes:
 - Remove the template's `.cs` files before copying a driver, so there is only one top-level statements file (avoids `CS8802`).
 - A tree before #84 builds neither the self-checking driver nor the compile-fail fixture's unmarked lines: the interfaces lack the new members. The baseline driver builds on both, since its custom evaluator's `EvaluatePaged` methods are plain public methods before #84.
 - The `LegacyProjectionSpec` marked line reports `CS0738` as well as `CS0535`: its base class's entity `EvaluatePaged` has the projection overload's parameters but the wrong return type.
+- Once declarations have errors, the compiler skips method bodies, so `compile-fail.sh` can't see an error in `InterfaceConsolidationChecks.Calls`. That is why the removed side-interfaces are named in field declarations, not in `Calls`. To check `Calls` itself, build the fixture once with the marked declarations (and their class bodies) deleted, beside a one-line `Program.cs` (`return 0;`): it ends `build: exit 0`.
 - In memory there is no query filter, so in-memory results include the row the named `Tenant` filter hides in SQL Server (8 countries, not 7).
