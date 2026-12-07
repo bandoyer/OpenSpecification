@@ -10,7 +10,7 @@ using OpenSpecification.EntityFrameworkCore;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 
-// Never the test fixtures' SpecificationTestDB_* databases, nor the EF6 consumer's.
+// Never the test fixtures' SpecificationTestDB_* databases.
 const string Catalog = "VerifySpecificationEFCoreConsumer";
 
 var server = Environment.GetEnvironmentVariable("SPECIFICATION_TEST_SQL_SERVER");
@@ -167,7 +167,7 @@ public sealed class AtlasContext(DbContextOptions<AtlasContext> options) : DbCon
     public DbSet<Store> Stores => Set<Store>();
     public DbSet<Product> Products => Set<Product>();
 
-    // decimal(18,2), the EF6 consumer's column.
+    // decimal(18,2).
     protected override void OnModelCreating(ModelBuilder modelBuilder) => modelBuilder.Entity<Product>().Property(p => p.Price).HasPrecision(18, 2);
 
     public override void Dispose()
