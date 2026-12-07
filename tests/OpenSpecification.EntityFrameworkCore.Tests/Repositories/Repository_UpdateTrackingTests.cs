@@ -479,4 +479,130 @@ public class Repository_UpdateTrackingTests(TestFactory factory) : IntegrationTe
         var items = await verify.Items.AsNoTracking().OrderBy(i => i.Id).ToListAsync();
         items.Select(i => i.Name).Should().Equal("I1-Scoped", "I2-ScopedRange", "I3-Factory", "I4-FactoryRange");
     }
+
+    private sealed class BoundarySpot
+    {
+        public string Label { get; set; } = string.Empty;
+    }
+
+    private sealed class BoundaryLocation
+    {
+        public string Aisle { get; set; } = string.Empty;
+    }
+
+    private sealed class BoundaryDepot
+    {
+        public int Id { get; set; }
+        public string Name { get; set; } = string.Empty;
+        public BoundarySpot Spot { get; set; } = new();
+        public BoundaryLocation Primary { get; set; } = new();
+    }
+
+    private sealed class BoundaryDbContext(DbContextOptions<BoundaryDbContext> options) : DbContext(options)
+    {
+        public DbSet<BoundaryDepot> Depots => Set<BoundaryDepot>();
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            modelBuilder.Entity<BoundaryDepot>(b =>
+            {
+                b.ComplexProperty(d => d.Spot);
+                b.OwnsOne(d => d.Primary);
+            });
+        }
+    }
+
+    private sealed class BoundaryDepotRepository(BoundaryDbContext context) : RepositoryBase<BoundaryDepot>(context);
+
+    private sealed class BoundaryDepotFactoryRepository(IDbContextFactory<BoundaryDbContext> contextFactory)
+        : ContextFactoryRepositoryBaseOfT<BoundaryDepot, BoundaryDbContext>(contextFactory);
+
+    private sealed class BoundaryContextFactory(DbContextOptions<BoundaryDbContext> options)
+        : IDbContextFactory<BoundaryDbContext>
+    {
+        public BoundaryDbContext CreateDbContext() => new(options);
+    }
+
+    [Fact]
+    public async Task DetachedUpdates_UpdateInlineComplexProperty_WhileLeavingTableSharingOwnsOneDetachedAndUnchanged()
+    {
+        var baseConn = new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(
+            DbContext.Database.GetConnectionString()!)
+        {
+            InitialCatalog = $"SpecRootOnlyBoundary_{Guid.NewGuid():N}",
+        };
+
+        var options = new DbContextOptionsBuilder<BoundaryDbContext>()
+            .UseSqlServer(baseConn.ConnectionString)
+            .Options;
+
+        await using (var setup = new BoundaryDbContext(options))
+        {
+            await setup.Database.EnsureCreatedAsync();
+            setup.Depots.AddRange(
+                new BoundaryDepot { Name = "D1", Spot = new() { Label = "L1" }, Primary = new() { Aisle = "A1" } },
+                new BoundaryDepot { Name = "D2", Spot = new() { Label = "L2" }, Primary = new() { Aisle = "A2" } },
+                new BoundaryDepot { Name = "D3", Spot = new() { Label = "L3" }, Primary = new() { Aisle = "A3" } },
+                new BoundaryDepot { Name = "D4", Spot = new() { Label = "L4" }, Primary = new() { Aisle = "A4" } });
+            await setup.SaveChangesAsync();
+        }
+
+        try
+        {
+            List<BoundaryDepot> detached;
+            await using (var reader = new BoundaryDbContext(options))
+            {
+                detached = await reader.Depots.AsNoTracking().OrderBy(d => d.Name).ToListAsync();
+            }
+
+            detached[0].Name = "D1-Scoped";
+            detached[0].Spot.Label = "L1-New";
+            detached[0].Primary.Aisle = "A1-MustNotSave";
+
+            detached[1].Name = "D2-ScopedRange";
+            detached[1].Spot.Label = "L2-New";
+            detached[1].Primary.Aisle = "A2-MustNotSave";
+
+            detached[2].Name = "D3-Factory";
+            detached[2].Spot.Label = "L3-New";
+            detached[2].Primary.Aisle = "A3-MustNotSave";
+
+            detached[3].Name = "D4-FactoryRange";
+            detached[3].Spot.Label = "L4-New";
+            detached[3].Primary.Aisle = "A4-MustNotSave";
+
+            await using (var ctx = new BoundaryDbContext(options))
+            {
+                var repo = new BoundaryDepotRepository(ctx);
+                (await repo.UpdateAsync(detached[0])).Should().Be(1);
+                ctx.Entry(detached[0].Primary).State.Should().Be(EntityState.Detached);
+                ctx.ChangeTracker.Entries().Should().ContainSingle(e => ReferenceEquals(e.Entity, detached[0]));
+            }
+
+            await using (var ctx = new BoundaryDbContext(options))
+            {
+                var repo = new BoundaryDepotRepository(ctx);
+                (await repo.UpdateRangeAsync([detached[1]])).Should().Be(1);
+                ctx.Entry(detached[1].Primary).State.Should().Be(EntityState.Detached);
+                ctx.ChangeTracker.Entries().Should().ContainSingle(e => ReferenceEquals(e.Entity, detached[1]));
+            }
+
+            var factoryRepo = new BoundaryDepotFactoryRepository(new BoundaryContextFactory(options));
+            (await factoryRepo.UpdateAsync(detached[2])).Should().Be(1);
+            (await factoryRepo.UpdateRangeAsync([detached[3]])).Should().Be(1);
+
+            await using var verify = new BoundaryDbContext(options);
+            var rows = await verify.Depots.AsNoTracking().OrderBy(d => d.Id).ToListAsync();
+            rows.Select(r => (r.Name, r.Spot.Label, r.Primary.Aisle)).Should().Equal(
+                ("D1-Scoped", "L1-New", "A1"),
+                ("D2-ScopedRange", "L2-New", "A2"),
+                ("D3-Factory", "L3-New", "A3"),
+                ("D4-FactoryRange", "L4-New", "A4"));
+        }
+        finally
+        {
+            await using var teardown = new BoundaryDbContext(options);
+            await teardown.Database.EnsureDeletedAsync();
+        }
+    }
 }
