@@ -37,4 +37,40 @@ public class CustomerSpec : Specification<Customer, CustomerDto>
 }
 ```
 
+## Inline Specifications
+
+A query used in one place, such as a single handler's, doesn't need its own class. `Specification.For<T>` creates a `Specification<T>` and passes its `Query` builder to the lambda you give it; `Specification.For<T, TResult>` does the same for a projection.
+
+```csharp
+var adults = Specification.For<Customer>(q => q
+    .Where(x => x.Age >= 18)
+    .OrderBy(x => x.Name));
+
+var adultNames = Specification.For<Customer, CustomerDto>(q => q
+    .Where(x => x.Age >= 18)
+    .Select(x => new CustomerDto(x.Id, x.Name))
+    .OrderBy(x => x.Name));
+
+var customers = await repository.ListAsync(adults, cancellationToken);
+var names = await repository.ListAsync(adultNames, cancellationToken);
+```
+
+An inline specification evaluates in memory as a named one does. With `public record Customer(int Id, string Name, int Age);`:
+
+```csharp
+Customer[] people = [new(1, "Cid", 45), new(2, "Bob", 17), new(3, "Ann", 30)];
+
+var namesOfAdults = Specification.For<Customer, string>(q => q
+    .Where(x => x.Age >= 18)
+    .Select(x => x.Name)
+    .OrderBy(x => x));
+
+Console.WriteLine(string.Join(", ", namesOfAdults.Evaluate(people)));
+// Ann, Cid
+```
+
+Both return ordinary `Specification<T>` and `Specification<T, TResult>` instances, so they work wherever a named specification does: `RepositoryBase<T>`, `ContextFactoryRepositoryBaseOfT<TEntity, TContext>`, the `DbSet` extensions, `InMemoryRepository<T>`, and `Evaluate` / `EvaluatePaged`. The lambda runs once, before `For` returns, and anything it throws, such as `DuplicateSkipException` for a second `Skip`, reaches the caller.
+
+Prefer a named class for a query that several places share, that takes parameters worth naming, or that its own tests cover: its name says what it selects, and it can override `Evaluator` or `Validator`.
+
 From here, additional operators can be used to further refine the Specification. These operators follow LINQ syntax and are described in more detail in the [Features](../features/index.md) section.
