@@ -4,7 +4,7 @@ using OpenSpecification.Paging;
 namespace OpenSpecification.EntityFrameworkCore;
 
 /// <inheritdoc/>
-public abstract class RepositoryBase<T> : IRepositoryBase<T> where T : class
+public abstract class RepositoryBase<T> : IRepositoryBase<T>, IUnitOfWork where T : class
 {
     protected DbContext DbContext { get; set; }
     protected ISpecificationEvaluator SpecificationEvaluator { get; set; }
