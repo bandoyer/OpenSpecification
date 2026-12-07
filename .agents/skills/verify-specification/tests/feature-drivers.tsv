@@ -31,3 +31,4 @@ typed-entity-ordering-baseline	replace	typed-entity-ordering/baseline	-	HEAD,395
 unit-of-work-split-efcore	replace	unit-of-work-split/efcore	-	HEAD
 interface-consolidation-efcore	replace	interface-consolidation/efcore	-	HEAD
 interface-consolidation-baseline	replace	interface-consolidation/baseline	-	HEAD,c265f31
+inmemory-repository-efcore	replace	inmemory-repository/efcore	-	HEAD
