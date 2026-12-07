@@ -53,33 +53,33 @@ MUTATIONS: tuple[MutationCase, ...] = (
     ),
     MutationCase("groupby-plain-discards-grouped-primary", "BuilderChains.tla", "BuilderChains.cfg", "GroupBy", "set-var", "NoSilentDrop", (("grpOrdFlag", "TRUE"),)),
     MutationCase("linear-group-thenby-no-guard", "BuilderChains.tla", "LinearChains.cfg", "GroupThenByTrue", "drop-guard", "NoOrphanContinuation"),
-    # ResultOrderChains.tla (OrderByResult + post-select grouped OrderBy)
-    MutationCase("drop-result-thenby-guard", "ResultOrderChains.tla", "ResultOrderChains.cfg", "ThenByResultTrue", "drop-guard", "NoOrphanContinuation"),
-    MutationCase("drop-result-branch-thenby-guard", "ResultOrderChains.tla", "ResultOrderChains.cfg", "ContinueResOrdBranchTrue", "drop-guard", "NoOrphanContinuation"),
+    # ResultOrderChains.tla (staged Select/SelectMany OrderBy + post-select grouped OrderBy)
+    MutationCase("drop-projected-thenby-guard", "ResultOrderChains.tla", "ResultOrderChains.cfg", "ProjectedThenByTrue", "drop-guard", "NoOrphanContinuation"),
+    MutationCase("drop-projected-branch-thenby-guard", "ResultOrderChains.tla", "ResultOrderChains.cfg", "ContinueProjOrdBranchTrue", "drop-guard", "NoOrphanContinuation"),
     MutationCase("drop-grouped-result-thenby-guard", "ResultOrderChains.tla", "ResultOrderChains.cfg", "GroupedResultThenByTrue", "drop-guard", "NoOrphanContinuation"),
     MutationCase("drop-grouped-result-branch-thenby-guard", "ResultOrderChains.tla", "ResultOrderChains.cfg", "ContinueGrpResOrdBranchTrue", "drop-guard", "NoOrphanContinuation"),
-    MutationCase("entity-to-result-inherits-entity-flag", "ResultOrderChains.tla", "ResultOrderChains.cfg", "OrderByResultTrueFromEntity", "replace-assign", "NoSilentDrop", (("resOrdFlag", "entFlag"),)),
-    MutationCase("result-to-entity-inherits-result-flag", "ResultOrderChains.tla", "ResultOrderChains.cfg", "EntityOrderByTrueFromResult", "replace-assign", "NoSilentDrop", (("entFlag", "resOrdFlag"),)),
-    MutationCase("result-order-false-clobbers-entity-flag", "ResultOrderChains.tla", "ResultOrderChains.cfg", "OrderByResultFalse", "set-var", "NoSilentDrop", (("entFlag", "TRUE"),)),
-    MutationCase("result-sibling-false-clobbers-saved-flag", "ResultOrderChains.tla", "ResultOrderChains.cfg", "SiblingOrderByResultFalse", "set-var", "NoSilentDrop", (("resOrdFlag", "TRUE"),)),
-    MutationCase("result-sibling-true-clears-saved-flag", "ResultOrderChains.tla", "ResultOrderChains.cfg", "SiblingOrderByResultTrue", "set-var", "NoOrphanContinuation", (("resOrdFlag", "FALSE"),)),
-    MutationCase("result-strip-clobbers-saved-flag", "ResultOrderChains.tla", "ResultOrderChains.cfg", "StripResultOrderKeepSaved", "set-var", "NoSilentDrop", (("resOrdFlag", "TRUE"),)),
+    MutationCase("select-from-entity-discards-projected-primary", "ResultOrderChains.tla", "ResultOrderChains.cfg", "SelectFromEntity", "set-var", "NoSilentDrop", (("projOrdFlag", "TRUE"),)),
+    MutationCase("select-from-entity-inherits-entity-flag", "ResultOrderChains.tla", "ResultOrderChains.cfg", "SelectFromEntity", "set-two-vars", "NoOrphanContinuation", (("projOrdFlag", "entFlag"), ("projOrdBranchFlag", "entFlag"))),
+    MutationCase("projected-order-false-clobbers-entity-flag", "ResultOrderChains.tla", "ResultOrderChains.cfg", "ProjectedOrderByFalse", "set-var", "NoSilentDrop", (("entFlag", "TRUE"),)),
+    MutationCase("projected-sibling-false-clobbers-saved-flag", "ResultOrderChains.tla", "ResultOrderChains.cfg", "SiblingProjectedOrderByFalse", "set-var", "NoSilentDrop", (("projOrdFlag", "TRUE"),)),
+    MutationCase("projected-sibling-true-clears-saved-flag", "ResultOrderChains.tla", "ResultOrderChains.cfg", "SiblingProjectedOrderByTrue", "set-var", "NoOrphanContinuation", (("projOrdFlag", "FALSE"),)),
+    MutationCase("projected-strip-clobbers-saved-flag", "ResultOrderChains.tla", "ResultOrderChains.cfg", "StripProjectedOrderKeepSaved", "set-var", "NoSilentDrop", (("projOrdFlag", "TRUE"),)),
     MutationCase("grouped-result-sibling-false-clobbers-saved-flag", "ResultOrderChains.tla", "ResultOrderChains.cfg", "SiblingGroupedResultOrderByFalse", "set-var", "NoSilentDrop", (("grpResOrdFlag", "TRUE"),)),
     MutationCase("grouped-result-sibling-true-clears-saved-flag", "ResultOrderChains.tla", "ResultOrderChains.cfg", "SiblingGroupedResultOrderByTrue", "set-var", "NoOrphanContinuation", (("grpResOrdFlag", "FALSE"),)),
     MutationCase("grouped-result-strip-clobbers-saved-flag", "ResultOrderChains.tla", "ResultOrderChains.cfg", "StripGroupedResultKeepSaved", "set-var", "NoSilentDrop", (("grpResOrdFlag", "TRUE"),)),
-    MutationCase("groupby1arg-from-result-discards-grouped-result-branch", "ResultOrderChains.tla", "ResultOrderChains.cfg", "GroupBy1ArgFromResult", "set-var", "NoSilentDrop", (("grpResOrdBranchFlag", "TRUE"),)),
-    MutationCase("group-select-discards-result-primary", "ResultOrderChains.tla", "ResultOrderChains.cfg", "GroupSelect", "set-var", "NoSilentDrop", (("resOrdFlag", "TRUE"),)),
-    MutationCase("groupby2arg-from-result-discards-grouped-result-primary", "ResultOrderChains.tla", "ResultOrderChains.cfg", "GroupBy2ArgFromResult", "set-var", "NoSilentDrop", (("grpResOrdFlag", "TRUE"),)),
+    MutationCase("groupby1arg-from-entity-discards-grouped-result-branch", "ResultOrderChains.tla", "ResultOrderChains.cfg", "GroupBy1ArgFromEntity", "set-var", "NoSilentDrop", (("grpResOrdBranchFlag", "TRUE"),)),
+    MutationCase("group-select-discards-projected-primary", "ResultOrderChains.tla", "ResultOrderChains.cfg", "GroupSelect", "set-var", "NoSilentDrop", (("projOrdFlag", "TRUE"),)),
+    MutationCase("groupby2arg-from-entity-discards-grouped-result-primary", "ResultOrderChains.tla", "ResultOrderChains.cfg", "GroupBy2ArgFromEntity", "set-var", "NoSilentDrop", (("grpResOrdFlag", "TRUE"),)),
     MutationCase(
-        "groupby2arg-from-result-inherits-result-flag",
+        "groupby2arg-from-entity-inherits-entity-flag",
         "ResultOrderChains.tla",
         "ResultOrderChains.cfg",
-        "GroupBy2ArgFromResult",
+        "GroupBy2ArgFromEntity",
         "set-two-vars",
         "NoOrphanContinuation",
-        (("grpResOrdFlag", "resOrdFlag"), ("grpResOrdBranchFlag", "resOrdFlag")),
+        (("grpResOrdFlag", "entFlag"), ("grpResOrdBranchFlag", "entFlag")),
     ),
-    MutationCase("linear-result-thenby-no-guard", "ResultOrderChains.tla", "LinearResultOrderChains.cfg", "ThenByResultTrue", "drop-guard", "NoOrphanContinuation"),
+    MutationCase("linear-projected-thenby-no-guard", "ResultOrderChains.tla", "LinearResultOrderChains.cfg", "ProjectedThenByTrue", "drop-guard", "NoOrphanContinuation"),
     MutationCase("linear-grouped-result-thenby-no-guard", "ResultOrderChains.tla", "LinearResultOrderChains.cfg", "GroupedResultThenByTrue", "drop-guard", "NoOrphanContinuation"),
 )
 
@@ -380,19 +380,23 @@ def main(argv: list[str] | None = None) -> int:
         # 6. Stage-entry and monotonicity properties on ResultOrderChains.tla
         result_text = tla_texts.get("ResultOrderChains.tla", "")
         res_stage_logs: list[str] = []
-        for mode, cfg, expected_2arg, expected_1arg, expected_select, expected_ord, shorthand_actions in (
+        for mode, cfg, expected_proj_entry, expected_proj_ord, expected_2arg, expected_1arg, expected_select, expected_ord, shorthand_actions in (
             (
                 "full",
                 result_full_cfg,
+                "SelectOrSelectMany",
+                "ProjectedOrderByTrue",
                 "GroupBy2Arg",
                 "GroupBy1Arg",
                 "GroupSelect",
                 "GroupedResultOrderByTrue",
-                ("GroupBy2Arg", "GroupBy2ArgFromEntity", "GroupBy2ArgFromResult"),
+                ("GroupBy2Arg", "GroupBy2ArgFromEntity"),
             ),
             (
                 "linear",
                 result_linear_cfg,
+                "LinearSelect",
+                "LinearProjectedOrderByTrue",
                 "LinearGroupBy2Arg",
                 "LinearGroupBy1Arg",
                 "LinearGroupSelect",
@@ -400,9 +404,9 @@ def main(argv: list[str] | None = None) -> int:
                 ("LinearGroupBy2Arg",),
             ),
         ):
-            if "grpStage" not in result_text or not cfg.is_file():
-                res_stage_logs.append(f"[{mode}] FAIL: ResultOrderChains.tla or grpStage missing\n")
-                record(False, f"result-stage-checks-{mode}", "ResultOrderChains.tla or grpStage missing")
+            if "grpStage" not in result_text or "projStage" not in result_text or not cfg.is_file():
+                res_stage_logs.append(f"[{mode}] FAIL: ResultOrderChains.tla, projStage, or grpStage missing\n")
+                record(False, f"result-stage-checks-{mode}", "ResultOrderChains.tla, projStage, or grpStage missing")
                 continue
 
             case_dir = tmp / f"result-stage-{mode}"
@@ -410,7 +414,70 @@ def main(argv: list[str] | None = None) -> int:
             aug_tla = case_dir / "ResultOrderChains.tla"
             aug_cfg = case_dir / cfg.name
 
-            # 6a. Shortest path to grpResOrdState /= "none" passes through 2-arg GroupBy then post-select OrderBy
+            # 6a. Shortest path to projOrdState /= "none" passes through Select/SelectMany then post-projection OrderBy
+            aug_tla.write_text(
+                result_text.replace("\n====", '\nBeforeProjectedOrder == projOrdState = "none"\n\n====', 1),
+                encoding="utf-8",
+            )
+            aug_cfg.write_text(cfg.read_text(encoding="utf-8").rstrip() + "\nINVARIANT BeforeProjectedOrder\n", encoding="utf-8")
+            res_proj = run_tlc(jar, aug_tla, aug_cfg, case_dir / "m-bpo")
+            combined_proj = res_proj.stdout + res_proj.stderr
+            res_stage_logs.append(f"=== BeforeProjectedOrder ({mode}) exit={res_proj.returncode} ===\n{combined_proj}\n")
+            s2_p = re.search(r"State 2: <([A-Za-z0-9_]+)\b", combined_proj)
+            s3_p = re.search(r"State 3: <([A-Za-z0-9_]+)\b", combined_proj)
+            ok_proj = (
+                res_proj.returncode == 12
+                and "Invariant BeforeProjectedOrder is violated." in combined_proj
+                and s2_p is not None
+                and s3_p is not None
+                and s2_p.group(1) == expected_proj_entry
+                and s3_p.group(1) == expected_proj_ord
+            )
+            record(
+                ok_proj,
+                f"projected-order-entry-{mode}",
+                f"exit={res_proj.returncode}, state2={s2_p.group(1) if s2_p else None}, state3={s3_p.group(1) if s3_p else None}",
+            )
+
+            # 6b. Post-projection OrderBy cannot exist before projStage = "projected"
+            aug_tla.write_text(
+                result_text.replace(
+                    "\n====",
+                    '\nProjectedOrderNeedsSelect == (projStage /= "projected") => (projOrdState = "none" /\\ projOrdBranchState = "none")\n\n====',
+                    1,
+                ),
+                encoding="utf-8",
+            )
+            aug_cfg.write_text(cfg.read_text(encoding="utf-8").rstrip() + "\nINVARIANT ProjectedOrderNeedsSelect\n", encoding="utf-8")
+            res_preq = run_tlc(jar, aug_tla, aug_cfg, case_dir / "m-pons")
+            combined_preq = res_preq.stdout + res_preq.stderr
+            res_stage_logs.append(f"=== ProjectedOrderNeedsSelect ({mode}) exit={res_preq.returncode} ===\n{combined_preq}\n")
+            record(
+                res_preq.returncode == 0 and "No error has been found." in combined_preq,
+                f"projected-order-needs-select-{mode}",
+                f"exit={res_preq.returncode}",
+            )
+
+            # 6c. Projected stage transition is monotonic: "none" -> "projected"
+            aug_tla.write_text(
+                result_text.replace(
+                    "\n====",
+                    '\nProjStageMonotonic == [][projStage = "projected" => projStage\' = "projected"]_vars\n\n====',
+                    1,
+                ),
+                encoding="utf-8",
+            )
+            aug_cfg.write_text(cfg.read_text(encoding="utf-8").rstrip() + "\nPROPERTY ProjStageMonotonic\n", encoding="utf-8")
+            res_pmono = run_tlc(jar, aug_tla, aug_cfg, case_dir / "m-pmono")
+            combined_pmono = res_pmono.stdout + res_pmono.stderr
+            res_stage_logs.append(f"=== ProjStageMonotonic ({mode}) exit={res_pmono.returncode} ===\n{combined_pmono}\n")
+            record(
+                res_pmono.returncode == 0 and "No error has been found." in combined_pmono,
+                f"proj-stage-monotonic-{mode}",
+                f"exit={res_pmono.returncode}",
+            )
+
+            # 6d. Shortest path to grpResOrdState /= "none" passes through 2-arg GroupBy then post-select OrderBy
             aug_tla.write_text(
                 result_text.replace("\n====", '\nBeforeGroupedResultOrder == grpResOrdState = "none"\n\n====', 1),
                 encoding="utf-8",
