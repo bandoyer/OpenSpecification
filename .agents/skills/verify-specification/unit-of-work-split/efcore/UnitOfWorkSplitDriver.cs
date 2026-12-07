@@ -288,7 +288,7 @@ static List<MethodInfo> PublicDeclaredMethods() => typeof(ContextFactoryReposito
 
 static string Describe(MethodInfo m) => $"{m.Name}({string.Join(", ", m.GetParameters().Select(p => p.ParameterType.Name))})";
 
-static string Page<T>(PagedResult<T> page) => $"{string.Join(", ", page.Data)} [{page.Pagination.TotalItems} items]";
+static string Page<T>(PagedResult<T> page) => $"{string.Join(", ", page.Items)} [{page.Pagination.TotalItems} items]";
 
 static async Task<string> JoinAsync<T>(IAsyncEnumerable<T> source, Func<T, string> text)
 {
