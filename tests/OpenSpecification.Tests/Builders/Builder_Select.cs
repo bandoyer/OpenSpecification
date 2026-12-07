@@ -128,6 +128,49 @@ public class Builder_Select
     }
 
     [Fact]
+    public void ProjectedBuilder_ActiveNegativeOneSkipOrTake_TriggersDuplicateGuardsAndPreservesCloneState()
+    {
+        var selectSkip = new Specification<Customer, string>();
+        FluentActions.Invoking(() => selectSkip.Query.Skip(-1, true).Select(x => x.FirstName).Skip(1))
+            .Should().Throw<DuplicateSkipException>();
+
+        var selectTake = new Specification<Customer, string>();
+        FluentActions.Invoking(() => selectTake.Query.Take(-1, true).Select(x => x.FirstName).Take(1))
+            .Should().Throw<DuplicateTakeException>();
+
+        var selectManySkip = new Specification<Customer, char>();
+        FluentActions.Invoking(() => selectManySkip.Query.Skip(-1, true).SelectMany(x => x.FirstName).Skip(1))
+            .Should().Throw<DuplicateSkipException>();
+
+        var selectManyTake = new Specification<Customer, char>();
+        FluentActions.Invoking(() => selectManyTake.Query.Take(-1, true).SelectMany(x => x.FirstName).Take(1))
+            .Should().Throw<DuplicateTakeException>();
+
+        var postThenPostSkip = new Specification<Customer, string>();
+        FluentActions.Invoking(() => postThenPostSkip.Query.Select(x => x.FirstName).Skip(-1).Skip(1))
+            .Should().Throw<DuplicateSkipException>();
+
+        var postThenPostTake = new Specification<Customer, string>();
+        FluentActions.Invoking(() => postThenPostTake.Query.Select(x => x.FirstName).Take(-1).Take(1))
+            .Should().Throw<DuplicateTakeException>();
+
+        // Inactive -1 must not mark Skip/Take as set.
+        var inactiveNegOne = new Specification<Customer, string>();
+        inactiveNegOne.Query.Skip(-1, false).Take(-1, false).Select(x => x.FirstName).Skip(1).Take(2);
+        inactiveNegOne.Skip.Should().Be(1);
+        inactiveNegOne.Take.Should().Be(2);
+
+        // Clone / WithProjectionOf preserves active -1 guard state.
+        var source = new Specification<Customer>();
+        source.Query.Skip(-1).Take(-1);
+        var proj = new Specification<Customer, string>();
+        proj.Query.Select(x => x.FirstName);
+        var combined = source.WithProjectionOf(proj);
+        FluentActions.Invoking(() => combined.Query.Skip(1)).Should().Throw<DuplicateSkipException>();
+        FluentActions.Invoking(() => combined.Query.Take(1)).Should().Throw<DuplicateTakeException>();
+    }
+
+    [Fact]
     public void ProjectedBuilder_ThrowsArgumentNullException_GivenNullBuilder()
     {
         IProjectedSpecificationBuilder<Customer, string> nullBuilder = null!;

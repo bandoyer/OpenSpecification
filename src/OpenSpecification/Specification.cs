@@ -200,11 +200,28 @@ public class Specification<T> : ISpecification<T>, IDistinctSpecification, IIgno
     /// <inheritdoc/>
     public Func<IEnumerable<T>, IEnumerable<T>>? PostProcessingAction { get; internal set; }
 
+    private bool _hasTake;
+    private bool _hasSkip;
+
     /// <inheritdoc/>
     public int Take { get; internal set; } = -1;
 
     /// <inheritdoc/>
     public int Skip { get; internal set; } = -1;
+
+    internal void SetTake(int take)
+    {
+        if (_hasTake) throw new DuplicateTakeException();
+        _hasTake = true;
+        Take = take;
+    }
+
+    internal void SetSkip(int skip)
+    {
+        if (_hasSkip) throw new DuplicateSkipException();
+        _hasSkip = true;
+        Skip = skip;
+    }
 
 
     // We may store all the flags in a single byte. But, based on the object alignment of 8 bytes, we won't save any space anyway.
@@ -346,6 +363,8 @@ public class Specification<T> : ISpecification<T>, IDistinctSpecification, IIgno
     private static void CopyState(Specification<T> source, Specification<T> target)
     {
         target.PostProcessingAction = source.PostProcessingAction;
+        target._hasTake = source._hasTake;
+        target._hasSkip = source._hasSkip;
         target.Take = source.Take;
         target.Skip = source.Skip;
         target.IgnoreAutoIncludes = source.IgnoreAutoIncludes;

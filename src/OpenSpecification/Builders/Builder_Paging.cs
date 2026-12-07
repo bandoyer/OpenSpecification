@@ -3,7 +3,7 @@
 public static partial class SpecificationBuilderExtensions
 {
     /// <summary>
-    /// Sets the number of projected items to take in the specification.
+    /// Sets the number of items to take in the specification. Applied after projection, <c>Distinct</c>, and post-projection <c>OrderBy</c> when <c>Distinct</c> or post-projection <c>OrderBy</c> is enabled; otherwise applied before <c>Select</c>/<c>SelectMany</c>.
     /// </summary>
     /// <typeparam name="T">The type of the entity.</typeparam>
     /// <typeparam name="TResult">The type of the projected result.</typeparam>
@@ -18,7 +18,7 @@ public static partial class SpecificationBuilderExtensions
         => Take(builder, take, true);
 
     /// <summary>
-    /// Sets the number of projected items to take in the specification when <paramref name="condition"/> is <see langword="true"/>.
+    /// Sets the number of items to take in the specification when <paramref name="condition"/> is <see langword="true"/>. Applied after projection, <c>Distinct</c>, and post-projection <c>OrderBy</c> when <c>Distinct</c> or post-projection <c>OrderBy</c> is enabled; otherwise applied before <c>Select</c>/<c>SelectMany</c>.
     /// </summary>
     /// <typeparam name="T">The type of the entity.</typeparam>
     /// <typeparam name="TResult">The type of the projected result.</typeparam>
@@ -37,15 +37,14 @@ public static partial class SpecificationBuilderExtensions
 
         if (condition)
         {
-            if (builder.Specification.Take != -1) throw new DuplicateTakeException();
-            builder.Specification.Take = take;
+            builder.Specification.SetTake(take);
         }
 
         return StripOrderedProjectedBuilder(builder);
     }
 
     /// <summary>
-    /// Sets the number of projected items to skip in the specification.
+    /// Sets the number of items to skip in the specification. Applied after projection, <c>Distinct</c>, and post-projection <c>OrderBy</c> when <c>Distinct</c> or post-projection <c>OrderBy</c> is enabled; otherwise applied before <c>Select</c>/<c>SelectMany</c>.
     /// </summary>
     /// <typeparam name="T">The type of the entity.</typeparam>
     /// <typeparam name="TResult">The type of the projected result.</typeparam>
@@ -60,7 +59,7 @@ public static partial class SpecificationBuilderExtensions
         => Skip(builder, skip, true);
 
     /// <summary>
-    /// Sets the number of projected items to skip in the specification when <paramref name="condition"/> is <see langword="true"/>.
+    /// Sets the number of items to skip in the specification when <paramref name="condition"/> is <see langword="true"/>. Applied after projection, <c>Distinct</c>, and post-projection <c>OrderBy</c> when <c>Distinct</c> or post-projection <c>OrderBy</c> is enabled; otherwise applied before <c>Select</c>/<c>SelectMany</c>.
     /// </summary>
     /// <typeparam name="T">The type of the entity.</typeparam>
     /// <typeparam name="TResult">The type of the projected result.</typeparam>
@@ -79,8 +78,7 @@ public static partial class SpecificationBuilderExtensions
 
         if (condition)
         {
-            if (builder.Specification.Skip != -1) throw new DuplicateSkipException();
-            builder.Specification.Skip = skip;
+            builder.Specification.SetSkip(skip);
         }
 
         return StripOrderedProjectedBuilder(builder);
@@ -151,8 +149,7 @@ public static partial class SpecificationBuilderExtensions
     {
         if (condition)
         {
-            if (builder.Specification.Take != -1) throw new DuplicateTakeException();
-            builder.Specification.Take = take;
+            builder.Specification.SetTake(take);
         }
 
         return builder;
@@ -223,8 +220,7 @@ public static partial class SpecificationBuilderExtensions
     {
         if (condition)
         {
-            if (builder.Specification.Skip != -1) throw new DuplicateSkipException();
-            builder.Specification.Skip = skip;
+            builder.Specification.SetSkip(skip);
         }
 
         return builder;
