@@ -4,7 +4,7 @@ Since #98, `Query.Distinct()` and `Query.Distinct(bool condition)` deduplicate r
 
 ## Sub-features
 
-- `contract-surface`: `IDistinctSpecification` (`bool IsDistinct`), `Specification<T>.IsDistinct`, and `DistinctEvaluator` (`IsCriteriaEvaluator == true`) are public, while `ISpecification<T>`, `ISpecification<T, TResult>`, and `IReadRepositoryBase<T>` remain unchanged.
+- `contract-surface`: `IDistinctSpecification` (`bool IsDistinct`), `Specification<T>.IsDistinct`, and `DistinctEvaluator` (`AppliesTo(SpecificationEvaluationStage.CriteriaOnly) == true`) are public, while `ISpecification<T>`, `ISpecification<T, TResult>`, and `IReadRepositoryBase<T>` remain unchanged.
 - `inmemory-value-types`: `Distinct()` and `Distinct(bool condition)` run unconstrained on `Specification<int>` in memory (`Distinct(false)` leaves duplicates intact and does not clear an earlier `Distinct(true)`).
 - `entity-distinct`: Entity `Distinct()` runs after `Where`/`Search` and before `Include`/`OrderBy`/`Skip`/`Take` across `ListAsync`, `CountAsync`, `AnyAsync`, `FirstOrDefaultAsync`, `SingleOrDefaultAsync`, `AsAsyncEnumerable` (EF Core), `WithSpecification`, `PagedListAsync`, and `ToPagedListAsync`.
 - `projection-select-distinct`: Projection `Select` + `Distinct()` deduplicates projected values, applies `Skip`/`Take` after `Distinct()` (omitting `Skip(0)` on `IQueryable`), and applies `PostProcessingAction` last on list-returning methods only.
