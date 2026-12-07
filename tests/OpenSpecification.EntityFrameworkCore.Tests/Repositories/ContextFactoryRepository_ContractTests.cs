@@ -31,7 +31,7 @@ public class ContextFactoryRepository_ContractTests(TestFactory factory) : Integ
             .Where(m => m.Name == "SaveChangesAsync")
             .ToList();
 
-        publicMethods.Should().HaveCount(25);
+        publicMethods.Should().HaveCount(27);
         publicMethods.Where(m => !m.IsVirtual || m.IsFinal).Select(m => m.ToString()).Should().BeEmpty();
         saveMethods.Should().ContainSingle();
         saveMethods[0].IsFamily.Should().BeTrue();

@@ -92,14 +92,14 @@ public class CustomerCitiesSpec : Specification<Customer, string>
 ## `CountAsync`, `AnyAsync`, and Paging
 
 - **Entity specifications (`ISpecification<T>`)**: `CountAsync(spec)` and `AnyAsync(spec)` respect entity-level `Distinct()`, because `DistinctEvaluator` is a criteria evaluator for entity specifications. `PagedListAsync` and `ToPagedListAsync` support entity `Distinct()` specifications.
-- **Projection specifications (`Specification<T, TResult>`)**: in 10.x, `CountAsync` and `AnyAsync` on repositories and `DbSet` only accept `ISpecification<T>`. Passing a `Specification<T, TResult>` upcasts it to `ISpecification<T>`, which evaluates **entity criteria only** — it counts matching entities before projection, not distinct projected values.
-  - To count distinct projected values, use `WithSpecification(spec).CountAsync()` (on a specification without `Skip` or `Take`), or use `PagedListAsync` / `ToPagedListAsync` on EF Core (where `Pagination.TotalItems` counts the distinct projected results):
+- **Projection specifications (`ISpecification<T, TResult>`)**: since v11, `CountAsync(spec)` and `AnyAsync(spec)` on the repositories (including `IReadRepositoryBase<T>`) and `DbSet` count the distinct projected values, the same number `PagedListAsync` / `ToPagedListAsync` report as `Pagination.TotalItems`, and ignore `Skip` and `Take`. Cast the specification to `ISpecification<T>` to count the matching entities instead (entity criteria only, as 10.x did):
 
 ```csharp
-// Counts distinct cities (make sure the spec does not set Skip or Take)
-var distinctCityCount = await dbContext.Customers
-    .WithSpecification(new DistinctCustomerCitiesSpec(activeOnly: true))
-    .CountAsync();
+// Counts distinct cities
+var distinctCityCount = await repository.CountAsync(new DistinctCustomerCitiesSpec(activeOnly: true));
+
+// Counts the matching customers
+var customerCount = await repository.CountAsync((ISpecification<Customer>)new DistinctCustomerCitiesSpec(activeOnly: true));
 
 // EF Core: counts and pages distinct projected values in one call
 var page = await repository.PagedListAsync(

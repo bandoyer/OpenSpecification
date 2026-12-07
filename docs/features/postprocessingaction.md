@@ -61,7 +61,7 @@ Starting in v11, passing a specification that defines an entity-level or project
 
 - `FirstOrDefaultAsync` (entity and projection)
 - `SingleOrDefaultAsync` (entity and projection)
-- `CountAsync` and `AnyAsync` (including projection specifications upcast to `ISpecification<T>`)
+- `CountAsync` and `AnyAsync` (entity and projection, including projection specifications upcast to `ISpecification<T>`)
 - `AsAsyncEnumerable` (entity and projection, checked eagerly when called before enumeration begins)
 - `PagedListAsync` on the repositories, `ToPagedListAsync` on a `DbSet<T>`, and `EvaluatePaged` on `Specification<T>`, `Specification<T, TResult>`, and `InMemorySpecificationEvaluator` (see [How to get a page of results](../usage/use-paged-results.md))
 - `DeleteRangeAsync(ISpecification<T>)` on the repositories, and EF Core's bulk `ExecuteDeleteAsync` and `ExecuteUpdateAsync` on `RepositoryBase<T>`, `ContextFactoryRepositoryBaseOfT<TEntity, TContext>`, and `DbSetExtensions`

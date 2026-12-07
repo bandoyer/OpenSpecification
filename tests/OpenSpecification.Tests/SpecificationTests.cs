@@ -145,17 +145,17 @@ public class SpecificationTests
     }
 
     [Fact]
-    public void Interfaces_DoNotDeclareIsDistinct()
+    public void ISpecification_DeclaresIsDistinct_AndTheProjectionInterfaceInheritsIt()
     {
-        typeof(ISpecification<Customer>).GetProperty(nameof(Specification<Customer>.IsDistinct)).Should().BeNull();
-        typeof(ISpecification<Customer, string>).GetProperty(nameof(Specification<Customer, string>.IsDistinct)).Should().BeNull();
+        typeof(ISpecification<Customer>).GetProperty(nameof(ISpecification<Customer>.IsDistinct))!.PropertyType.Should().Be<bool>();
+        typeof(ISpecification<Customer, string>).GetProperty(nameof(ISpecification<Customer>.IsDistinct)).Should().BeNull();
     }
 
     [Fact]
-    public void Interfaces_DoNotDeclareIgnoredQueryFilters()
+    public void ISpecification_DeclaresIgnoredQueryFilters_AndTheProjectionInterfaceInheritsIt()
     {
-        typeof(ISpecification<Customer>).GetProperty(nameof(Specification<Customer>.IgnoredQueryFilters)).Should().BeNull();
-        typeof(ISpecification<Customer, string>).GetProperty(nameof(Specification<Customer, string>.IgnoredQueryFilters)).Should().BeNull();
+        typeof(ISpecification<Customer>).GetProperty(nameof(ISpecification<Customer>.IgnoredQueryFilters))!.PropertyType.Should().Be<IEnumerable<string>>();
+        typeof(ISpecification<Customer, string>).GetProperty(nameof(ISpecification<Customer>.IgnoredQueryFilters)).Should().BeNull();
     }
 
     [Fact]
