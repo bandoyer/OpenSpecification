@@ -26,21 +26,21 @@ public class Repository_OrderResultTests(TestFactory factory) : IntegrationTest(
         : ContextFactoryRepositoryBaseOfT<Company, TestDbContext>(factory);
 
     [Fact]
-    public async Task SelectAndSelectDistinct_OrderByResultAndPaging_ProduceDeterministicResultsAcrossSurfaces()
+    public async Task SelectAndSelectDistinct_ProjectedOrderByAndPaging_ProduceDeterministicResultsAcrossSurfaces()
     {
         await SeedCompanyStoresAsync();
         var repo = new Repository<Store>(DbContext);
         var factoryRepo = new StoreFactoryRepository(_contextFactory);
 
-        // Non-distinct Select + OrderByResult + ThenByResultDescending + Skip/Take + PostProcessingAction
+        // Non-distinct Select + OrderBy + ThenByDescending + Skip/Take + PostProcessingAction
         var selectSpec = new Specification<Store, StoreDto>();
         selectSpec.Query
-            .OrderByResult(d => d.City)
-            .ThenByResultDescending(d => d.Name)
+            .Select(s => new StoreDto { Name = s.Name, City = s.City })
+            .OrderBy(d => d.City)
+            .ThenByDescending(d => d.Name)
             .Skip(1)
             .Take(3)
-            .PostProcessingAction(rows => rows.Select(r => new StoreDto { Name = "*" + r.Name, City = r.City }))
-            .Select(s => new StoreDto { Name = s.Name, City = s.City });
+            .PostProcessingAction(rows => rows.Select(r => new StoreDto { Name = "*" + r.Name, City = r.City }));
 
         // Sorted (City ASC, Name DESC): Austin:S4, Austin:S2, Austin:S1, Dallas:S3, Denver:S7, Denver:S6, Denver:S5
         var selectList = await repo.ListAsync(selectSpec);
@@ -57,12 +57,12 @@ public class Repository_OrderResultTests(TestFactory factory) : IntegrationTest(
         selectFirst!.Name.Should().Be("S2");
         selectStream.Should().Equal("S2", "S1", "S3");
 
-        // Distinct scalar Select + OrderByResultDescending + Skip/Take + PagedListAsync (page 1 & page 2)
+        // Distinct scalar Select + OrderByDescending + Skip/Take + PagedListAsync (page 1 & page 2)
         var distinctCitySpec = new Specification<Store, string?>();
         distinctCitySpec.Query
+            .Select(s => s.City)
             .Distinct()
-            .OrderByResultDescending(c => c)
-            .Select(s => s.City);
+            .OrderByDescending(c => c);
 
         var sql = DbContext.Stores.WithSpecification(distinctCitySpec).ToQueryString();
         sql.Should().Contain("DISTINCT");
@@ -85,7 +85,7 @@ public class Repository_OrderResultTests(TestFactory factory) : IntegrationTest(
     }
 
     [Fact]
-    public async Task SelectMany_WithAndWithoutDistinct_SupportsOrderByResultSkipTakeAndPaging()
+    public async Task SelectMany_WithAndWithoutDistinct_SupportsProjectedOrderBySkipTakeAndPaging()
     {
         await SeedCompanyStoresAsync();
         var repo = new Repository<Company>(DbContext);
@@ -93,9 +93,9 @@ public class Repository_OrderResultTests(TestFactory factory) : IntegrationTest(
 
         var flatSpec = new Specification<Company, StoreDto>();
         flatSpec.Query
-            .OrderByResult(s => s.City)
-            .ThenByResult(s => s.Name)
-            .SelectMany(c => c.Stores.Select(s => new StoreDto { Name = s.Name, City = s.City }));
+            .SelectMany(c => c.Stores.Select(s => new StoreDto { Name = s.Name, City = s.City }))
+            .OrderBy(s => s.City)
+            .ThenBy(s => s.Name);
 
         var flatP1 = await repo.PagedListAsync(flatSpec, new PagingFilter { Page = 1, PageSize = 3 });
         var flatP2 = await factoryRepo.PagedListAsync(flatSpec, new PagingFilter { Page = 2, PageSize = 3 });
@@ -105,9 +105,9 @@ public class Repository_OrderResultTests(TestFactory factory) : IntegrationTest(
 
         var distinctManySpec = new Specification<Company, string?>();
         distinctManySpec.Query
+            .SelectMany(c => c.Stores.Select(s => s.City))
             .Distinct()
-            .OrderByResult(c => c)
-            .SelectMany(c => c.Stores.Select(s => s.City));
+            .OrderBy(c => c);
 
         var distP1 = await repo.PagedListAsync(distinctManySpec, new PagingFilter { Page = 1, PageSize = 2 });
         var distP2 = await DbContext.Companies.ToPagedListAsync(distinctManySpec, new PagingFilter { Page = 2, PageSize = 2 });
@@ -117,7 +117,7 @@ public class Repository_OrderResultTests(TestFactory factory) : IntegrationTest(
     }
 
     [Fact]
-    public async Task GroupedPostSelectOrderBy_WorksForStagedDistinctShorthandAndSharedOrderByResult()
+    public async Task GroupedPostSelectOrderBy_WorksForStagedDistinctAndShorthand()
     {
         await SeedCompanyStoresAsync();
         var repo = new Repository<Store>(DbContext);
@@ -157,14 +157,6 @@ public class Repository_OrderResultTests(TestFactory factory) : IntegrationTest(
         var shP2 = await repo.PagedListAsync(shorthandSpec, new PagingFilter { Page = 2, PageSize = 2 });
         shP1.Items.Select(x => x.City).Should().Equal("Dallas", "Denver");
         shP2.Items.Select(x => x.City).Should().Equal("Austin");
-
-        // Shared Query.OrderByResult before GroupBy
-        var sharedSpec = new Specification<Store, string?>();
-        sharedSpec.Query
-            .OrderByResultDescending(c => c)
-            .GroupBy(s => s.City)
-            .Select(g => g.Key);
-        (await repo.ListAsync(sharedSpec)).Should().Equal("Denver", "Dallas", "Austin");
     }
 
     [Fact]
@@ -174,13 +166,13 @@ public class Repository_OrderResultTests(TestFactory factory) : IntegrationTest(
         var repo = new Repository<Store>(DbContext);
 
         var entityConflict = new Specification<Store, string?>();
-        entityConflict.Query.OrderBy(s => s.Name).OrderByResult(c => c).Select(s => s.City);
+        entityConflict.Query.OrderBy(s => s.Name).Select(s => s.City).OrderBy(c => c);
 
         var groupConflict = new Specification<Store, string?>();
         groupConflict.Query.GroupBy(s => s.City).OrderBy(g => g.Key).Select(g => g.Key).OrderByDescending(c => c);
 
         var dupResultOrder = new Specification<Store, string?>();
-        dupResultOrder.Query.OrderByResult(c => c).OrderByResultDescending(c => c).Select(s => s.City);
+        dupResultOrder.Query.Select(s => s.City).OrderBy(c => c).OrderByDescending(c => c);
 
         await FluentActions.Awaiting(() => repo.ListAsync(entityConflict)).Should().ThrowAsync<NotSupportedException>();
         await FluentActions.Awaiting(() => repo.ListAsync(groupConflict)).Should().ThrowAsync<NotSupportedException>();
@@ -188,36 +180,36 @@ public class Repository_OrderResultTests(TestFactory factory) : IntegrationTest(
     }
 
     [Fact]
-    public async Task OrderByResult_PreservesIncludeAndIncludeString_OnIdentityProjectionsAndAllowsIncludeOnDtoProjections()
+    public async Task ProjectedOrderBy_PreservesIncludeAndIncludeString_OnIdentityProjectionsAndAllowsIncludeOnDtoProjections()
     {
         await SeedCompanyStoresAsync();
         var repo = new Repository<Company>(DbContext);
 
-        // Expression Include + AsNoTracking + WithProjectionOf + Select(c => c) + OrderByResult + PagedListAsync
+        // Expression Include + AsNoTracking + WithProjectionOf + Select(c => c) + OrderBy + PagedListAsync
         var sourceExpr = new Specification<Company>();
         sourceExpr.Query.AsNoTracking().Include(c => c.Country);
 
         var identityProj = new Specification<Company, Company>();
-        identityProj.Query.OrderByResult(c => c.Name).Select(c => c);
+        identityProj.Query.Select(c => c).OrderBy(c => c.Name);
 
         var paged = await repo.PagedListAsync(sourceExpr.WithProjectionOf(identityProj), new PagingFilter { Page = 1, PageSize = 2 });
         paged.Items.Select(c => c.Name).Should().Equal("Alpha", "Beta");
         paged.Items.Should().OnlyContain(c => c.Country != null && c.Country.Name == "US");
 
-        // String Include + Distinct + OrderByResultDescending + Select(c => c) + ListAsync
+        // String Include + Distinct + OrderByDescending + Select(c => c) + ListAsync
         var sourceStr = new Specification<Company>();
         sourceStr.Query.AsNoTracking().Include(nameof(Company.Country));
 
         var distinctIdentityProj = new Specification<Company, Company>();
-        distinctIdentityProj.Query.Distinct().OrderByResultDescending(c => c.Name).Select(c => c);
+        distinctIdentityProj.Query.Select(c => c).Distinct().OrderByDescending(c => c.Name);
 
         var distinctList = await repo.ListAsync(sourceStr.WithProjectionOf(distinctIdentityProj));
         distinctList.Select(c => c.Name).Should().Equal("Beta", "Alpha");
         distinctList.Should().OnlyContain(c => c.Country != null && c.Country.Name == "US");
 
-        // Include on a DTO projection with OrderByResult still executes cleanly
+        // Include on a DTO projection with post-projection OrderBy still executes cleanly
         var dtoProj = new Specification<Company, string?>();
-        dtoProj.Query.OrderByResult(n => n).Select(c => c.Name);
+        dtoProj.Query.Select(c => c.Name).OrderBy(n => n);
         (await repo.ListAsync(sourceExpr.WithProjectionOf(dtoProj))).Should().Equal("Alpha", "Beta");
     }
 

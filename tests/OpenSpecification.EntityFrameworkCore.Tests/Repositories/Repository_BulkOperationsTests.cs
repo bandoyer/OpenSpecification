@@ -353,7 +353,7 @@ public class Repository_BulkOperationsTests(TestFactory factory) : IntegrationTe
         groupedSpec.Query.GroupBy(c => c.Id).Having(g => g.Count() > 1).Select(g => g.First());
 
         var resultOrderedSpec = new Specification<Country, Country>();
-        resultOrderedSpec.Query.OrderByResultDescending(c => c.No).Take(1).Select(c => c);
+        resultOrderedSpec.Query.Select(c => c).OrderByDescending(c => c.No).Take(1);
 
         var selectSpec = new Specification<Country, string?>();
         selectSpec.Query.Where(c => c.No == 1).Select(c => c.Name);

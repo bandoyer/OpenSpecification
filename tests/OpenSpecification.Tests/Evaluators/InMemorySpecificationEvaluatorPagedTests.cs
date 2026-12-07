@@ -85,7 +85,7 @@ public class InMemorySpecificationEvaluatorPagedTests
     }
 
     [Fact]
-    public void EvaluatePaged_PagesSelectProjection_WithEntityOrderAndOrderByResult()
+    public void EvaluatePaged_PagesSelectProjection_WithEntityOrderAndPostProjectionOrderBy()
     {
         List<Customer> input = Enumerable.Range(1, 15).Reverse().Select(i => new Customer(i, $"N{i:00}", "xy")).ToList();
 
@@ -93,8 +93,7 @@ public class InMemorySpecificationEvaluatorPagedTests
         entityOrdered.Query.OrderBy(x => x.Id).Select(x => x.FirstName);
 
         var resultOrdered = new Specification<Customer, string>();
-        resultOrdered.Query.Select(x => x.FirstName);
-        resultOrdered.Query.OrderByResultDescending(x => x);
+        resultOrdered.Query.Select(x => x.FirstName).OrderByDescending(x => x);
 
         var filter = new PagingFilter { Page = 2, PageSize = 4 };
         var fromSpec = entityOrdered.EvaluatePaged(input, filter);
@@ -125,8 +124,7 @@ public class InMemorySpecificationEvaluatorPagedTests
         entityOrdered.Query.OrderBy(x => x.Id).SelectMany(x => x.Emails);
 
         var resultOrdered = new Specification<CustomerWithMails, string>();
-        resultOrdered.Query.SelectMany(x => x.Emails);
-        resultOrdered.Query.OrderByResultDescending(x => x);
+        resultOrdered.Query.SelectMany(x => x.Emails).OrderByDescending(x => x);
 
         var page1 = entityOrdered.EvaluatePaged(input, new PagingFilter { Page = 2, PageSize = 3 });
         var page2 = resultOrdered.EvaluatePaged(input, new PagingFilter { Page = 3, PageSize = 3 });
@@ -152,8 +150,7 @@ public class InMemorySpecificationEvaluatorPagedTests
         ];
 
         var distinctSelect = new Specification<Customer, string>();
-        distinctSelect.Query.Distinct().Select(x => x.Group);
-        distinctSelect.Query.OrderByResult(g => g);
+        distinctSelect.Query.Select(x => x.Group).Distinct().OrderBy(g => g);
 
         var selectPage = distinctSelect.EvaluatePaged(customers, new PagingFilter { Page = 2, PageSize = 2 });
         selectPage.Items.Should().Equal("G3", "G4");
@@ -167,8 +164,7 @@ public class InMemorySpecificationEvaluatorPagedTests
         ];
 
         var distinctSelectMany = new Specification<CustomerWithMails, string>();
-        distinctSelectMany.Query.Distinct().SelectMany(x => x.Emails);
-        distinctSelectMany.Query.OrderByResult(m => m);
+        distinctSelectMany.Query.SelectMany(x => x.Emails).Distinct().OrderBy(m => m);
 
         var selectManyPage = _evaluator.EvaluatePaged(withMails, distinctSelectMany, new PagingFilter { Page = 2, PageSize = 2 });
         selectManyPage.Items.Should().Equal("m3", "m4");
@@ -327,10 +323,10 @@ public class InMemorySpecificationEvaluatorPagedTests
         var distinctOrderResultSpec = new Specification<Customer, string>();
         ((Specification<Customer>)distinctOrderResultSpec).Query.PostProcessingAction(_ => throw new InvalidOperationException("Entity post-processing must not run"));
         distinctOrderResultSpec.Query
+            .Select(x => x.Group)
             .Distinct()
-            .PostProcessingAction(_ => throw new InvalidOperationException("Projection post-processing must not run"))
-            .Select(x => x.Group);
-        distinctOrderResultSpec.Query.OrderByResult(g => g);
+            .OrderBy(g => g)
+            .PostProcessingAction(_ => throw new InvalidOperationException("Projection post-processing must not run"));
 
         var distinctPage = distinctOrderResultSpec.EvaluatePaged(data, new PagingFilter { Page = 1, PageSize = 2 });
         distinctPage.Items.Should().Equal("G1", "G2");
@@ -445,9 +441,7 @@ public class InMemorySpecificationEvaluatorPagedTests
         a3.Should().Throw<DuplicateOrderChainException>();
 
         var dupResultOrder = new Specification<Customer, string>();
-        dupResultOrder.Query.Select(x => x.FirstName);
-        dupResultOrder.Query.OrderByResult(x => x);
-        dupResultOrder.Query.OrderByResultDescending(x => x);
+        dupResultOrder.Query.Select(x => x.FirstName).OrderBy(x => x).OrderByDescending(x => x);
         Action a4 = () => dupResultOrder.EvaluatePaged(empty, filter);
         a4.Should().Throw<DuplicateOrderChainException>();
 
@@ -464,10 +458,9 @@ public class InMemorySpecificationEvaluatorPagedTests
         Action a6 = () => orderWithDistinctProj.EvaluatePaged(empty, filter);
         a6.Should().Throw<NotSupportedException>();
 
-        var orderWithOrderByResult = new Specification<Customer, string>();
-        orderWithOrderByResult.Query.OrderBy(x => x.Id).Select(x => x.FirstName);
-        orderWithOrderByResult.Query.OrderByResult(x => x);
-        Action a7 = () => orderWithOrderByResult.EvaluatePaged(empty, filter);
+        var orderWithProjectedOrderBy = new Specification<Customer, string>();
+        orderWithProjectedOrderBy.Query.OrderBy(x => x.Id).Select(x => x.FirstName).OrderBy(x => x);
+        Action a7 = () => orderWithProjectedOrderBy.EvaluatePaged(empty, filter);
         a7.Should().Throw<NotSupportedException>();
 
         var orderWithGroupBy = new Specification<Customer, string>();
@@ -536,7 +529,7 @@ public class InMemorySpecificationEvaluatorPagedTests
     }
 
     [Fact]
-    public void EvaluatePaged_EnumeratesSinglePassSourceOnce_AcrossSelectManyDistinctOrderByResultAndGroupBy()
+    public void EvaluatePaged_EnumeratesSinglePassSourceOnce_AcrossSelectManyDistinctProjectedOrderByAndGroupBy()
     {
         List<CustomerWithMails> withMails =
         [
@@ -553,8 +546,7 @@ public class InMemorySpecificationEvaluatorPagedTests
         s1.EnumerationCount.Should().Be(1);
 
         var distinctSpec = new Specification<CustomerWithMails, string>();
-        distinctSpec.Query.Distinct().SelectMany(x => x.Emails);
-        distinctSpec.Query.OrderByResult(x => x);
+        distinctSpec.Query.SelectMany(x => x.Emails).Distinct().OrderBy(x => x);
         var s2 = new SinglePassEnumerable<CustomerWithMails>(withMails);
         distinctSpec.EvaluatePaged(s2, filter).Pagination.TotalItems.Should().Be(4);
         s2.EnumerationCount.Should().Be(1);

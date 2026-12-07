@@ -497,12 +497,11 @@ public class SpecificationEvaluatorTests(TestFactory factory) : IntegrationTest(
     }
 
     [Fact]
-    public void DerivedEvaluatorOverride_IsHonoredForOrderByResultProjection()
+    public void DerivedEvaluatorOverride_IsHonoredForPostProjectionOrderBy()
     {
         var evaluator = new TenantFilteringEvaluator();
         var spec = new Specification<Country, string?>();
-        spec.Query.Select(x => x.Name);
-        spec.Query.OrderByResult(x => x);
+        spec.Query.Select(x => x.Name).OrderBy(x => x);
 
         var sql = evaluator.GetQuery(DbContext.Countries, spec).ToQueryString();
 
@@ -528,8 +527,7 @@ public class SpecificationEvaluatorTests(TestFactory factory) : IntegrationTest(
         ]);
 
         var orderedSpec = new Specification<Company, Company>();
-        orderedSpec.Query.Include(c => c.Country).Skip(1).Take(2).Select(c => c);
-        orderedSpec.Query.OrderByResult(c => c.Id);
+        orderedSpec.Query.Include(c => c.Country).Select(c => c).OrderBy(c => c.Id).Skip(1).Take(2);
 
         var orderedSql = evaluator.GetQuery(DbContext.Companies, orderedSpec).ToQueryString();
         calls.Should().Equal("custom", "trailing");
@@ -616,8 +614,7 @@ public class SpecificationEvaluatorTests(TestFactory factory) : IntegrationTest(
     {
         var evaluator = new ReentrantStageEvaluator();
         var spec = new Specification<Store, string?>();
-        spec.Query.Where(s => s.Id > 0).Skip(1).Take(2).Select(s => s.Name);
-        spec.Query.OrderByResult(name => name);
+        spec.Query.Where(s => s.Id > 0).Select(s => s.Name).OrderBy(name => name).Skip(1).Take(2);
 
         var actual = evaluator.GetQuery(DbContext.Stores, spec).ToQueryString();
         var expected = DbContext.Stores

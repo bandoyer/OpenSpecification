@@ -172,8 +172,7 @@ sealed class MatchNamesDesc : Specification<Country, string>
 {
     public MatchNamesDesc()
     {
-        Query.Where(c => c.Name.StartsWith("Match")).Select(c => c.Name);
-        Query.OrderByResultDescending(n => n);
+        Query.Where(c => c.Name.StartsWith("Match")).Select(c => c.Name).OrderByDescending(n => n);
     }
 }
 
@@ -186,8 +185,7 @@ sealed class MatchCitiesOrdered : Specification<Country, string>
 {
     public MatchCitiesOrdered()
     {
-        Query.Where(c => c.Name.StartsWith("Match")).SelectMany(c => c.Cities);
-        Query.OrderByResult(city => city);
+        Query.Where(c => c.Name.StartsWith("Match")).SelectMany(c => c.Cities).OrderBy(city => city);
     }
 }
 
@@ -195,8 +193,7 @@ sealed class DistinctGroups : Specification<Country, string>
 {
     public DistinctGroups()
     {
-        Query.Where(c => c.Name.StartsWith("Match")).Distinct().Select(c => c.Bucket);
-        Query.OrderByResult(b => b);
+        Query.Where(c => c.Name.StartsWith("Match")).Select(c => c.Bucket).Distinct().OrderBy(b => b);
     }
 }
 
@@ -204,8 +201,7 @@ sealed class DistinctTags : Specification<Country, string>
 {
     public DistinctTags()
     {
-        Query.Where(c => c.Name.StartsWith("Match")).Distinct().SelectMany(c => c.Tags);
-        Query.OrderByResult(t => t);
+        Query.Where(c => c.Name.StartsWith("Match")).SelectMany(c => c.Tags).Distinct().OrderBy(t => t);
     }
 }
 
@@ -325,9 +321,7 @@ sealed class DuplicateResultOrderSpec : Specification<Country, string>
 {
     public DuplicateResultOrderSpec()
     {
-        Query.Select(c => c.Name);
-        Query.OrderByResult(n => n);
-        Query.OrderByResultDescending(n => n);
+        Query.Select(c => c.Name).OrderBy(n => n).OrderByDescending(n => n);
     }
 }
 
@@ -351,8 +345,7 @@ sealed class ConflictEntityOrderResultSpec : Specification<Country, string>
 {
     public ConflictEntityOrderResultSpec()
     {
-        Query.OrderBy(c => c.Name).Select(c => c.Name);
-        Query.OrderByResult(n => n);
+        Query.OrderBy(c => c.Name).Select(c => c.Name).OrderBy(n => n);
     }
 }
 

@@ -82,7 +82,7 @@ var small = spec.EvaluatePaged(heroes, filter, new PaginationSettings(5, 20));
 var fromEvaluator = InMemorySpecificationEvaluator.Default.EvaluatePaged(heroes, spec, filter);
 ```
 
-`EvaluatePaged` follows the same paging rules as EF Core: it refuses specifications with `Skip > 0` or `Take >= 0` (including group-level `Skip`/`Take`), clamps out-of-range pages and sizes via `Pagination.Create`, ignores `PostProcessingAction` (both entity-level and projection-level), and supports `Where`, `Search`, `OrderBy`, `OrderByResult`, `Distinct()`, `Select`, `SelectMany`, and `GroupBy`. It enumerates the input sequence once per call (and projects only the returned page's items for plain `Select`). `ISpecification<T>`, `ISpecification<T, TResult>`, and `IInMemorySpecificationEvaluator` remain unchanged; a `Specification<T>` subclass whose overridden `Evaluator` does not inherit from `InMemorySpecificationEvaluator` throws `NotSupportedException`.
+`EvaluatePaged` follows the same paging rules as EF Core: it refuses specifications with `Skip > 0` or `Take >= 0` (including group-level `Skip`/`Take`), clamps out-of-range pages and sizes via `Pagination.Create`, ignores `PostProcessingAction` (both entity-level and projection-level), and supports `Where`, `Search`, entity and post-projection `OrderBy`, `Distinct()`, `Select`, `SelectMany`, and `GroupBy`. It enumerates the input sequence once per call (and projects only the returned page's items for plain `Select`). `ISpecification<T>`, `ISpecification<T, TResult>`, and `IInMemorySpecificationEvaluator` remain unchanged; a `Specification<T>` subclass whose overridden `Evaluator` does not inherit from `InMemorySpecificationEvaluator` throws `NotSupportedException`.
 
 ## A filter from a web request
 
@@ -112,9 +112,9 @@ A page or page size out of range is clamped, not refused:
 `PagedListAsync`, `ToPagedListAsync`, and `EvaluatePaged` have an overload for `ISpecification<T, TResult>`, which returns a `PagedResult<TResult>` whose `Pagination.TotalItems` matches the rows the pages hold:
 
 - **Entity `Distinct()` (`ISpecification<T>`)**: counts and pages the deduplicated entities. Supported in memory and on EF Core.
-- **`Select`**: counts one result per matching entity. Supported in memory and on EF Core (supports either entity `OrderBy` or post-projection `OrderByResult`).
-- **`SelectMany`**: counts and pages flattened results (add `OrderByResult` for deterministic order).
-- **`Distinct()` projections (`Select` or `SelectMany` with `Distinct()`)**: counts and pages the deduplicated projected values. Supported in memory and on EF Core (add `OrderByResult` for deterministic order).
+- **`Select`**: counts one result per matching entity. Supported in memory and on EF Core (supports either entity `OrderBy` or post-projection `.Select(...).OrderBy(...)`).
+- **`SelectMany`**: counts and pages flattened results (chain `.OrderBy(...)` after `SelectMany` for deterministic order).
+- **`Distinct()` projections (`Select` or `SelectMany` with `Distinct()`)**: counts and pages the deduplicated projected values. Supported in memory and on EF Core (chain `.OrderBy(...)` after `.Distinct()` for deterministic order).
 - **`GroupBy()`**: counts the surviving groups (after `Where`, `Search`, and `Having`), or the distinct projected group results when post-group `Distinct()` is enabled. Supported in memory and on EF Core for ordered, unordered, and post-group `Distinct()` grouped specifications (add group `OrderBy` or post-select `OrderBy` for deterministic order).
 
 | Specification shape | `TotalItems` counts | In-Memory | EF Core |
@@ -126,7 +126,7 @@ A page or page size out of range is clamped, not refused:
 | `GroupBy()` | Surviving groups | Supported | Supported |
 | `GroupBy()` + post-group `Distinct()` | Distinct projected group values | Supported | Supported* |
 
-\* **EF Core positional-record notes**: EF Core 10 throws `InvalidOperationException` on `.Distinct().CountAsync()` for parameterized-constructor projections such as positional records (fixed upstream in EF Core 11). `PagedListAsync` and `ToPagedListAsync` automatically work around this on EF Core 10 via a targeted `GroupBy(x => x).CountAsync()` fallback for `Select`, `SelectMany`, and `GroupBy` + `Distinct()` ([issue #94](https://github.com/bandoyer/OpenSpecification/issues/94)). When using `OrderByResult`, calling `WithSpecification(spec).CountAsync()` directly on EF Core 10, or projecting positional records that embed a navigation entity or live inside a conditional expression on EF Core 10, use scalars, anonymous types, or member-initialized records/DTOs (`new SummaryDto { ... }`) instead.
+\* **EF Core positional-record notes**: EF Core 10 throws `InvalidOperationException` on `.Distinct().CountAsync()` for parameterized-constructor projections such as positional records (fixed upstream in EF Core 11). `PagedListAsync` and `ToPagedListAsync` automatically work around this on EF Core 10 via a targeted `GroupBy(x => x).CountAsync()` fallback for `Select`, `SelectMany`, and `GroupBy` + `Distinct()` ([issue #94](https://github.com/bandoyer/OpenSpecification/issues/94)). When using post-projection `OrderBy`, calling `WithSpecification(spec).CountAsync()` directly on EF Core 10, or projecting positional records that embed a navigation entity or live inside a conditional expression on EF Core 10, use scalars, anonymous types, or member-initialized records/DTOs (`new SummaryDto { ... }`) instead.
 
 See [Distinct](../features/distinct.md) and [GroupBy](../features/groupby.md) for full details and provider caveats.
 

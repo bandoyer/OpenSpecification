@@ -15,17 +15,17 @@ public class OrderResultInMemoryTests
     ];
 
     [Fact]
-    public void Select_WithOrderByResultAndSkipTakeAndPostProcessing_OrdersAfterProjection()
+    public void Select_WithProjectedOrderByAndSkipTakeAndPostProcessing_OrdersAfterProjection()
     {
         var spec = new Specification<Store, CityStoreDto>();
         spec.Query
-            .OrderByResult(d => d.City)
-            .ThenByResultDescending(d => d.Revenue)
-            .ThenByResult(d => d.Name)
+            .Select(s => new CityStoreDto(s.City, s.Name, s.Revenue))
+            .OrderBy(d => d.City)
+            .ThenByDescending(d => d.Revenue)
+            .ThenBy(d => d.Name)
             .Skip(1)
             .Take(3)
-            .PostProcessingAction(rows => rows.Select(r => r with { Name = "*" + r.Name }))
-            .Select(s => new CityStoreDto(s.City, s.Name, s.Revenue));
+            .PostProcessingAction(rows => rows.Select(r => r with { Name = "*" + r.Name }));
 
         var result = spec.Evaluate(SampleStores).ToList();
 
@@ -33,17 +33,30 @@ public class OrderResultInMemoryTests
     }
 
     [Fact]
-    public void SelectDistinct_WithOrderByResultAndScalarKey_OrdersAfterDistinctBeforeSkipTake()
+    public void SelectDistinct_WithProjectedOrderByAndScalarKey_OrdersAfterDistinctBeforeSkipTake()
+    {
+        var spec = new Specification<Store, string>();
+        spec.Query
+            .Select(s => s.City)
+            .Distinct()
+            .OrderByDescending(city => city)
+            .Skip(1)
+            .Take(1);
+
+        spec.Evaluate(SampleStores).Should().Equal("Austin");
+    }
+
+    [Fact]
+    public void PreProjectionDistinctAndPostProcessing_RemainCompatibleWithStagedSelect()
     {
         var spec = new Specification<Store, string>();
         spec.Query
             .Distinct()
-            .OrderByResultDescending(city => city)
-            .Skip(1)
-            .Take(1)
-            .Select(s => s.City);
+            .PostProcessingAction(rows => rows.Select(c => "#" + c))
+            .Select(s => s.City)
+            .OrderBy(city => city);
 
-        spec.Evaluate(SampleStores).Should().Equal("Austin");
+        spec.Evaluate(SampleStores).Should().Equal("#Austin", "#Boston");
     }
 
     [Fact]
@@ -51,34 +64,34 @@ public class OrderResultInMemoryTests
     {
         var nonDistinct = new Specification<Store, string>();
         nonDistinct.Query
-            .OrderByResult(t => t)
+            .SelectMany(s => s.Tags)
+            .OrderBy(t => t)
             .Skip(2)
-            .Take(3)
-            .SelectMany(s => s.Tags);
+            .Take(3);
 
         // Flattened sorted: alpha, alpha, alpha, beta, beta, delta, gamma, gamma
         nonDistinct.Evaluate(SampleStores).Should().Equal("alpha", "beta", "beta");
 
         var distinct = new Specification<Store, string>();
         distinct.Query
+            .SelectMany(s => s.Tags)
             .Distinct()
-            .OrderByResultDescending(t => t)
+            .OrderByDescending(t => t)
             .Skip(1)
-            .Take(2)
-            .SelectMany(s => s.Tags);
+            .Take(2);
 
         // Distinct descending: gamma, delta, beta, alpha
         distinct.Evaluate(SampleStores).Should().Equal("delta", "beta");
     }
 
     [Fact]
-    public void TwoActivePrimaryOrderByResultChains_ThrowsDuplicateOrderChainException()
+    public void TwoActivePrimaryProjectedOrderByChains_ThrowsDuplicateOrderChainException()
     {
         var spec = new Specification<Store, string>();
         spec.Query
-            .OrderByResult(c => c)
-            .OrderByResultDescending(c => c)
-            .Select(s => s.City);
+            .Select(s => s.City)
+            .OrderBy(c => c)
+            .OrderByDescending(c => c);
 
         var act = () => spec.Evaluate(SampleStores).ToList();
 
@@ -86,45 +99,48 @@ public class OrderResultInMemoryTests
     }
 
     [Fact]
-    public void ActiveEntityOrderByCombinedWithActiveOrderByResult_ThrowsNotSupportedException()
+    public void ActiveEntityOrderByCombinedWithActiveProjectedOrderBy_ThrowsNotSupportedException()
     {
         var selectSpec = new Specification<Store, string>();
         selectSpec.Query
             .OrderBy(s => s.Name)
-            .OrderByResult(c => c)
-            .Select(s => s.City);
+            .Select(s => s.City)
+            .OrderBy(c => c);
 
         var selectManySpec = new Specification<Store, string>();
         selectManySpec.Query
             .OrderByDescending(s => s.Name)
-            .OrderByResult(t => t)
-            .SelectMany(s => s.Tags);
+            .SelectMany(s => s.Tags)
+            .OrderBy(t => t);
 
         var actSelect = () => selectSpec.Evaluate(SampleStores).ToList();
         var actMany = () => selectManySpec.Evaluate(SampleStores).ToList();
 
-        actSelect.Should().Throw<NotSupportedException>();
-        actMany.Should().Throw<NotSupportedException>();
+        actSelect.Should().Throw<NotSupportedException>()
+            .WithMessage("*post-projection OrderBy*")
+            .Which.Message.Should().NotContain("OrderByResult");
+        actMany.Should().Throw<NotSupportedException>()
+            .WithMessage("*post-projection OrderBy*");
     }
 
     [Fact]
-    public void InactiveEntityOrResultOrderBy_DoesNotConflict()
+    public void InactiveEntityOrProjectedOrderBy_DoesNotConflict()
     {
         var inactiveEntity = new Specification<Store, string>();
         inactiveEntity.Query
             .OrderBy(s => s.Name, false)
+            .Select(s => s.City)
             .Distinct()
-            .OrderByResult(c => c)
-            .Select(s => s.City);
+            .OrderBy(c => c);
 
         inactiveEntity.Evaluate(SampleStores).Should().Equal("Austin", "Boston");
 
         var inactiveResult = new Specification<Store, string>();
         inactiveResult.Query
             .OrderBy(s => s.Name)
-            .OrderByResult(c => c, false)
-            .Take(2)
-            .Select(s => s.Name);
+            .Select(s => s.Name)
+            .OrderBy(c => c, false)
+            .Take(2);
 
         inactiveResult.Evaluate(SampleStores).Should().Equal("A-1", "A-2");
     }
@@ -136,15 +152,15 @@ public class OrderResultInMemoryTests
         filterSpec.Query.Where(s => s.Revenue >= 200m);
 
         var projectionSpec = new Specification<Store, CityStoreDto>();
-        projectionSpec.Query
+        var projected = projectionSpec.Query
+            .Select(s => new CityStoreDto(s.City, s.Name, s.Revenue))
             .Distinct()
-            .OrderByResult(d => d.Name)
-            .Select(s => new CityStoreDto(s.City, s.Name, s.Revenue));
+            .OrderBy(d => d.Name);
 
         var composed = filterSpec.WithProjectionOf(projectionSpec);
 
         // Mutating original projectionSpec after composition must not affect composed.
-        projectionSpec.Query.OrderByResultDescending(d => d.Revenue);
+        projected.OrderByDescending(d => d.Revenue);
 
         composed.Evaluate(SampleStores).Select(d => d.Name).Should().Equal("B-1", "B-2");
     }
