@@ -99,7 +99,7 @@ Customer? customer = await dbContext.Customers.SingleOrDefaultAsync(new Customer
 | `ToListAsync(spec)` | A `List<>` of the matches, after the specification's `PostProcessingAction`. |
 | `ToEnumerableAsync(spec)` | The matches as an `IEnumerable<>`, after the specification's `PostProcessingAction`. |
 | `FirstOrDefaultAsync(spec)` | The first match, or `null`. |
-| `SingleOrDefaultAsync(spec)` | The only match, or `null`. It throws when more than one row matches, and takes an `ISpecification<T>` or `ISpecification<T, TResult>`. |
+| `SingleOrDefaultAsync(spec)` | The only match, or `default` (`null` for reference types and nullable value types; project to a nullable type such as `int?` to distinguish no match from `0`). It throws when more than one row matches, and takes an `ISpecification<T>` or `ISpecification<T, TResult>`. |
 | `CountAsync(spec)` | The number of matches. It evaluates the criteria only, so `Skip` and `Take` don't change the count. |
 | `AnyAsync(spec)` | Whether any row matches. It evaluates the criteria only. |
 | `AsAsyncEnumerable(spec)` | The matches as an `IAsyncEnumerable<>`. |

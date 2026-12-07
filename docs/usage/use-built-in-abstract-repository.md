@@ -64,7 +64,7 @@ app.MapGet("/customers/{lastName}",
 
 ### SingleOrDefaultAsync method
 
-`SingleOrDefaultAsync` accepts any `ISpecification<T>` or `ISpecification<T, TResult>` directly (matching `FirstOrDefaultAsync`). It returns the single matching row or `null` when no rows match, and throws `InvalidOperationException` if more than one row matches.
+`SingleOrDefaultAsync` accepts any `ISpecification<T>` or `ISpecification<T, TResult>` directly (matching `FirstOrDefaultAsync`). It returns the single matching element or `default` when no rows match (`null` for reference types and nullable value types; project to a nullable type such as `int?` when you need to distinguish an empty result from a default value like `0`), and throws `InvalidOperationException` if more than one row matches.
 
 ```csharp
 public class CustomerByIdSpec : Specification<Customer>

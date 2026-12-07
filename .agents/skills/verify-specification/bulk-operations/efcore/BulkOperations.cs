@@ -673,8 +673,13 @@ sealed class HandImplementedBulkRepository : IRepositoryBase<BulkItem>
     public Task<BulkItem?> GetByIdAsync<TId>(TId id, CancellationToken cancellationToken = default) where TId : notnull => Task.FromResult<BulkItem?>(null);
     public Task<BulkItem?> FirstOrDefaultAsync(ISpecification<BulkItem> specification, CancellationToken cancellationToken = default) => Task.FromResult<BulkItem?>(null);
     public Task<TResult?> FirstOrDefaultAsync<TResult>(ISpecification<BulkItem, TResult> specification, CancellationToken cancellationToken = default) => Task.FromResult<TResult?>(default);
+#if HAS_SINGLE_RESULT_SPEC
+    public Task<BulkItem?> SingleOrDefaultAsync(ISingleResultSpecification<BulkItem> specification, CancellationToken cancellationToken = default) => Task.FromResult<BulkItem?>(null);
+    public Task<TResult?> SingleOrDefaultAsync<TResult>(ISingleResultSpecification<BulkItem, TResult> specification, CancellationToken cancellationToken = default) => Task.FromResult<TResult?>(default);
+#else
     public Task<BulkItem?> SingleOrDefaultAsync(ISpecification<BulkItem> specification, CancellationToken cancellationToken = default) => Task.FromResult<BulkItem?>(null);
     public Task<TResult?> SingleOrDefaultAsync<TResult>(ISpecification<BulkItem, TResult> specification, CancellationToken cancellationToken = default) => Task.FromResult<TResult?>(default);
+#endif
     public Task<List<BulkItem>> ListAsync(CancellationToken cancellationToken = default) => Task.FromResult(new List<BulkItem>());
     public Task<List<BulkItem>> ListAsync(ISpecification<BulkItem> specification, CancellationToken cancellationToken = default) => Task.FromResult(new List<BulkItem>());
     public Task<List<TResult>> ListAsync<TResult>(ISpecification<BulkItem, TResult> specification, CancellationToken cancellationToken = default) => Task.FromResult(new List<TResult>());

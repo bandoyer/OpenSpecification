@@ -123,7 +123,11 @@ static class DistinctDriver
             .Take(2)
             .AsNoTracking();
 
+#if HAS_SINGLE_RESULT_SPEC
+        var singleSpec = new SingleResultSpecification<Product>();
+#else
         var singleSpec = new Specification<Product>();
+#endif
         singleSpec.Query.Where(p => p.Name == "P01").Distinct().AsNoTracking();
 
         var pageSpec = new Specification<Product>();
@@ -171,7 +175,11 @@ static class DistinctDriver
             .Take(4)
             .Select(p => p.Category);
 
+#if HAS_SINGLE_RESULT_SPEC
+        var singleSpec = new SingleResultSpecification<Product, string>();
+#else
         var singleSpec = new Specification<Product, string>();
+#endif
         singleSpec.Query.Where(p => p.Category == "Cat-1").Distinct().Select(p => p.Category);
 
         await using var db = new DistinctContext(options);
