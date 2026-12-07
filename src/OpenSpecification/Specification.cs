@@ -20,11 +20,21 @@ public class Specification<T, TResult> : Specification<T>, ISpecification<T, TRe
     /// <inheritdoc/>
     public new Func<IEnumerable<TResult>, IEnumerable<TResult>>? PostProcessingAction { get; internal set; } = null;
 
-    private OneOrMany<ResultOrderStep<TResult>> _resultOrderSteps = new();
+    private OneOrMany<OrderExpressionInfo<TResult>> _resultOrderSteps = new();
+
+    // The value ResultOrderExpressions returns, kept until the steps change, so an evaluator can tell, by reference,
+    // whether a subclass re-implements ISpecification<T, TResult>.ResultOrderExpressions.
+    private IEnumerable<OrderExpressionInfo<TResult>>? _resultOrderExpressions;
+
+    /// <inheritdoc/>
+    public IEnumerable<OrderExpressionInfo<TResult>> ResultOrderExpressions => _resultOrderExpressions ??= _resultOrderSteps.Values;
+
+    /// <inheritdoc/>
+    public bool IsGrouped => GroupByPlan is not null;
 
     internal IGroupByPlan<T, TResult>? GroupByPlan { get; set; }
 
-    internal OneOrMany<ResultOrderStep<TResult>> OneOrManyResultOrderSteps => _resultOrderSteps;
+    internal OneOrMany<OrderExpressionInfo<TResult>> OneOrManyResultOrderSteps => _resultOrderSteps;
 
     internal bool HasResultOrdering
     {
@@ -53,11 +63,18 @@ public class Specification<T, TResult> : Specification<T>, ISpecification<T, TRe
     }
 
     internal void AddResultOrderStep<TOrderKey>(Expression<Func<TResult, TOrderKey>> keySelector, OrderTypeEnum orderType)
-        => _resultOrderSteps.Add(new ResultOrderStep<TResult, TOrderKey>(keySelector, orderType));
+    {
+        _resultOrderSteps.Add(OrderExpressionInfo<TResult>.Create(keySelector, orderType));
+        _resultOrderExpressions = null;
+    }
 
-    internal OneOrMany<ResultOrderStep<TResult>> CloneResultOrderSteps() => _resultOrderSteps.Clone();
+    internal OneOrMany<OrderExpressionInfo<TResult>> CloneResultOrderSteps() => _resultOrderSteps.Clone();
 
-    internal void SetResultOrderSteps(OneOrMany<ResultOrderStep<TResult>> steps) => _resultOrderSteps = steps;
+    internal void SetResultOrderSteps(OneOrMany<OrderExpressionInfo<TResult>> steps)
+    {
+        _resultOrderSteps = steps;
+        _resultOrderExpressions = null;
+    }
 
     internal override bool IsProjection => true;
 
@@ -84,12 +101,12 @@ public class Specification<T, TResult> : Specification<T>, ISpecification<T, TRe
     /// <returns>The page's projected items and pagination details.</returns>
     /// <exception cref="ArgumentNullException">If <paramref name="entities"/> or <paramref name="filter"/> is null.</exception>
     /// <exception cref="ArgumentException">If this specification defines <c>Skip</c> (&gt; 0) or <c>Take</c> (&gt;= 0), including group-level <c>Skip</c> or <c>Take</c>.</exception>
-    /// <exception cref="NotSupportedException">If <see cref="Specification{T}.Evaluator"/> does not inherit from <see cref="InMemorySpecificationEvaluator"/>, or if this specification defines a <c>PostProcessingAction</c>.</exception>
+    /// <exception cref="NotSupportedException">If this specification defines a <c>PostProcessingAction</c>.</exception>
     /// <remarks>Uses <see cref="PaginationSettings.Default"/> for the default page size and limit.</remarks>
     public new virtual PagedResult<TResult> EvaluatePaged(IEnumerable<T> entities, IPagingFilter filter)
     {
         _ = entities ?? throw new ArgumentNullException(nameof(entities));
-        return GetPagedEvaluator().EvaluatePaged(entities, this, filter);
+        return Evaluator.EvaluatePaged(entities, this, filter);
     }
 
     /// <summary>
@@ -107,16 +124,16 @@ public class Specification<T, TResult> : Specification<T>, ISpecification<T, TRe
     /// <returns>The page's projected items and pagination details.</returns>
     /// <exception cref="ArgumentNullException">If <paramref name="entities"/>, <paramref name="filter"/>, or <paramref name="settings"/> is null.</exception>
     /// <exception cref="ArgumentException">If this specification defines <c>Skip</c> (&gt; 0) or <c>Take</c> (&gt;= 0), including group-level <c>Skip</c> or <c>Take</c>.</exception>
-    /// <exception cref="NotSupportedException">If <see cref="Specification{T}.Evaluator"/> does not inherit from <see cref="InMemorySpecificationEvaluator"/>, or if this specification defines a <c>PostProcessingAction</c>.</exception>
+    /// <exception cref="NotSupportedException">If this specification defines a <c>PostProcessingAction</c>.</exception>
     public new virtual PagedResult<TResult> EvaluatePaged(IEnumerable<T> entities, IPagingFilter filter, PaginationSettings settings)
     {
         _ = entities ?? throw new ArgumentNullException(nameof(entities));
-        return GetPagedEvaluator().EvaluatePaged(entities, this, filter, settings);
+        return Evaluator.EvaluatePaged(entities, this, filter, settings);
     }
 }
 
 /// <inheritdoc cref="ISpecification{T}"/>
-public class Specification<T> : ISpecification<T>, IDistinctSpecification, IIgnoredQueryFiltersSpecification
+public class Specification<T> : ISpecification<T>
 {
     // The state is null initially, but we're spending 8 bytes per reference (on x64).
     // This will be reconsidered for version 10 where we may store the whole state as a single array of structs.
@@ -164,12 +181,12 @@ public class Specification<T> : ISpecification<T>, IDistinctSpecification, IIgno
     /// <returns>The page's items and pagination details.</returns>
     /// <exception cref="ArgumentNullException">If <paramref name="entities"/> or <paramref name="filter"/> is null.</exception>
     /// <exception cref="ArgumentException">If this specification defines <c>Skip</c> (&gt; 0) or <c>Take</c> (&gt;= 0).</exception>
-    /// <exception cref="NotSupportedException">If <see cref="Evaluator"/> does not inherit from <see cref="InMemorySpecificationEvaluator"/>, or if this specification defines a <see cref="PostProcessingAction"/>.</exception>
+    /// <exception cref="NotSupportedException">If this specification defines a <see cref="PostProcessingAction"/>.</exception>
     /// <remarks>Uses <see cref="PaginationSettings.Default"/> for the default page size and limit.</remarks>
     public virtual PagedResult<T> EvaluatePaged(IEnumerable<T> entities, IPagingFilter filter)
     {
         _ = entities ?? throw new ArgumentNullException(nameof(entities));
-        return GetPagedEvaluator().EvaluatePaged(entities, this, filter);
+        return Evaluator.EvaluatePaged(entities, this, filter);
     }
 
     /// <summary>
@@ -184,17 +201,12 @@ public class Specification<T> : ISpecification<T>, IDistinctSpecification, IIgno
     /// <returns>The page's items and pagination details.</returns>
     /// <exception cref="ArgumentNullException">If <paramref name="entities"/>, <paramref name="filter"/>, or <paramref name="settings"/> is null.</exception>
     /// <exception cref="ArgumentException">If this specification defines <c>Skip</c> (&gt; 0) or <c>Take</c> (&gt;= 0).</exception>
-    /// <exception cref="NotSupportedException">If <see cref="Evaluator"/> does not inherit from <see cref="InMemorySpecificationEvaluator"/>, or if this specification defines a <see cref="PostProcessingAction"/>.</exception>
+    /// <exception cref="NotSupportedException">If this specification defines a <see cref="PostProcessingAction"/>.</exception>
     public virtual PagedResult<T> EvaluatePaged(IEnumerable<T> entities, IPagingFilter filter, PaginationSettings settings)
     {
         _ = entities ?? throw new ArgumentNullException(nameof(entities));
-        return GetPagedEvaluator().EvaluatePaged(entities, this, filter, settings);
+        return Evaluator.EvaluatePaged(entities, this, filter, settings);
     }
-
-    private protected InMemorySpecificationEvaluator GetPagedEvaluator()
-        => Evaluator as InMemorySpecificationEvaluator
-            ?? throw new NotSupportedException(
-                $"Paged in-memory evaluation requires {nameof(Evaluator)} to inherit from {nameof(InMemorySpecificationEvaluator)}.");
 
     /// <inheritdoc/>
     public virtual bool IsSatisfiedBy(T entity)

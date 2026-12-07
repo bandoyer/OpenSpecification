@@ -141,6 +141,53 @@ public static class DbSetExtensions
         return await SpecificationEvaluator.Default.GetQuery(source, specification, SpecificationEvaluationStage.CriteriaOnly).AnyAsync(cancellationToken);
     }
 
+    /// <summary>
+    /// Returns how many projected results the <paramref name="specification"/> yields, as
+    /// <see cref="IReadRepositoryBase{T}.CountAsync{TResult}(ISpecification{T, TResult}, CancellationToken)"/> does: the
+    /// number <c>ToPagedListAsync</c> reports as <see cref="Pagination.TotalItems"/>. Specifications defining a
+    /// <c>PostProcessingAction</c> throw <see cref="NotSupportedException"/> before executing SQL.
+    /// </summary>
+    /// <typeparam name="TSource">The type of the entities.</typeparam>
+    /// <typeparam name="TResult">The type of the value returned by the projection.</typeparam>
+    /// <param name="source">The entities to query.</param>
+    /// <param name="specification">The encapsulated query logic.</param>
+    /// <param name="cancellationToken">A <see cref="CancellationToken" /> to observe while waiting for the task to complete.</param>
+    /// <returns>A task whose result contains the number of projected results.</returns>
+    public static async Task<int> CountAsync<TSource, TResult>(
+      this DbSet<TSource> source,
+      ISpecification<TSource, TResult> specification,
+      CancellationToken cancellationToken = default)
+      where TSource : class
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(specification);
+        PostProcessingGuard.EnsureNotSet(specification, nameof(CountAsync));
+        return await PagedQuery.CountAsync(SpecificationEvaluator.Default.GetQuery(source, specification, SpecificationEvaluationStage.CriteriaOnly), specification, cancellationToken);
+    }
+
+    /// <summary>
+    /// Returns whether the <paramref name="specification"/> yields any projected result, as
+    /// <see cref="IReadRepositoryBase{T}.AnyAsync{TResult}(ISpecification{T, TResult}, CancellationToken)"/> does.
+    /// Specifications defining a <c>PostProcessingAction</c> throw <see cref="NotSupportedException"/> before executing SQL.
+    /// </summary>
+    /// <typeparam name="TSource">The type of the entities.</typeparam>
+    /// <typeparam name="TResult">The type of the value returned by the projection.</typeparam>
+    /// <param name="source">The entities to query.</param>
+    /// <param name="specification">The encapsulated query logic.</param>
+    /// <param name="cancellationToken">A <see cref="CancellationToken" /> to observe while waiting for the task to complete.</param>
+    /// <returns>A task whose result contains true if the specification yields any projected result; otherwise, false.</returns>
+    public static async Task<bool> AnyAsync<TSource, TResult>(
+      this DbSet<TSource> source,
+      ISpecification<TSource, TResult> specification,
+      CancellationToken cancellationToken = default)
+      where TSource : class
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(specification);
+        PostProcessingGuard.EnsureNotSet(specification, nameof(AnyAsync));
+        return await PagedQuery.AnyAsync(SpecificationEvaluator.Default.GetQuery(source, specification, SpecificationEvaluationStage.CriteriaOnly), specification, cancellationToken);
+    }
+
     public static IAsyncEnumerable<TSource> AsAsyncEnumerable<TSource>(
       this DbSet<TSource> source,
       ISpecification<TSource> specification)

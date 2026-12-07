@@ -52,7 +52,7 @@ public class Builder_IgnoreQueryFilters
 
         spec1.IgnoredQueryFilters.Should().BeSameAs(Enumerable.Empty<string>());
         spec2.IgnoredQueryFilters.Should().BeSameAs(Enumerable.Empty<string>());
-        ((IIgnoredQueryFiltersSpecification)spec1).IgnoredQueryFilters.Should().BeSameAs(Enumerable.Empty<string>());
+        ((ISpecification<Customer>)spec1).IgnoredQueryFilters.Should().BeSameAs(Enumerable.Empty<string>());
     }
 
     [Fact]

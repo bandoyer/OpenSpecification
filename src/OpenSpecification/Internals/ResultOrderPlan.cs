@@ -1,64 +1,38 @@
 namespace OpenSpecification;
 
-internal abstract class ResultOrderStep<TResult>
-{
-    public OrderTypeEnum OrderType { get; }
-
-    public bool IsPrimary => OrderType is OrderTypeEnum.OrderBy or OrderTypeEnum.OrderByDescending;
-
-    protected ResultOrderStep(OrderTypeEnum orderType)
-    {
-        OrderType = orderType;
-    }
-
-    public abstract IOrderedQueryable<TResult> ApplyPrimary(IQueryable<TResult> source);
-    public abstract IOrderedQueryable<TResult> ApplyThen(IOrderedQueryable<TResult> source);
-    public abstract IOrderedEnumerable<TResult> ApplyPrimary(IEnumerable<TResult> source);
-    public abstract IOrderedEnumerable<TResult> ApplyThen(IOrderedEnumerable<TResult> source);
-}
-
-internal sealed class ResultOrderStep<TResult, TOrderKey> : ResultOrderStep<TResult>
-{
-    private Func<TResult, TOrderKey>? _compiledKeySelector;
-
-    public Expression<Func<TResult, TOrderKey>> KeySelector { get; }
-
-    private Func<TResult, TOrderKey> CompiledKeySelector => _compiledKeySelector ??= KeySelector.Compile();
-
-    public ResultOrderStep(Expression<Func<TResult, TOrderKey>> keySelector, OrderTypeEnum orderType)
-        : base(orderType)
-    {
-        KeySelector = keySelector ?? throw new ArgumentNullException(nameof(keySelector));
-    }
-
-    public override IOrderedQueryable<TResult> ApplyPrimary(IQueryable<TResult> source)
-        => OrderType == OrderTypeEnum.OrderByDescending
-            ? source.OrderByDescending(KeySelector)
-            : source.OrderBy(KeySelector);
-
-    public override IOrderedQueryable<TResult> ApplyThen(IOrderedQueryable<TResult> source)
-        => OrderType == OrderTypeEnum.ThenByDescending
-            ? source.ThenByDescending(KeySelector)
-            : source.ThenBy(KeySelector);
-
-    public override IOrderedEnumerable<TResult> ApplyPrimary(IEnumerable<TResult> source)
-        => OrderType == OrderTypeEnum.OrderByDescending
-            ? source.OrderByDescending(CompiledKeySelector)
-            : source.OrderBy(CompiledKeySelector);
-
-    public override IOrderedEnumerable<TResult> ApplyThen(IOrderedEnumerable<TResult> source)
-        => OrderType == OrderTypeEnum.ThenByDescending
-            ? source.ThenByDescending(CompiledKeySelector)
-            : source.ThenBy(CompiledKeySelector);
-}
-
 internal static class ResultOrderHelper
 {
     internal static bool HasOrdering<T, TResult>(ISpecification<T, TResult> specification)
-        => specification is Specification<T, TResult> spec && spec.HasResultOrdering;
+    {
+        var expressions = specification.ResultOrderExpressions;
+        return OwnSpecification(specification, expressions) is { } spec
+            ? spec.HasResultOrdering
+            : expressions.Any(static step => step.IsPrimary);
+    }
 
-    internal static OneOrMany<ResultOrderStep<TResult>> GetSteps<T, TResult>(ISpecification<T, TResult> specification)
-        => specification is Specification<T, TResult> spec ? spec.OneOrManyResultOrderSteps : default;
+    // The post-projection ordering comes from ISpecification<T, TResult>.ResultOrderExpressions, read once. A
+    // Specification<T, TResult> that doesn't re-implement it returns its own steps without copying them.
+    internal static OneOrMany<OrderExpressionInfo<TResult>> GetSteps<T, TResult>(ISpecification<T, TResult> specification)
+    {
+        var expressions = specification.ResultOrderExpressions;
+        if (OwnSpecification(specification, expressions) is { } spec)
+        {
+            return spec.OneOrManyResultOrderSteps;
+        }
+
+        var steps = new OneOrMany<OrderExpressionInfo<TResult>>();
+        foreach (var step in expressions)
+        {
+            steps.Add(step);
+        }
+
+        return steps;
+    }
+
+    // The Specification<T, TResult> whose interface ResultOrderExpressions are its own, or null for a hand-written
+    // specification or a subclass that re-implements the member.
+    private static Specification<T, TResult>? OwnSpecification<T, TResult>(ISpecification<T, TResult> specification, IEnumerable<OrderExpressionInfo<TResult>> expressions)
+        => specification is Specification<T, TResult> spec && ReferenceEquals(expressions, spec.ResultOrderExpressions) ? spec : null;
 
     internal static bool HasEntityOrdering<T>(ISpecification<T> specification)
         => specification is Specification<T> spec
@@ -84,7 +58,7 @@ internal static class ResultOrderHelper
         }
     }
 
-    internal static IQueryable<TResult> Apply<TResult>(IQueryable<TResult> source, OneOrMany<ResultOrderStep<TResult>> steps)
+    internal static IQueryable<TResult> Apply<TResult>(IQueryable<TResult> source, OneOrMany<OrderExpressionInfo<TResult>> steps)
     {
         if (steps.SingleOrDefault is { } singleOrder)
         {
@@ -115,7 +89,7 @@ internal static class ResultOrderHelper
         return ordered ?? source;
     }
 
-    internal static IEnumerable<TResult> Apply<TResult>(IEnumerable<TResult> source, OneOrMany<ResultOrderStep<TResult>> steps)
+    internal static IEnumerable<TResult> Apply<TResult>(IEnumerable<TResult> source, OneOrMany<OrderExpressionInfo<TResult>> steps)
     {
         if (steps.SingleOrDefault is { } singleOrder)
         {

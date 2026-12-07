@@ -29,3 +29,5 @@ specification-without-query	overlay	consumer-snippets/SpecificationWithoutQuery.
 typed-entity-ordering-efcore	replace	typed-entity-ordering/efcore	-	HEAD
 typed-entity-ordering-baseline	replace	typed-entity-ordering/baseline	-	HEAD,3952457
 unit-of-work-split-efcore	replace	unit-of-work-split/efcore	-	HEAD
+interface-consolidation-efcore	replace	interface-consolidation/efcore	-	HEAD
+interface-consolidation-baseline	replace	interface-consolidation/baseline	-	HEAD,c265f31

@@ -11,6 +11,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Query;
 using OpenSpecification;
+using OpenSpecification.Paging;
 using OpenSpecification.EntityFrameworkCore;
 
 const string Catalog = "VerifySpecificationBulkOpsEFCore";
@@ -658,9 +659,16 @@ sealed class CrossEntityBulkItemSpec : Specification<BulkItem>, ISpecification<B
     Func<IEnumerable<BulkTag>, IEnumerable<BulkTag>>? ISpecification<BulkTag>.PostProcessingAction => null;
     IEnumerable<BulkTag> ISpecification<BulkTag>.Evaluate(IEnumerable<BulkTag> entities) => entities;
     bool ISpecification<BulkTag>.IsSatisfiedBy(BulkTag entity) => true;
+    PagedResult<BulkTag> ISpecification<BulkTag>.EvaluatePaged(IEnumerable<BulkTag> entities, IPagingFilter filter) => throw new NotImplementedException();
+    PagedResult<BulkTag> ISpecification<BulkTag>.EvaluatePaged(IEnumerable<BulkTag> entities, IPagingFilter filter, PaginationSettings settings) => throw new NotImplementedException();
+    public IEnumerable<OrderExpressionInfo<string?>> ResultOrderExpressions => [];
+    public bool IsGrouped => false;
+    PagedResult<string?> ISpecification<BulkTag, string?>.EvaluatePaged(IEnumerable<BulkTag> entities, IPagingFilter filter) => throw new NotImplementedException();
+    PagedResult<string?> ISpecification<BulkTag, string?>.EvaluatePaged(IEnumerable<BulkTag> entities, IPagingFilter filter, PaginationSettings settings) => throw new NotImplementedException();
 }
 
-// Non-breaking 10.x contract check: direct IRepositoryBase<T> implementation compiles without adding bulk methods.
+// A direct IRepositoryBase<T> implementation: since #84 it adds ExecuteDeleteAsync (and the new IReadRepositoryBase<T>
+// members); ExecuteUpdateAsync stays off the interface.
 sealed class HandImplementedBulkRepository : IRepositoryBase<BulkItem>
 {
     public Task<BulkItem> AddAsync(BulkItem entity, CancellationToken cancellationToken = default) => Task.FromResult(entity);
@@ -685,4 +693,9 @@ sealed class HandImplementedBulkRepository : IRepositoryBase<BulkItem>
     public Task<bool> AnyAsync(CancellationToken cancellationToken = default) => Task.FromResult(false);
     public IAsyncEnumerable<BulkItem> AsAsyncEnumerable(ISpecification<BulkItem> specification) => throw new NotImplementedException();
     public IAsyncEnumerable<TResult> AsAsyncEnumerable<TResult>(ISpecification<BulkItem, TResult> specification) => throw new NotImplementedException();
+    public Task<int> CountAsync<TResult>(ISpecification<BulkItem, TResult> specification, CancellationToken cancellationToken = default) => Task.FromResult(0);
+    public Task<bool> AnyAsync<TResult>(ISpecification<BulkItem, TResult> specification, CancellationToken cancellationToken = default) => Task.FromResult(false);
+    public Task<PagedResult<BulkItem>> PagedListAsync(ISpecification<BulkItem> specification, IPagingFilter filter, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+    public Task<PagedResult<TResult>> PagedListAsync<TResult>(ISpecification<BulkItem, TResult> specification, IPagingFilter filter, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+    public Task<int> ExecuteDeleteAsync(ISpecification<BulkItem> specification, CancellationToken cancellationToken = default) => Task.FromResult(0);
 }

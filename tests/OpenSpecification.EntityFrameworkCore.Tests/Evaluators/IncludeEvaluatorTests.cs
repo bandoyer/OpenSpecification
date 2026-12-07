@@ -1,4 +1,5 @@
-﻿using System.Linq.Expressions;
+﻿using OpenSpecification.Paging;
+using System.Linq.Expressions;
 
 namespace Tests.Evaluators;
 
@@ -242,5 +243,9 @@ public class IncludeEvaluatorTests(TestFactory factory) : IntegrationTest(factor
         public bool IgnoreAutoIncludes => false;
         public IEnumerable<Store> Evaluate(IEnumerable<Store> entities) => entities;
         public bool IsSatisfiedBy(Store entity) => true;
+        public bool IsDistinct => false;
+        public IEnumerable<string> IgnoredQueryFilters => [];
+        public PagedResult<Store> EvaluatePaged(IEnumerable<Store> entities, IPagingFilter filter) => throw new NotImplementedException();
+        public PagedResult<Store> EvaluatePaged(IEnumerable<Store> entities, IPagingFilter filter, PaginationSettings settings) => throw new NotImplementedException();
     }
 }

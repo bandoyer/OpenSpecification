@@ -42,13 +42,10 @@ var page = await repository.PagedListAsync(new HeroesByNameSpec("flight"), new P
 // page.Pagination holds Page 2, PageSize 20, TotalItems, TotalPages, HasPrevious and HasNext.
 ```
 
-`IReadRepositoryBase<T>` doesn't declare `PagedListAsync`, so a repository you inject through an interface of your own, as [How to use the Built In Abstract Repository](./use-built-in-abstract-repository.md) shows, doesn't get it from there. Declare it on your interface, and the provider's base class implements it:
+`IReadRepositoryBase<T>` declares both `PagedListAsync` overloads, so a repository you inject through it, or through an interface of your own that extends it as [How to use the Built In Abstract Repository](./use-built-in-abstract-repository.md) shows, has them:
 
 ```csharp
-public interface IReadRepository<T> : IReadRepositoryBase<T> where T : class
-{
-    Task<PagedResult<T>> PagedListAsync(ISpecification<T> specification, IPagingFilter filter, CancellationToken cancellationToken = default);
-}
+public interface IReadRepository<T> : IReadRepositoryBase<T> where T : class;
 ```
 
 To give a repository its own page sizes, override `PaginationSettings`:
@@ -78,11 +75,14 @@ var spec = new HeroesByNameSpec("flight");
 var page = spec.EvaluatePaged(heroes, filter);
 var small = spec.EvaluatePaged(heroes, filter, new PaginationSettings(5, 20));
 
-// When holding an ISpecification<T> or ISpecification<T, TResult> interface:
-var fromEvaluator = InMemorySpecificationEvaluator.Default.EvaluatePaged(heroes, spec, filter);
+// Through the interfaces, which declare EvaluatePaged too:
+ISpecification<Hero> asInterface = spec;
+var fromInterface = asInterface.EvaluatePaged(heroes, filter);
+IInMemorySpecificationEvaluator evaluator = InMemorySpecificationEvaluator.Default;
+var fromEvaluator = evaluator.EvaluatePaged(heroes, spec, filter);
 ```
 
-`EvaluatePaged` follows the same paging rules as EF Core: it refuses specifications with `Skip > 0` or `Take >= 0` (including group-level `Skip`/`Take`) with `ArgumentException`, rejects specifications with entity-level or projection-level `PostProcessingAction` with `NotSupportedException` before enumerating the source, clamps out-of-range pages and sizes via `Pagination.Create`, and supports `Where`, `Search`, entity and post-projection `OrderBy`, `Distinct()`, `Select`, `SelectMany`, and `GroupBy`. It enumerates the input sequence once per call (and projects only the returned page's items for plain `Select`). `ISpecification<T>`, `ISpecification<T, TResult>`, and `IInMemorySpecificationEvaluator` remain unchanged; a `Specification<T>` subclass whose overridden `Evaluator` does not inherit from `InMemorySpecificationEvaluator` throws `NotSupportedException`.
+`EvaluatePaged` follows the same paging rules as EF Core: it refuses specifications with `Skip > 0` or `Take >= 0` (including group-level `Skip`/`Take`) with `ArgumentException`, rejects specifications with entity-level or projection-level `PostProcessingAction` with `NotSupportedException` before enumerating the source, clamps out-of-range pages and sizes via `Pagination.Create`, and supports `Where`, `Search`, entity and post-projection `OrderBy`, `Distinct()`, `Select`, `SelectMany`, and `GroupBy`. It enumerates the input sequence once per call (and projects only the returned page's items for plain `Select`). A `Specification<T>` subclass whose overridden `Evaluator` is your own `IInMemorySpecificationEvaluator` pages through that evaluator's `EvaluatePaged`.
 
 ## A filter from a web request
 

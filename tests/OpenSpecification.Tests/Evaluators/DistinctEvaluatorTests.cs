@@ -1,3 +1,4 @@
+using OpenSpecification.Paging;
 namespace Tests.Evaluators;
 
 public class DistinctEvaluatorTests
@@ -98,7 +99,7 @@ public class DistinctEvaluatorTests
         query.Expression.ToString().Should().NotContain(".Distinct()");
     }
 
-    private class CustomEntityDistinctSpec(bool isDistinct) : ISpecification<Customer>, IDistinctSpecification
+    private class CustomEntityDistinctSpec(bool isDistinct) : ISpecification<Customer>
     {
         public bool IsDistinct { get; } = isDistinct;
         public Dictionary<string, object> Items { get; } = [];
@@ -117,7 +118,10 @@ public class DistinctEvaluatorTests
         public bool AsNoTrackingWithIdentityResolution => false;
         public bool IgnoreQueryFilters => false;
         public bool IgnoreAutoIncludes => false;
+        public IEnumerable<string> IgnoredQueryFilters => [];
         public IEnumerable<Customer> Evaluate(IEnumerable<Customer> entities) => entities;
+        public PagedResult<Customer> EvaluatePaged(IEnumerable<Customer> entities, IPagingFilter filter) => throw new NotImplementedException();
+        public PagedResult<Customer> EvaluatePaged(IEnumerable<Customer> entities, IPagingFilter filter, PaginationSettings settings) => throw new NotImplementedException();
         public bool IsSatisfiedBy(Customer entity) => true;
     }
 
@@ -126,6 +130,10 @@ public class DistinctEvaluatorTests
         public Expression<Func<Customer, string>>? Selector => x => x.Name;
         public Expression<Func<Customer, IEnumerable<string>>>? SelectorMany => null;
         public new Func<IEnumerable<string>, IEnumerable<string>>? PostProcessingAction => null;
+        public IEnumerable<OrderExpressionInfo<string>> ResultOrderExpressions => [];
+        public bool IsGrouped => false;
         public new IEnumerable<string> Evaluate(IEnumerable<Customer> entities) => entities.Select(x => x.Name);
+        public new PagedResult<string> EvaluatePaged(IEnumerable<Customer> entities, IPagingFilter filter) => throw new NotImplementedException();
+        public new PagedResult<string> EvaluatePaged(IEnumerable<Customer> entities, IPagingFilter filter, PaginationSettings settings) => throw new NotImplementedException();
     }
 }

@@ -154,6 +154,8 @@ async Task VerifyFactoryOverridesAsync()
     Check("override-count-all", (await repository.CountAsync()).ToString(), (await plain.CountAsync()).ToString());
     Check("override-any", (await repository.AnyAsync(one)).ToString(), (await plain.AnyAsync(one)).ToString());
     Check("override-any-all", (await repository.AnyAsync()).ToString(), (await plain.AnyAsync()).ToString());
+    Check("override-count-projected", (await repository.CountAsync(names)).ToString(), (await plain.CountAsync(names)).ToString());
+    Check("override-any-projected", (await repository.AnyAsync(names)).ToString(), (await plain.AnyAsync(names)).ToString());
     Check("override-paged", Page(await overriding.PagedListAsync(startsWithA, filter)), Page(await plain.PagedListAsync(startsWithA, filter)));
     Check("override-paged-projected", Page(await overriding.PagedListAsync(names, filter)), Page(await plain.PagedListAsync(names, filter)));
     Check("override-async-enumerable", await JoinAsync(repository.AsAsyncEnumerable(startsWithA), c => c.Name), await JoinAsync(plain.AsAsyncEnumerable(startsWithA), c => c.Name));
@@ -183,7 +185,7 @@ async Task VerifyFactoryOverridesAsync()
 void VerifyFactoryReflection()
 {
     var declared = PublicDeclaredMethods();
-    Check("reflection-public-methods", declared.Count.ToString(), "25");
+    Check("reflection-public-methods", declared.Count.ToString(), "27");
     var nonVirtual = declared.Where(m => !m.IsVirtual || m.IsFinal).Select(Describe).ToList();
     Check("reflection-non-virtual-or-sealed", nonVirtual.Count == 0 ? "0" : $"{nonVirtual.Count}: {string.Join("; ", nonVirtual)}", "0");
 
@@ -453,6 +455,12 @@ public sealed class OverridingFactoryRepository(IDbContextFactory<UowContext> fa
 
     public override Task<bool> AnyAsync(CancellationToken cancellationToken = default)
     { Hit("AnyAsync()"); return base.AnyAsync(cancellationToken); }
+
+    public override Task<int> CountAsync<TResult>(ISpecification<Country, TResult> specification, CancellationToken cancellationToken = default)
+    { Hit("CountAsync<TResult>"); return base.CountAsync(specification, cancellationToken); }
+
+    public override Task<bool> AnyAsync<TResult>(ISpecification<Country, TResult> specification, CancellationToken cancellationToken = default)
+    { Hit("AnyAsync<TResult>"); return base.AnyAsync(specification, cancellationToken); }
 
     public override Task<PagedResult<Country>> PagedListAsync(ISpecification<Country> specification, IPagingFilter filter, CancellationToken cancellationToken = default)
     { Hit("PagedListAsync"); return base.PagedListAsync(specification, filter, cancellationToken); }

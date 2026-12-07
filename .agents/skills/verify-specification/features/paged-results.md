@@ -88,7 +88,7 @@ Preconditions:
   | `null-source-eval`, `null-entities-spec`, `null-spec-eval`, `null-filter-spec`, `null-settings-spec` | `ArgumentNullException` naming `source`, `entities`, `specification`, `filter`, or `settings`, with `enumerations=0` where a source is passed |
   | `refuse-skip`, `refuse-take`, `refuse-take-zero`, `refuse-group-skip`, `refuse-group-take` | `ArgumentException (parameter specification)` with `enumerations=0` |
   | `empty-*` | `SelectorNotFoundException`, `ConcurrentSelectorsException`, `DuplicateOrderChainException`, or `NotSupportedException` on an empty source |
-  | `custom-foreign-evaluator-*` | `NotSupportedException` |
+  | `custom-foreign-evaluator-*` | `Page 2, TotalItems 25; foreignCalls=1` (since #84 the call routes to the custom `IInMemorySpecificationEvaluator`; before #84 it threw `NotSupportedException`) |
   | `custom-derived-evaluator` | `Match 01` to `Match 05`; `Page 1, PageSize 5, TotalItems 5, TotalPages 1, HasPrevious false, HasNext false` |
 
 - **Name clash.** Copy `name-clash/`'s files into EF Core consumers, then build each with its errors:

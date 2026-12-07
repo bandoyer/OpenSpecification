@@ -2,6 +2,7 @@
 // #8 it builds; before #8 it fails with CS0535 for the missing Query. features/query-builder.md copies it into a
 // consumer. Nothing calls it.
 using OpenSpecification;
+using OpenSpecification.Paging;
 
 class SpecificationWithoutQuery : ISpecification<Company>
 {
@@ -31,4 +32,8 @@ class SpecificationWithoutQuery : ISpecification<Company>
     public bool IgnoreAutoIncludes => throw new NotImplementedException();
     public IEnumerable<Company> Evaluate(IEnumerable<Company> entities) => throw new NotImplementedException();
     public bool IsSatisfiedBy(Company entity) => throw new NotImplementedException();
+    public bool IsDistinct => false;
+    public IEnumerable<string> IgnoredQueryFilters => [];
+    public PagedResult<Company> EvaluatePaged(IEnumerable<Company> entities, IPagingFilter filter) => throw new NotImplementedException();
+    public PagedResult<Company> EvaluatePaged(IEnumerable<Company> entities, IPagingFilter filter, PaginationSettings settings) => throw new NotImplementedException();
 }

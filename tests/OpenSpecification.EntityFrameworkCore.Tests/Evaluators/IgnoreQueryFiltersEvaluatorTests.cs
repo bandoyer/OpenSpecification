@@ -1,4 +1,5 @@
-﻿namespace Tests.Evaluators;
+﻿using OpenSpecification.Paging;
+namespace Tests.Evaluators;
 
 [Collection("SharedCollection")]
 public class IgnoreQueryFiltersEvaluatorTests(TestFactory factory) : IntegrationTest(factory)
@@ -158,7 +159,7 @@ public class IgnoreQueryFiltersEvaluatorTests(TestFactory factory) : Integration
     }
 
     [Fact]
-    public void AppliesCustomIIgnoredQueryFiltersSpecification_AndHandlesPlainOrEmptyCustomSpecs()
+    public void AppliesCustomIgnoredQueryFilters_AndHandlesPlainOrEmptyCustomSpecs()
     {
         using var namedContext = CreateNamedFiltersContext();
 
@@ -180,7 +181,7 @@ public class IgnoreQueryFiltersEvaluatorTests(TestFactory factory) : Integration
     [InlineData(null)]
     [InlineData("")]
     [InlineData("   ")]
-    public void ThrowsArgumentException_GivenCustomIIgnoredQueryFiltersSpecificationWithInvalidKey(string? badKey)
+    public void ThrowsArgumentException_GivenCustomIgnoredQueryFiltersWithInvalidKey(string? badKey)
     {
         using var namedContext = CreateNamedFiltersContext();
         var custom = new CustomNamedSpec(["SoftDelete", badKey!]);
@@ -191,7 +192,7 @@ public class IgnoreQueryFiltersEvaluatorTests(TestFactory factory) : Integration
     }
 
     [Fact]
-    public void AppliesDerivedSpecification_WithExplicitIIgnoredQueryFiltersSpecificationImplementation()
+    public void AppliesDerivedSpecification_WithExplicitIgnoredQueryFiltersImplementation()
     {
         using var namedContext = CreateNamedFiltersContext();
         var derived = new DerivedExplicitNamedSpec(["SoftDelete"]);
@@ -265,15 +266,19 @@ public class IgnoreQueryFiltersEvaluatorTests(TestFactory factory) : Integration
         public bool IgnoreAutoIncludes => false;
         public IEnumerable<FilteredEntity> Evaluate(IEnumerable<FilteredEntity> entities) => entities;
         public bool IsSatisfiedBy(FilteredEntity entity) => true;
+        public bool IsDistinct => false;
+        public virtual IEnumerable<string> IgnoredQueryFilters => [];
+        public PagedResult<FilteredEntity> EvaluatePaged(IEnumerable<FilteredEntity> entities, IPagingFilter filter) => throw new NotImplementedException();
+        public PagedResult<FilteredEntity> EvaluatePaged(IEnumerable<FilteredEntity> entities, IPagingFilter filter, PaginationSettings settings) => throw new NotImplementedException();
     }
 
-    private sealed class CustomNamedSpec(IEnumerable<string> keys) : PlainCustomSpec, IIgnoredQueryFiltersSpecification
+    private sealed class CustomNamedSpec(IEnumerable<string> keys) : PlainCustomSpec
     {
-        public IEnumerable<string> IgnoredQueryFilters => keys;
+        public override IEnumerable<string> IgnoredQueryFilters => keys;
     }
 
-    private sealed class DerivedExplicitNamedSpec(IEnumerable<string> keys) : Specification<FilteredEntity>, IIgnoredQueryFiltersSpecification
+    private sealed class DerivedExplicitNamedSpec(IEnumerable<string> keys) : Specification<FilteredEntity>, ISpecification<FilteredEntity>
     {
-        IEnumerable<string> IIgnoredQueryFiltersSpecification.IgnoredQueryFilters => keys;
+        IEnumerable<string> ISpecification<FilteredEntity>.IgnoredQueryFilters => keys;
     }
 }

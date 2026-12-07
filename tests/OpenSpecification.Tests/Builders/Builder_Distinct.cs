@@ -12,8 +12,8 @@ public class Builder_Distinct
 
         spec1.IsDistinct.Should().BeFalse();
         spec2.IsDistinct.Should().BeFalse();
-        ((IDistinctSpecification)spec1).IsDistinct.Should().BeFalse();
-        ((IDistinctSpecification)spec2).IsDistinct.Should().BeFalse();
+        ((ISpecification<Customer>)spec1).IsDistinct.Should().BeFalse();
+        ((ISpecification<Customer, string>)spec2).IsDistinct.Should().BeFalse();
     }
 
     [Fact]

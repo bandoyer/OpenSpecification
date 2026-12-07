@@ -76,4 +76,19 @@ public interface IRepositoryBase<T> : IReadRepositoryBase<T> where T : class
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>A task that represents the asynchronous operation. The task result contains the number of state entries written to the database.</returns>
     Task<int> DeleteRangeAsync(ISpecification<T> specification, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Deletes all entities of <typeparamref name="T" /> that match the <paramref name="specification" /> directly in the
+    /// data store, without loading them first.
+    /// <para>
+    /// It evaluates the full specification (including <c>Where</c>, <c>Search</c>, <c>OrderBy</c>, <c>Skip</c> and
+    /// <c>Take</c>) and executes at once, whatever the implementation's save policy.
+    /// </para>
+    /// </summary>
+    /// <param name="specification">The encapsulated query logic: an entity specification without a <c>PostProcessingAction</c>.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>A task that represents the asynchronous operation. The task result contains the number of entities deleted.</returns>
+    /// <exception cref="ArgumentNullException">If <paramref name="specification" /> is <see langword="null" />.</exception>
+    /// <exception cref="NotSupportedException">If <paramref name="specification" /> is a projection specification (<see cref="ISpecification{T, TResult}" />) or defines a <c>PostProcessingAction</c>.</exception>
+    Task<int> ExecuteDeleteAsync(ISpecification<T> specification, CancellationToken cancellationToken = default);
 }

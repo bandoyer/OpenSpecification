@@ -185,18 +185,11 @@ Pre-group `Include` and other non-criteria evaluators are not applied when evalu
 
 ## `CountAsync`, `AnyAsync`, and Paging
 
-In `OpenSpecification` 10.x, `CountAsync` and `AnyAsync` on repositories and `DbSet` only accept `ISpecification<T>`. Passing a grouped `Specification<T, TResult>` upcasts it to `ISpecification<T>`, which evaluates **entity criteria only** — it counts matching entities before `GroupBy` and `Having`, not surviving groups.
-
-To count surviving groups or page grouped results:
-
-- Use `PagedListAsync` / `ToPagedListAsync`: `Pagination.TotalItems` counts the surviving groups (after `Where`, `Search`, and `Having`), or distinct projected group results on EF Core when post-group `Distinct()` is enabled.
-- Or compose with `WithSpecification` (on a grouped spec without group `Skip`/`Take`):
+Since v11, `CountAsync(spec)` and `AnyAsync(spec)` on the repositories (including `IReadRepositoryBase<T>`) and `DbSet` count the surviving groups of a grouped `Specification<T, TResult>` (after `Where`, `Search`, and `Having`), or its distinct group results when post-group `Distinct()` is enabled: the same number `PagedListAsync` / `ToPagedListAsync` report as `Pagination.TotalItems`. They ignore group `Skip`/`Take`. Cast the specification to `ISpecification<T>` to count the matching entities before `GroupBy` instead (entity criteria only, as 10.x did). `WithSpecification(spec).CountAsync()` also counts surviving groups when the spec sets no group `Skip`/`Take`:
 
 ```csharp
-// Counts surviving groups (make sure the spec does not set group Skip or Take)
-var groupCount = await dbContext.Customers
-    .WithSpecification(new CustomersByCitySpec(activeOnly: true))
-    .CountAsync();
+// Counts surviving groups
+var groupCount = await customerRepository.CountAsync(new CustomersByCitySpec(activeOnly: true));
 
 // Checks whether at least one group survives Having
 var anyGroup = await dbContext.Orders

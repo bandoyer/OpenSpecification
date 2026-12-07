@@ -7,6 +7,7 @@ using System.Reflection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using OpenSpecification;
+using OpenSpecification.Paging;
 using OpenSpecification.EntityFrameworkCore;
 
 var baseConn = Environment.GetEnvironmentVariable("SPECIFICATION_TEST_SQL_SERVER")
@@ -375,4 +376,8 @@ sealed class CustomOrderSpec(IReadOnlyList<OrderExpressionInfo<OrdItem>> orders)
     public bool IgnoreAutoIncludes => false;
     public IEnumerable<OrdItem> Evaluate(IEnumerable<OrdItem> entities) => InMemorySpecificationEvaluator.Default.Evaluate(entities, this);
     public bool IsSatisfiedBy(OrdItem entity) => true;
+    public bool IsDistinct => false;
+    public IEnumerable<string> IgnoredQueryFilters => [];
+    public PagedResult<OrdItem> EvaluatePaged(IEnumerable<OrdItem> entities, IPagingFilter filter) => throw new NotImplementedException();
+    public PagedResult<OrdItem> EvaluatePaged(IEnumerable<OrdItem> entities, IPagingFilter filter, PaginationSettings settings) => throw new NotImplementedException();
 }

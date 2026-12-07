@@ -2,7 +2,7 @@
 // Include/OrderBy/Skip/Take, Select/SelectMany projection Distinct() with Skip/Take and PostProcessingAction,
 // OrderBy + projection Distinct() NotSupportedException, upcast criteria-only CountAsync/AnyAsync without inner
 // SELECT DISTINCT, Clone/WithProjectionOf propagation, EF Core paged distinct projections (including custom
-// ApplySpecification override), and 10.x contract checks.
+// ApplySpecification override), and the v11 contract (#84: IsDistinct on ISpecification<T>, no IDistinctSpecification).
 using System.Data.Common;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
@@ -86,11 +86,11 @@ static class DistinctDriver
 
     private static void RunContractAndInMemory()
     {
-        var hasDistinctInterface = typeof(IDistinctSpecification).IsPublic && typeof(IDistinctSpecification).GetProperty("IsDistinct")?.PropertyType == typeof(bool);
+        var sideInterfaceRemoved = typeof(ISpecification<Product>).Assembly.GetType("OpenSpecification.IDistinctSpecification") is null;
         var specProp = typeof(Specification<Product>).GetProperty("IsDistinct");
         var evaluatorType = typeof(DistinctEvaluator);
         var evaluatorCriteria = DistinctEvaluator.Instance.AppliesTo(SpecificationEvaluationStage.CriteriaOnly);
-        var ifaceUntouched = typeof(ISpecification<Product>).GetProperty("IsDistinct") is null
+        var onInterface = typeof(ISpecification<Product>).GetProperty("IsDistinct")?.PropertyType == typeof(bool)
             && typeof(ISpecification<Product, string>).GetProperty("IsDistinct") is null
             && typeof(IReadRepositoryBase<Product>).GetMethods().All(m => m.Name != "Distinct");
 
@@ -106,7 +106,7 @@ static class DistinctDriver
         stickySpec.Query.Distinct(true).Distinct(false);
         var stickyResult = stickySpec.Evaluate([1, 1, 2]).ToList();
 
-        Console.WriteLine($"contract-surface: iface={hasDistinctInterface}; prop={specProp?.PropertyType == typeof(bool)}; evalPublic={evaluatorType.IsPublic}; evalCriteria={evaluatorCriteria}; untouched={ifaceUntouched}");
+        Console.WriteLine($"contract-surface: sideInterfaceRemoved={sideInterfaceRemoved}; prop={specProp?.PropertyType == typeof(bool)}; evalPublic={evaluatorType.IsPublic}; evalCriteria={evaluatorCriteria}; onInterface={onInterface}");
         Console.WriteLine($"inmemory-value-types: distinct=[{string.Join(",", valueResult)}]; condFalse=[{string.Join(",", condFalseResult)}]; sticky=[{string.Join(",", stickyResult)}]");
     }
 

@@ -32,6 +32,8 @@ public abstract class OrderExpressionInfo<T>
     public static OrderExpressionInfo<T> Create<TKey>(Expression<Func<T, TKey>> keySelector, OrderTypeEnum orderType)
         => new TypedOrderExpressionInfo<TKey>(keySelector, orderType);
 
+    internal bool IsPrimary => OrderType is OrderTypeEnum.OrderBy or OrderTypeEnum.OrderByDescending;
+
     internal abstract IOrderedQueryable<T> ApplyPrimary(IQueryable<T> source);
     internal abstract IOrderedQueryable<T> ApplyThen(IOrderedQueryable<T> source);
     internal abstract IOrderedEnumerable<T> ApplyPrimary(IEnumerable<T> source);

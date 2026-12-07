@@ -808,6 +808,10 @@ public sealed class HybridCustomProjectionPostSpec : Specification<Company>, ISp
     public System.Linq.Expressions.Expression<Func<Company, IEnumerable<string>>>? SelectorMany => null;
     Func<IEnumerable<string>, IEnumerable<string>>? ISpecification<Company, string>.PostProcessingAction => items => items.Reverse();
     IEnumerable<string> ISpecification<Company, string>.Evaluate(IEnumerable<Company> entities) => entities.Select(c => c.Name);
+    public IEnumerable<OrderExpressionInfo<string>> ResultOrderExpressions => [];
+    public bool IsGrouped => false;
+    PagedResult<string> ISpecification<Company, string>.EvaluatePaged(IEnumerable<Company> entities, IPagingFilter filter) => throw new NotImplementedException();
+    PagedResult<string> ISpecification<Company, string>.EvaluatePaged(IEnumerable<Company> entities, IPagingFilter filter, PaginationSettings settings) => throw new NotImplementedException();
 }
 
 public sealed class CustomUpcastProjectionPostSpec : ISpecification<Company, string>
@@ -834,4 +838,12 @@ public sealed class CustomUpcastProjectionPostSpec : ISpecification<Company, str
     public IEnumerable<Company> Evaluate(IEnumerable<Company> entities) => entities;
     IEnumerable<string> ISpecification<Company, string>.Evaluate(IEnumerable<Company> entities) => entities.Select(c => c.Name);
     public bool IsSatisfiedBy(Company entity) => true;
+    public bool IsDistinct => false;
+    public IEnumerable<string> IgnoredQueryFilters => [];
+    public PagedResult<Company> EvaluatePaged(IEnumerable<Company> entities, IPagingFilter filter) => throw new NotImplementedException();
+    public PagedResult<Company> EvaluatePaged(IEnumerable<Company> entities, IPagingFilter filter, PaginationSettings settings) => throw new NotImplementedException();
+    public IEnumerable<OrderExpressionInfo<string>> ResultOrderExpressions => [];
+    public bool IsGrouped => false;
+    PagedResult<string> ISpecification<Company, string>.EvaluatePaged(IEnumerable<Company> entities, IPagingFilter filter) => throw new NotImplementedException();
+    PagedResult<string> ISpecification<Company, string>.EvaluatePaged(IEnumerable<Company> entities, IPagingFilter filter, PaginationSettings settings) => throw new NotImplementedException();
 }

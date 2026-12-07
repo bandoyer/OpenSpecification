@@ -21,10 +21,8 @@ internal static class PagedQuery
         return new PagedResult<TResult>(items, pagination);
     }
 
-    // A projection's total counts the rows its pages hold: one per entity for Select, the flattened rows for
-    // SelectMany, surviving groups (or distinct projected group results) for GroupBy, and deduplicated projected rows
-    // when Distinct() is enabled.
-    internal static Task<PagedResult<TResult>> ToPagedResultAsync<T, TResult>(
+    // A projection's total counts the rows its pages hold, which is also what CountAsync<TResult> returns.
+    internal static async Task<PagedResult<TResult>> ToPagedResultAsync<T, TResult>(
       IQueryable<T> criteriaQuery,
       IQueryable<TResult> pageQuery,
       ISpecification<T, TResult> specification,
@@ -32,56 +30,72 @@ internal static class PagedQuery
       PaginationSettings settings,
       CancellationToken cancellationToken)
     {
-        if (GroupByHelper.GetPlan(specification) is { } groupByPlan)
-        {
-            return DistinctEvaluator.IsDistinctSpecification(specification)
-                ? ToDistinctPagedResultAsync(
-                    groupByPlan.ApplyGroupProjection(criteriaQuery),
-                    groupByPlan.ResultSelectorExpression,
-                    pageQuery,
-                    filter,
-                    settings,
-                    cancellationToken)
-                : ToPagedResultAsync(groupByPlan.ApplyCount(criteriaQuery), pageQuery, filter, settings, cancellationToken);
-        }
-
-        if (DistinctEvaluator.IsDistinctSpecification(specification))
-        {
-            return specification.Selector is not null
-                ? ToDistinctPagedResultAsync(
-                    criteriaQuery.Select(specification.Selector),
-                    specification.Selector,
-                    pageQuery,
-                    filter,
-                    settings,
-                    cancellationToken)
-                : ToDistinctPagedResultAsync(
-                    criteriaQuery.SelectMany(specification.SelectorMany!),
-                    specification.SelectorMany!,
-                    pageQuery,
-                    filter,
-                    settings,
-                    cancellationToken);
-        }
-
-        return specification.SelectorMany is null
-            ? ToPagedResultAsync(criteriaQuery, pageQuery, filter, settings, cancellationToken)
-            : ToPagedResultAsync(criteriaQuery.SelectMany(specification.SelectorMany), pageQuery, filter, settings, cancellationToken);
-    }
-
-    private static async Task<PagedResult<TResult>> ToDistinctPagedResultAsync<TResult>(
-      IQueryable<TResult> projectedQuery,
-      Expression? selectorExpression,
-      IQueryable<TResult> pageQuery,
-      IPagingFilter filter,
-      PaginationSettings settings,
-      CancellationToken cancellationToken)
-    {
-        var count = await CountDistinctAsync(projectedQuery, selectorExpression, cancellationToken);
+        var count = await CountAsync(criteriaQuery, specification, cancellationToken);
         var pagination = Pagination.Create(count, filter, settings);
         var items = await pageQuery.ApplyPage(pagination).ToListAsync(cancellationToken);
 
         return new PagedResult<TResult>(items, pagination);
+    }
+
+    // Counts the projected rows of a specification from its criteria-only query: one per entity for Select, the
+    // flattened rows for SelectMany, surviving groups (or distinct projected group results) for GroupBy, and
+    // deduplicated projected rows when Distinct() is enabled. Skip, Take and ordering don't change it.
+    internal static Task<int> CountAsync<T, TResult>(
+      IQueryable<T> criteriaQuery,
+      ISpecification<T, TResult> specification,
+      CancellationToken cancellationToken)
+    {
+        if (GroupByHelper.GetPlan(specification) is { } groupByPlan)
+        {
+            GroupByHelper.Validate(specification, groupByPlan);
+            return DistinctEvaluator.IsDistinctSpecification(specification)
+                ? CountDistinctAsync(groupByPlan.ApplyGroupProjection(criteriaQuery), groupByPlan.ResultSelectorExpression, cancellationToken)
+                : groupByPlan.ApplyCount(criteriaQuery).CountAsync(cancellationToken);
+        }
+
+        ValidateProjection(specification);
+
+        if (DistinctEvaluator.IsDistinctSpecification(specification))
+        {
+            return specification.Selector is not null
+                ? CountDistinctAsync(criteriaQuery.Select(specification.Selector), specification.Selector, cancellationToken)
+                : CountDistinctAsync(criteriaQuery.SelectMany(specification.SelectorMany!), specification.SelectorMany!, cancellationToken);
+        }
+
+        return specification.SelectorMany is null
+            ? criteriaQuery.CountAsync(cancellationToken)
+            : criteriaQuery.SelectMany(specification.SelectorMany).CountAsync(cancellationToken);
+    }
+
+    // Whether CountAsync would be greater than zero, as an EXISTS query. Distinct() doesn't change the answer.
+    internal static Task<bool> AnyAsync<T, TResult>(
+      IQueryable<T> criteriaQuery,
+      ISpecification<T, TResult> specification,
+      CancellationToken cancellationToken)
+    {
+        if (GroupByHelper.GetPlan(specification) is { } groupByPlan)
+        {
+            GroupByHelper.Validate(specification, groupByPlan);
+            return groupByPlan.ApplyCount(criteriaQuery).AnyAsync(cancellationToken);
+        }
+
+        ValidateProjection(specification);
+
+        return specification.SelectorMany is null
+            ? criteriaQuery.AnyAsync(cancellationToken)
+            : criteriaQuery.SelectMany(specification.SelectorMany).AnyAsync(cancellationToken);
+    }
+
+    // The checks SpecificationEvaluator.GetQuery runs on a non-grouped projection, so a count fails as a list would.
+    private static void ValidateProjection<T, TResult>(ISpecification<T, TResult> specification)
+    {
+        if (specification.Selector is null && specification.SelectorMany is null) throw new SelectorNotFoundException();
+        if (specification.Selector is not null && specification.SelectorMany is not null) throw new ConcurrentSelectorsException();
+
+        if (DistinctEvaluator.IsDistinctSpecification(specification) || ResultOrderHelper.HasOrdering(specification))
+        {
+            ResultOrderHelper.ValidateNonGroupedProjection(specification);
+        }
     }
 
     // EF Core 10 throws InvalidOperationException when translating Distinct().CountAsync() over a projection that

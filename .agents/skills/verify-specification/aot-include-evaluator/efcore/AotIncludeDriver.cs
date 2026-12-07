@@ -8,6 +8,7 @@ using System.Reflection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using OpenSpecification;
+using OpenSpecification.Paging;
 using OpenSpecification.EntityFrameworkCore;
 
 var baseConn = Environment.GetEnvironmentVariable("SPECIFICATION_TEST_SQL_SERVER")
@@ -603,6 +604,10 @@ sealed class CustomStoreIncludeSpec : ISpecification<IncStore>
     public bool IgnoreAutoIncludes => false;
     public IEnumerable<IncStore> Evaluate(IEnumerable<IncStore> entities) => entities;
     public bool IsSatisfiedBy(IncStore entity) => true;
+    public bool IsDistinct => false;
+    public IEnumerable<string> IgnoredQueryFilters => [];
+    public PagedResult<IncStore> EvaluatePaged(IEnumerable<IncStore> entities, IPagingFilter filter) => throw new NotImplementedException();
+    public PagedResult<IncStore> EvaluatePaged(IEnumerable<IncStore> entities, IPagingFilter filter, PaginationSettings settings) => throw new NotImplementedException();
 }
 
 sealed class SingleOrphanThenIncludeSpec(IncludeExpressionInfo<IncStore> step) : ISpecification<IncStore>
@@ -625,6 +630,10 @@ sealed class SingleOrphanThenIncludeSpec(IncludeExpressionInfo<IncStore> step) :
     public bool IgnoreAutoIncludes => false;
     public IEnumerable<IncStore> Evaluate(IEnumerable<IncStore> entities) => entities;
     public bool IsSatisfiedBy(IncStore entity) => true;
+    public bool IsDistinct => false;
+    public IEnumerable<string> IgnoredQueryFilters => [];
+    public PagedResult<IncStore> EvaluatePaged(IEnumerable<IncStore> entities, IPagingFilter filter) => throw new NotImplementedException();
+    public PagedResult<IncStore> EvaluatePaged(IEnumerable<IncStore> entities, IPagingFilter filter, PaginationSettings settings) => throw new NotImplementedException();
 }
 
 sealed class CustomMismatchedChainSpec : ISpecification<IncStore>
@@ -651,4 +660,8 @@ sealed class CustomMismatchedChainSpec : ISpecification<IncStore>
     public bool IgnoreAutoIncludes => false;
     public IEnumerable<IncStore> Evaluate(IEnumerable<IncStore> entities) => entities;
     public bool IsSatisfiedBy(IncStore entity) => true;
+    public bool IsDistinct => false;
+    public IEnumerable<string> IgnoredQueryFilters => [];
+    public PagedResult<IncStore> EvaluatePaged(IEnumerable<IncStore> entities, IPagingFilter filter) => throw new NotImplementedException();
+    public PagedResult<IncStore> EvaluatePaged(IEnumerable<IncStore> entities, IPagingFilter filter, PaginationSettings settings) => throw new NotImplementedException();
 }

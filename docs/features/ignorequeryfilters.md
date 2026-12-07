@@ -57,7 +57,7 @@ Query.IgnoreQueryFilters("SoftDelete")
 
 ### Behavior notes
 
-- **Accumulation and deduplication:** Multiple named `IgnoreQueryFilters(...)` calls accumulate filter keys in insertion order, deduplicating exact ordinal matches. Calling named `IgnoreQueryFilters(...)` leaves `Specification<T>.IgnoreQueryFilters` as `false` and populates `Specification<T>.IgnoredQueryFilters` (exposed via `IIgnoredQueryFiltersSpecification`).
+- **Accumulation and deduplication:** Multiple named `IgnoreQueryFilters(...)` calls accumulate filter keys in insertion order, deduplicating exact ordinal matches. Calling named `IgnoreQueryFilters(...)` leaves `Specification<T>.IgnoreQueryFilters` as `false` and populates `IgnoredQueryFilters`, which `ISpecification<T>` declares, so a hand-written `ISpecification<T>` can return its own filter keys too.
 - **Precedence:** If parameterless `IgnoreQueryFilters()` is also called (before or after named calls), `IgnoreQueryFilters` is `true` and disables **all** query filters on the query.
 - **Validation and empty inputs:** When `condition` is `true`, passing `null` for `filterKeys` throws `ArgumentNullException`, and any `null` or whitespace key throws `ArgumentException` atomically without modifying the specification. Passing an empty array (`Array.Empty<string>()` / `[]`) or `condition: false` is a no-op that leaves all filters active.
 - **Unnamed and unknown filters:** Passing named filter keys does not disable unnamed `HasQueryFilter(...)` filters, and unknown or differently cased keys leave active filters in place without throwing (matching EF Core 10).

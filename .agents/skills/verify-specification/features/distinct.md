@@ -1,10 +1,10 @@
 # Distinct specifications
 
-Since #98, `Query.Distinct()` and `Query.Distinct(bool condition)` deduplicate results on both entity specifications (`Specification<T>`) and `Select`/`SelectMany` projection specifications (`Specification<T, TResult>`) across In-Memory and EF Core without modifying `ISpecification<T>`, `ISpecification<T, TResult>`, or `IReadRepositoryBase<T>`.
+Since #98, `Query.Distinct()` and `Query.Distinct(bool condition)` deduplicate results on both entity specifications (`Specification<T>`) and `Select`/`SelectMany` projection specifications (`Specification<T, TResult>`) across In-Memory and EF Core. Since #84, `ISpecification<T>` declares `bool IsDistinct` and the 10.x side-interface `IDistinctSpecification` is gone; `IReadRepositoryBase<T>` has no `Distinct` member.
 
 ## Sub-features
 
-- `contract-surface`: `IDistinctSpecification` (`bool IsDistinct`), `Specification<T>.IsDistinct`, and `DistinctEvaluator` (`AppliesTo(SpecificationEvaluationStage.CriteriaOnly) == true`) are public, while `ISpecification<T>`, `ISpecification<T, TResult>`, and `IReadRepositoryBase<T>` remain unchanged.
+- `contract-surface`: no `IDistinctSpecification` type exists; `Specification<T>.IsDistinct` and `DistinctEvaluator` (`AppliesTo(SpecificationEvaluationStage.CriteriaOnly) == true`) are public; `ISpecification<T>` declares `bool IsDistinct`, `ISpecification<T, TResult>` inherits it without redeclaring, and `IReadRepositoryBase<T>` has no `Distinct` member.
 - `inmemory-value-types`: `Distinct()` and `Distinct(bool condition)` run unconstrained on `Specification<int>` in memory (`Distinct(false)` leaves duplicates intact and does not clear an earlier `Distinct(true)`).
 - `entity-distinct`: Entity `Distinct()` runs after `Where`/`Search` and before `Include`/`OrderBy`/`Skip`/`Take` across `ListAsync`, `CountAsync`, `AnyAsync`, `FirstOrDefaultAsync`, `SingleOrDefaultAsync`, `AsAsyncEnumerable` (EF Core), `WithSpecification`, `PagedListAsync`, and `ToPagedListAsync`.
 - `projection-select-distinct`: Projection `Select` + `Distinct()` deduplicates projected values, applies `Skip`/`Take` after `Distinct()` (omitting `Skip(0)` on `IQueryable`), and applies `PostProcessingAction` last on list-returning methods only.
@@ -40,7 +40,7 @@ Preconditions:
 
   | Label | Expected result |
   |---|---|
-  | `contract-surface` | `iface=True; prop=True; evalPublic=True; evalCriteria=True; untouched=True` |
+  | `contract-surface` | `sideInterfaceRemoved=True; prop=True; evalPublic=True; evalCriteria=True; onInterface=True` |
   | `inmemory-value-types` | `distinct=[1,2,3]; condFalse=[1,1,2]; sticky=[1,2]` |
   | `entity-distinct` | `list=[P02(Alpha),P03(Alpha)]; count=9; any=True; first=P02; single=P01; stream=[P02,P03]; withSpecCount=2; repoPage=[P07]/3; dbSetPage=[P01,P02]/3` |
   | `projection-select-distinct` | `repoCount=2; postPrefix=True; dbSetMatch=True; firstNoPost=True; single=Cat-1; streamNoPost=True; skipZero=[Cat-1,Cat-2,Cat-3,Cat-4]; skipZeroHasOffset=False; withSpecCount=4; memCount=2` |

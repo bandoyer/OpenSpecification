@@ -179,7 +179,7 @@ await repo.AddAsync(country, cancellationToken);
 
 ### Bulk operations
 
-`RepositoryBase<T>.DeleteRangeAsync(ISpecification<T>)` loads every matching entity into memory before removing them. In `OpenSpecification.EntityFrameworkCore`, both `RepositoryBase<T>` and `ContextFactoryRepositoryBaseOfT<TEntity, TContext>` also expose set-based `ExecuteDeleteAsync` and `ExecuteUpdateAsync` methods that run directly in the database without loading entities into the change tracker (without modifying `IRepositoryBase<T>`):
+`RepositoryBase<T>.DeleteRangeAsync(ISpecification<T>)` loads every matching entity into memory before removing them. In `OpenSpecification.EntityFrameworkCore`, both `RepositoryBase<T>` and `ContextFactoryRepositoryBaseOfT<TEntity, TContext>` also expose set-based `ExecuteDeleteAsync` and `ExecuteUpdateAsync` methods that run directly in the database without loading entities into the change tracker. Since v11, `IRepositoryBase<T>` declares `ExecuteDeleteAsync`; `ExecuteUpdateAsync` stays on the EF Core classes, since its setter builder is an EF Core type:
 
 ```csharp
 var expiredSpec = new ExpiredSessionsSpec(cutoffUtc);

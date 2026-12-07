@@ -1,4 +1,6 @@
-﻿namespace OpenSpecification;
+﻿using OpenSpecification.Paging;
+
+namespace OpenSpecification;
 
 /// <summary>
 /// Represents a specification with a selector for projecting entities of type <typeparamref name="T"/> to <typeparamref name="TResult"/>.
@@ -23,11 +25,46 @@ public interface ISpecification<T, TResult> : ISpecification<T>
     new Func<IEnumerable<TResult>, IEnumerable<TResult>>? PostProcessingAction { get; }
 
     /// <summary>
+    /// The post-projection ordering (<c>OrderBy</c>/<c>OrderByDescending</c>, then <c>ThenBy</c>/<c>ThenByDescending</c>)
+    /// applied to the projected <typeparamref name="TResult"/> values, after <c>Distinct</c> and before <c>Skip</c>/<c>Take</c>.
+    /// Evaluators read it from this interface, so a custom implementation can order its projected results too.
+    /// It can't be combined with entity <see cref="ISpecification{T}.OrderExpressions"/>.
+    /// </summary>
+    IEnumerable<OrderExpressionInfo<TResult>> ResultOrderExpressions { get; }
+
+    /// <summary>
+    /// Returns whether the specification groups its entities with <c>Query.GroupBy(...)</c> before projecting them.
+    /// Only <see cref="Specification{T, TResult}"/> can define a grouping; evaluators throw
+    /// <see cref="NotSupportedException"/> for any other implementation that returns <see langword="true"/>.
+    /// </summary>
+    bool IsGrouped { get; }
+
+    /// <summary>
     /// Applies the specification to the given entities and returns the filtered results.
     /// </summary>
     /// <param name="entities">The entities to evaluate.</param>
     /// <returns>The filtered results after applying the specification.</returns>
     new IEnumerable<TResult> Evaluate(IEnumerable<T> entities);
+
+    /// <summary>
+    /// Evaluates the specification against an in-memory sequence and returns the requested page of projected results
+    /// and its pagination details.
+    /// </summary>
+    /// <param name="entities">The entities to evaluate.</param>
+    /// <param name="filter">The page and page size requested.</param>
+    /// <returns>The page's projected items and pagination details.</returns>
+    /// <remarks>Uses <see cref="PaginationSettings.Default"/> for the default page size and limit.</remarks>
+    new PagedResult<TResult> EvaluatePaged(IEnumerable<T> entities, IPagingFilter filter);
+
+    /// <summary>
+    /// Evaluates the specification against an in-memory sequence and returns the requested page of projected results
+    /// and its pagination details.
+    /// </summary>
+    /// <param name="entities">The entities to evaluate.</param>
+    /// <param name="filter">The page and page size requested.</param>
+    /// <param name="settings">The default page size and the page size limit.</param>
+    /// <returns>The page's projected items and pagination details.</returns>
+    new PagedResult<TResult> EvaluatePaged(IEnumerable<T> entities, IPagingFilter filter, PaginationSettings settings);
 }
 
 /// <summary>
@@ -134,6 +171,18 @@ public interface ISpecification<T>
     bool IgnoreAutoIncludes { get; }
 
     /// <summary>
+    /// The keys of the named query filters to ignore (EF Core 10 and later), in the order they were added.
+    /// Empty when no named filter is ignored. Ignored by in-memory evaluation.
+    /// </summary>
+    IEnumerable<string> IgnoredQueryFilters { get; }
+
+    /// <summary>
+    /// Returns whether the specification deduplicates its results with <c>Distinct()</c>. For an
+    /// <see cref="ISpecification{T, TResult}"/>, the projected values are deduplicated after <c>Select</c>/<c>SelectMany</c>.
+    /// </summary>
+    bool IsDistinct { get; }
+
+    /// <summary>
     /// Applies the specification to the given entities and returns the filtered results.
     /// </summary>
     /// <param name="entities">The entities to evaluate.</param>
@@ -146,4 +195,22 @@ public interface ISpecification<T>
     /// <param name="entity">The entity to validate.</param>
     /// <returns><c>true</c> if the entity satisfies the specification; otherwise, <c>false</c>.</returns>
     bool IsSatisfiedBy(T entity);
+
+    /// <summary>
+    /// Evaluates the specification against an in-memory sequence and returns the requested page and its pagination details.
+    /// </summary>
+    /// <param name="entities">The entities to evaluate.</param>
+    /// <param name="filter">The page and page size requested.</param>
+    /// <returns>The page's items and pagination details.</returns>
+    /// <remarks>Uses <see cref="PaginationSettings.Default"/> for the default page size and limit.</remarks>
+    PagedResult<T> EvaluatePaged(IEnumerable<T> entities, IPagingFilter filter);
+
+    /// <summary>
+    /// Evaluates the specification against an in-memory sequence and returns the requested page and its pagination details.
+    /// </summary>
+    /// <param name="entities">The entities to evaluate.</param>
+    /// <param name="filter">The page and page size requested.</param>
+    /// <param name="settings">The default page size and the page size limit.</param>
+    /// <returns>The page's items and pagination details.</returns>
+    PagedResult<T> EvaluatePaged(IEnumerable<T> entities, IPagingFilter filter, PaginationSettings settings);
 }

@@ -9,8 +9,8 @@ internal interface IGroupByPlan<T, TResult>
     int Take { get; }
     void SetSkip(int skip);
     void SetTake(int take);
-    IQueryable<TResult> Apply(IQueryable<T> criteriaSource, bool isDistinct, OneOrMany<ResultOrderStep<TResult>> resultOrderSteps);
-    IEnumerable<TResult> Apply(IEnumerable<T> criteriaSource, bool isDistinct, OneOrMany<ResultOrderStep<TResult>> resultOrderSteps);
+    IQueryable<TResult> Apply(IQueryable<T> criteriaSource, bool isDistinct, OneOrMany<OrderExpressionInfo<TResult>> resultOrderSteps);
+    IEnumerable<TResult> Apply(IEnumerable<T> criteriaSource, bool isDistinct, OneOrMany<OrderExpressionInfo<TResult>> resultOrderSteps);
     IQueryable<int> ApplyCount(IQueryable<T> criteriaSource);
     IQueryable<TResult> ApplyGroupProjection(IQueryable<T> criteriaSource);
     IQueryable<TResult> ApplyDistinctCount(IQueryable<T> criteriaSource);
@@ -206,7 +206,7 @@ internal sealed class GroupingStagePlan<T, TKey, TResult> : IGroupByPlan<T, TRes
         return grouped;
     }
 
-    public IQueryable<TResult> Apply(IQueryable<T> criteriaSource, bool isDistinct, OneOrMany<ResultOrderStep<TResult>> resultOrderSteps)
+    public IQueryable<TResult> Apply(IQueryable<T> criteriaSource, bool isDistinct, OneOrMany<OrderExpressionInfo<TResult>> resultOrderSteps)
     {
         var resultSelector = _resultSelector ?? throw new SelectorNotFoundException();
         var grouped = ApplyGroupAndHaving(criteriaSource);
@@ -268,7 +268,7 @@ internal sealed class GroupingStagePlan<T, TKey, TResult> : IGroupByPlan<T, TRes
         return projected;
     }
 
-    public IEnumerable<TResult> Apply(IEnumerable<T> criteriaSource, bool isDistinct, OneOrMany<ResultOrderStep<TResult>> resultOrderSteps)
+    public IEnumerable<TResult> Apply(IEnumerable<T> criteriaSource, bool isDistinct, OneOrMany<OrderExpressionInfo<TResult>> resultOrderSteps)
     {
         var resultSelector = _resultSelector ?? throw new SelectorNotFoundException();
         var keyFunc = _compiledKeySelector ??= KeySelector.Compile();
@@ -375,7 +375,21 @@ internal sealed class GroupingStagePlan<T, TKey, TResult> : IGroupByPlan<T, TRes
 internal static class GroupByHelper
 {
     internal static IGroupByPlan<T, TResult>? GetPlan<T, TResult>(ISpecification<T, TResult> specification)
-        => specification is Specification<T, TResult> spec ? spec.GroupByPlan : null;
+    {
+        if (specification is Specification<T, TResult> { GroupByPlan: { } plan })
+        {
+            return plan;
+        }
+
+        if (specification.IsGrouped)
+        {
+            throw new NotSupportedException(
+                $"Specification '{specification.GetType().Name}' returns IsGrouped = true, but only Query.GroupBy(...) on a Specification<T, TResult> can define a GroupBy. " +
+                "Derive the specification from Specification<T, TResult> and call Query.GroupBy(...), or return IsGrouped = false.");
+        }
+
+        return null;
+    }
 
     internal static void Validate<T, TResult>(ISpecification<T, TResult> specification, IGroupByPlan<T, TResult> plan)
     {

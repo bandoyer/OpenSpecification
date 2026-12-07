@@ -108,6 +108,14 @@ public class PostProcessingActionFailFastTests(TestFactory factory) : Integratio
         public IEnumerable<Country> Evaluate(IEnumerable<Country> entities) => entities;
         IEnumerable<string?> ISpecification<Country, string?>.Evaluate(IEnumerable<Country> entities) => entities.Select(c => c.Name);
         public bool IsSatisfiedBy(Country entity) => true;
+        public bool IsDistinct => false;
+        public IEnumerable<string> IgnoredQueryFilters => [];
+        public PagedResult<Country> EvaluatePaged(IEnumerable<Country> entities, IPagingFilter filter) => throw new NotImplementedException();
+        public PagedResult<Country> EvaluatePaged(IEnumerable<Country> entities, IPagingFilter filter, PaginationSettings settings) => throw new NotImplementedException();
+        public IEnumerable<OrderExpressionInfo<string?>> ResultOrderExpressions => [];
+        public bool IsGrouped => false;
+        PagedResult<string?> ISpecification<Country, string?>.EvaluatePaged(IEnumerable<Country> entities, IPagingFilter filter) => throw new NotImplementedException();
+        PagedResult<string?> ISpecification<Country, string?>.EvaluatePaged(IEnumerable<Country> entities, IPagingFilter filter, PaginationSettings settings) => throw new NotImplementedException();
     }
 
     private sealed class HybridCountryProjectionPostSpec : Specification<Country>, ISpecification<Country, string?>
@@ -116,6 +124,10 @@ public class PostProcessingActionFailFastTests(TestFactory factory) : Integratio
         public Expression<Func<Country, IEnumerable<string?>>>? SelectorMany => null;
         Func<IEnumerable<string?>, IEnumerable<string?>>? ISpecification<Country, string?>.PostProcessingAction => items => items.Reverse();
         IEnumerable<string?> ISpecification<Country, string?>.Evaluate(IEnumerable<Country> entities) => entities.Select(c => c.Name);
+        public IEnumerable<OrderExpressionInfo<string?>> ResultOrderExpressions => [];
+        public bool IsGrouped => false;
+        PagedResult<string?> ISpecification<Country, string?>.EvaluatePaged(IEnumerable<Country> entities, IPagingFilter filter) => throw new NotImplementedException();
+        PagedResult<string?> ISpecification<Country, string?>.EvaluatePaged(IEnumerable<Country> entities, IPagingFilter filter, PaginationSettings settings) => throw new NotImplementedException();
     }
 
     private (TestDbContext Context, SqlCaptureInterceptor Interceptor) CreateCapturedContext()
@@ -164,6 +176,14 @@ public class PostProcessingActionFailFastTests(TestFactory factory) : Integratio
             (nameof(NamedCountryProjectionPostSpec), () => repo.AnyAsync((ISpecification<Country>)projSpec)),
             (nameof(CustomCountryProjectionPostSpec), () => repo.AnyAsync((ISpecification<Country>)customUpcast)),
             (nameof(HybridCountryProjectionPostSpec), () => repo.AnyAsync((ISpecification<Country>)hybridUpcast)),
+            (nameof(NamedCountryProjectionPostSpec), () => repo.CountAsync(projSpec)),
+            (nameof(NamedCountryEntityOnProjectionPostSpec), () => repo.CountAsync(entityOnProj)),
+            (nameof(CustomCountryProjectionPostSpec), () => repo.CountAsync(customUpcast)),
+            (nameof(HybridCountryProjectionPostSpec), () => repo.CountAsync(hybridUpcast)),
+            (nameof(NamedCountryProjectionPostSpec), () => repo.AnyAsync(projSpec)),
+            (nameof(NamedCountryEntityOnProjectionPostSpec), () => repo.AnyAsync(entityOnProj)),
+            (nameof(CustomCountryProjectionPostSpec), () => repo.AnyAsync(customUpcast)),
+            (nameof(HybridCountryProjectionPostSpec), () => repo.AnyAsync(hybridUpcast)),
             (nameof(NamedCountryPostSpec), () => repo.PagedListAsync(entitySpec, filter)),
             (nameof(NamedCountryProjectionPostSpec), () => repo.PagedListAsync(projSpec, filter)),
             (nameof(NamedCountryEntityOnProjectionPostSpec), () => repo.PagedListAsync(entityOnProj, filter)),
@@ -237,6 +257,14 @@ public class PostProcessingActionFailFastTests(TestFactory factory) : Integratio
             (nameof(NamedCountryPostSpec), () => repo.AnyAsync(entitySpec)),
             (nameof(CustomCountryProjectionPostSpec), () => repo.AnyAsync((ISpecification<Country>)customUpcast)),
             (nameof(HybridCountryProjectionPostSpec), () => repo.AnyAsync((ISpecification<Country>)hybridUpcast)),
+            (nameof(NamedCountryProjectionPostSpec), () => repo.CountAsync(projSpec)),
+            (nameof(NamedCountryEntityOnProjectionPostSpec), () => repo.CountAsync(entityOnProj)),
+            (nameof(CustomCountryProjectionPostSpec), () => repo.CountAsync(customUpcast)),
+            (nameof(HybridCountryProjectionPostSpec), () => repo.CountAsync(hybridUpcast)),
+            (nameof(NamedCountryProjectionPostSpec), () => repo.AnyAsync(projSpec)),
+            (nameof(NamedCountryEntityOnProjectionPostSpec), () => repo.AnyAsync(entityOnProj)),
+            (nameof(CustomCountryProjectionPostSpec), () => repo.AnyAsync(customUpcast)),
+            (nameof(HybridCountryProjectionPostSpec), () => repo.AnyAsync(hybridUpcast)),
             (nameof(NamedCountryPostSpec), () => repo.PagedListAsync(entitySpec, filter)),
             (nameof(NamedCountryProjectionPostSpec), () => repo.PagedListAsync(projSpec, filter)),
             (nameof(NamedCountryPostSpec), () => repo.ExecuteDeleteAsync(entitySpec)),
@@ -297,6 +325,14 @@ public class PostProcessingActionFailFastTests(TestFactory factory) : Integratio
             (nameof(NamedCountryPostSpec), () => context.Countries.AnyAsync(entitySpec)),
             (nameof(CustomCountryProjectionPostSpec), () => context.Countries.AnyAsync((ISpecification<Country>)customUpcast)),
             (nameof(HybridCountryProjectionPostSpec), () => context.Countries.AnyAsync((ISpecification<Country>)hybridUpcast)),
+            (nameof(NamedCountryProjectionPostSpec), () => context.Countries.CountAsync(projSpec)),
+            (nameof(NamedCountryEntityOnProjectionPostSpec), () => context.Countries.CountAsync(entityOnProj)),
+            (nameof(CustomCountryProjectionPostSpec), () => context.Countries.CountAsync(customUpcast)),
+            (nameof(HybridCountryProjectionPostSpec), () => context.Countries.CountAsync(hybridUpcast)),
+            (nameof(NamedCountryProjectionPostSpec), () => context.Countries.AnyAsync(projSpec)),
+            (nameof(NamedCountryEntityOnProjectionPostSpec), () => context.Countries.AnyAsync(entityOnProj)),
+            (nameof(CustomCountryProjectionPostSpec), () => context.Countries.AnyAsync(customUpcast)),
+            (nameof(HybridCountryProjectionPostSpec), () => context.Countries.AnyAsync(hybridUpcast)),
             (nameof(NamedCountryPostSpec), () => context.Countries.ToPagedListAsync(entitySpec, filter)),
             (nameof(NamedCountryProjectionPostSpec), () => context.Countries.ToPagedListAsync(projSpec, filter)),
             (nameof(NamedCountryEntityOnProjectionPostSpec), () => context.Countries.ToPagedListAsync(entityOnProj, filter)),

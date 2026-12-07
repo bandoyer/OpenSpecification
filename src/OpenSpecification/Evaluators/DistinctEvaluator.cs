@@ -29,16 +29,16 @@ public class DistinctEvaluator : IEvaluator, IInMemoryEvaluator
         => ShouldApplyEntityDistinct(specification) ? query.Distinct() : query;
 
     internal static bool IsDistinctSpecification<T>(ISpecification<T> specification)
-        => specification is IDistinctSpecification { IsDistinct: true };
+        => specification.IsDistinct;
 
     private static bool ShouldApplyEntityDistinct<T>(ISpecification<T> specification)
     {
         if (specification is Specification<T> spec)
         {
-            return spec.IsDistinct && !spec.IsProjection;
+            return specification.IsDistinct && !spec.IsProjection;
         }
 
-        return specification is IDistinctSpecification { IsDistinct: true }
+        return specification.IsDistinct
             && !_projectionTypes.GetOrAdd(specification.GetType(), static type =>
                 type.GetInterfaces().Any(static i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(ISpecification<,>)));
     }
