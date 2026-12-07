@@ -13,7 +13,7 @@ internal static class EntityUpdateHelper
         if (entry.State == EntityState.Detached)
         {
             entry.State = EntityState.Modified;
-            MarkRootRowOwnedReferencesModified(entry, entry.Metadata, visited: null);
+            MarkRootTableOwnedReferencesModified(entry, GetRootTables(entry.Metadata), visited: null);
         }
         else if (!dbContext.ChangeTracker.AutoDetectChangesEnabled
             && entry.State is EntityState.Unchanged or EntityState.Modified)
@@ -62,17 +62,23 @@ internal static class EntityUpdateHelper
         }
     }
 
-    private static void MarkRootRowOwnedReferencesModified(
+    private static void MarkRootTableOwnedReferencesModified(
         EntityEntry entry,
-        IEntityType rootType,
+        HashSet<ITable>? rootTables,
         HashSet<object>? visited)
     {
         foreach (var reference in entry.References)
         {
             if (reference.Metadata is not INavigation navigation
                 || navigation.IsOnDependent
-                || !navigation.TargetEntityType.IsOwned()
-                || !SharesRootRow(rootType, navigation.TargetEntityType))
+                || !navigation.TargetEntityType.IsOwned())
+            {
+                continue;
+            }
+
+            var targetType = navigation.TargetEntityType;
+            var overlap = ClassifyOwnedTableOverlap(entry.Metadata, targetType, rootTables);
+            if (overlap == OwnedTableOverlap.None)
             {
                 continue;
             }
@@ -85,8 +91,24 @@ internal static class EntityUpdateHelper
                     continue;
                 }
 
-                ownedEntry.State = EntityState.Modified;
-                MarkRootRowOwnedReferencesModified(ownedEntry, rootType, visited);
+                if (overlap == OwnedTableOverlap.All)
+                {
+                    ownedEntry.State = EntityState.Modified;
+                }
+                else
+                {
+                    ownedEntry.State = EntityState.Unchanged;
+                    foreach (var propertyEntry in ownedEntry.Properties)
+                    {
+                        var property = propertyEntry.Metadata;
+                        if (!property.IsPrimaryKey() && MapsOnlyToRootTables(property, rootTables!))
+                        {
+                            propertyEntry.IsModified = true;
+                        }
+                    }
+                }
+
+                MarkRootTableOwnedReferencesModified(ownedEntry, rootTables, visited);
             }
         }
     }
@@ -116,20 +138,103 @@ internal static class EntityUpdateHelper
         }
     }
 
-    private static bool SharesRootRow(IEntityType rootType, IEntityType ownedType)
+    private static HashSet<ITable>? GetRootTables(IEntityType rootType)
     {
-        if (ownedType.IsMappedToJson())
+        HashSet<ITable>? tables = null;
+        foreach (var mapping in rootType.GetTableMappings())
         {
-            return true;
+            tables ??= [];
+            tables.Add(mapping.Table);
         }
 
-        return string.Equals(ownedType.GetTableName(), rootType.GetTableName(), StringComparison.Ordinal)
-            && string.Equals(ownedType.GetSchema(), rootType.GetSchema(), StringComparison.Ordinal);
+        return tables;
+    }
+
+    private static OwnedTableOverlap ClassifyOwnedTableOverlap(
+        IEntityType ownerType,
+        IEntityType ownedType,
+        HashSet<ITable>? rootTables)
+    {
+        if (rootTables is null)
+        {
+            return OwnedTableOverlap.All;
+        }
+
+        if (ownedType.IsMappedToJson())
+        {
+            if (ownerType.IsMappedToJson())
+            {
+                return OwnedTableOverlap.All;
+            }
+
+            var jsonTableName = ownedType.GetTableName();
+            if (jsonTableName is null)
+            {
+                return OwnedTableOverlap.All;
+            }
+
+            var jsonSchema = ownedType.GetSchema();
+            foreach (var table in rootTables)
+            {
+                if (string.Equals(table.Name, jsonTableName, StringComparison.Ordinal)
+                    && string.Equals(table.Schema, jsonSchema, StringComparison.Ordinal))
+                {
+                    return OwnedTableOverlap.All;
+                }
+            }
+
+            return OwnedTableOverlap.None;
+        }
+
+        var anyInRoot = false;
+        var allInRoot = true;
+        var hasMappings = false;
+
+        foreach (var mapping in ownedType.GetTableMappings())
+        {
+            hasMappings = true;
+            if (rootTables.Contains(mapping.Table))
+            {
+                anyInRoot = true;
+            }
+            else
+            {
+                allInRoot = false;
+            }
+        }
+
+        if (!hasMappings || !anyInRoot)
+        {
+            return OwnedTableOverlap.None;
+        }
+
+        return allInRoot ? OwnedTableOverlap.All : OwnedTableOverlap.Partial;
+    }
+
+    private static bool MapsOnlyToRootTables(IProperty property, HashSet<ITable> rootTables)
+    {
+        var hasMapping = false;
+        foreach (var columnMapping in property.GetTableColumnMappings())
+        {
+            hasMapping = true;
+            if (!rootTables.Contains(columnMapping.TableMapping.Table))
+            {
+                return false;
+            }
+        }
+
+        return hasMapping;
     }
 
     private static HashSet<object> CreateVisitedSet(object rootEntity)
     {
-        var visited = new HashSet<object>(ReferenceEqualityComparer.Instance) { rootEntity };
-        return visited;
+        return new HashSet<object>(ReferenceEqualityComparer.Instance) { rootEntity };
+    }
+
+    private enum OwnedTableOverlap
+    {
+        None,
+        Partial,
+        All,
     }
 }

@@ -740,4 +740,217 @@ public class Repository_UpdateTrackingTests(TestFactory factory) : IntegrationTe
             await teardown.Database.EnsureDeletedAsync();
         }
     }
+
+    private class TptBaseDepot
+    {
+        public int Id { get; set; }
+        public string Name { get; set; } = string.Empty;
+        public MultiTableLocation Primary { get; set; } = new();
+    }
+
+    private sealed class TptRegionalDepot : TptBaseDepot
+    {
+        public int Capacity { get; set; }
+        public MultiTableTag Badge { get; set; } = new();
+    }
+
+    private sealed class SplitRootDepot
+    {
+        public int Id { get; set; }
+        public string Name { get; set; } = string.Empty;
+        public string Notes { get; set; } = string.Empty;
+        public MultiTableLocation DetailLocation { get; set; } = new();
+    }
+
+    private sealed class SplitOwnedDepot
+    {
+        public int Id { get; set; }
+        public string Name { get; set; } = string.Empty;
+        public SplitOwnedLocation Primary { get; set; } = new();
+    }
+
+    private sealed class MultiTableLocation
+    {
+        public string Aisle { get; set; } = string.Empty;
+    }
+
+    private sealed class MultiTableTag
+    {
+        public string Color { get; set; } = string.Empty;
+    }
+
+    private sealed class SplitOwnedLocation
+    {
+        public string Aisle { get; set; } = string.Empty;
+        public string ExternalTag { get; set; } = "Old";
+    }
+
+    private sealed class MultiTableOwnedDbContext(DbContextOptions<MultiTableOwnedDbContext> options) : DbContext(options)
+    {
+        public DbSet<TptBaseDepot> TptDepots => Set<TptBaseDepot>();
+        public DbSet<SplitRootDepot> SplitRootDepots => Set<SplitRootDepot>();
+        public DbSet<SplitOwnedDepot> SplitOwnedDepots => Set<SplitOwnedDepot>();
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            modelBuilder.Entity<TptBaseDepot>().UseTptMappingStrategy().ToTable("TptBaseDepots");
+            modelBuilder.Entity<TptBaseDepot>().OwnsOne(d => d.Primary);
+            modelBuilder.Entity<TptRegionalDepot>().ToTable("TptRegionalDepots");
+            modelBuilder.Entity<TptRegionalDepot>().OwnsOne(d => d.Badge);
+
+            modelBuilder.Entity<SplitRootDepot>(b =>
+            {
+                b.ToTable("SplitRootMain");
+                b.SplitToTable("SplitRootDetails", sb =>
+                {
+                    sb.Property(d => d.Notes);
+                });
+                b.OwnsOne(d => d.DetailLocation, o => o.ToTable("SplitRootDetails"));
+            });
+
+            modelBuilder.Entity<SplitOwnedDepot>(b =>
+            {
+                b.ToTable("SplitOwnedMain");
+                b.OwnsOne(d => d.Primary, o =>
+                {
+                    o.SplitToTable("SplitOwnedExtras", sb => sb.Property(l => l.ExternalTag));
+                });
+            });
+        }
+    }
+
+    private sealed class TptDepotRepo(MultiTableOwnedDbContext ctx) : RepositoryBase<TptBaseDepot>(ctx);
+    private sealed class TptDepotFactoryRepo(IDbContextFactory<MultiTableOwnedDbContext> f) : ContextFactoryRepositoryBaseOfT<TptBaseDepot, MultiTableOwnedDbContext>(f);
+    private sealed class SplitRootRepo(MultiTableOwnedDbContext ctx) : RepositoryBase<SplitRootDepot>(ctx);
+    private sealed class SplitRootFactoryRepo(IDbContextFactory<MultiTableOwnedDbContext> f) : ContextFactoryRepositoryBaseOfT<SplitRootDepot, MultiTableOwnedDbContext>(f);
+    private sealed class SplitOwnedRepo(MultiTableOwnedDbContext ctx) : RepositoryBase<SplitOwnedDepot>(ctx);
+    private sealed class SplitOwnedFactoryRepo(IDbContextFactory<MultiTableOwnedDbContext> f) : ContextFactoryRepositoryBaseOfT<SplitOwnedDepot, MultiTableOwnedDbContext>(f);
+
+    private sealed class SimpleMultiTableFactory(DbContextOptions<MultiTableOwnedDbContext> options)
+        : IDbContextFactory<MultiTableOwnedDbContext>
+    {
+        public MultiTableOwnedDbContext CreateDbContext() => new(options);
+    }
+
+    [Fact]
+    public async Task DetachedUpdates_HandleTptInheritance_RootEntitySplitting_AndOwnedSplitToTable()
+    {
+        var baseConn = new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(
+            DbContext.Database.GetConnectionString()!)
+        {
+            InitialCatalog = $"SpecMultiTableOwned_{Guid.NewGuid():N}",
+        };
+
+        var multiOptions = new DbContextOptionsBuilder<MultiTableOwnedDbContext>()
+            .UseSqlServer(baseConn.ConnectionString)
+            .Options;
+
+        await using (var setup = new MultiTableOwnedDbContext(multiOptions))
+        {
+            await setup.Database.EnsureCreatedAsync();
+            setup.TptDepots.AddRange(
+                new TptRegionalDepot { Name = "R1", Capacity = 10, Primary = new() { Aisle = "A1" }, Badge = new() { Color = "Red" } },
+                new TptRegionalDepot { Name = "R2", Capacity = 20, Primary = new() { Aisle = "A2" }, Badge = new() { Color = "Blue" } });
+            setup.SplitRootDepots.AddRange(
+                new SplitRootDepot { Name = "S1", Notes = "N1", DetailLocation = new() { Aisle = "SA1" } },
+                new SplitRootDepot { Name = "S2", Notes = "N2", DetailLocation = new() { Aisle = "SA2" } });
+            setup.SplitOwnedDepots.AddRange(
+                new SplitOwnedDepot { Name = "O1", Primary = new() { Aisle = "OA1", ExternalTag = "Old1" } },
+                new SplitOwnedDepot { Name = "O2", Primary = new() { Aisle = "OA2", ExternalTag = "Old2" } });
+            await setup.SaveChangesAsync();
+        }
+
+        try
+        {
+            var factory = new SimpleMultiTableFactory(multiOptions);
+
+            // 1. TPT inheritance: inherited Primary (base table) and derived Badge (derived table) both persist
+            List<TptRegionalDepot> detachedTpt;
+            await using (var reader = new MultiTableOwnedDbContext(multiOptions))
+            {
+                detachedTpt = await reader.TptDepots.OfType<TptRegionalDepot>().AsNoTracking().OrderBy(d => d.Name).ToListAsync();
+            }
+
+            detachedTpt[0].Name = "R1-Upd";
+            detachedTpt[0].Capacity = 11;
+            detachedTpt[0].Primary.Aisle = "A9";
+            detachedTpt[0].Badge.Color = "Green";
+            await using (var ctx = new MultiTableOwnedDbContext(multiOptions))
+            {
+                await new TptDepotRepo(ctx).UpdateAsync(detachedTpt[0]);
+            }
+
+            detachedTpt[1].Name = "R2-Upd";
+            detachedTpt[1].Primary.Aisle = "A8";
+            detachedTpt[1].Badge.Color = "Gold";
+            await new TptDepotFactoryRepo(factory).UpdateAsync(detachedTpt[1]);
+
+            // 2. Root entity splitting: owned type mapped onto root's split table persists
+            List<SplitRootDepot> detachedSplitRoot;
+            await using (var reader = new MultiTableOwnedDbContext(multiOptions))
+            {
+                detachedSplitRoot = await reader.SplitRootDepots.AsNoTracking().OrderBy(d => d.Name).ToListAsync();
+            }
+
+            detachedSplitRoot[0].Name = "S1-Upd";
+            detachedSplitRoot[0].Notes = "N1-Upd";
+            detachedSplitRoot[0].DetailLocation.Aisle = "SA9";
+            await using (var ctx = new MultiTableOwnedDbContext(multiOptions))
+            {
+                await new SplitRootRepo(ctx).UpdateAsync(detachedSplitRoot[0]);
+            }
+
+            detachedSplitRoot[1].Name = "S2-Upd";
+            detachedSplitRoot[1].DetailLocation.Aisle = "SA8";
+            await new SplitRootFactoryRepo(factory).UpdateAsync(detachedSplitRoot[1]);
+
+            // 3. OwnsOne.SplitToTable: root-table column persists; separate SplitOwnedExtras column is NOT overwritten
+            List<SplitOwnedDepot> detachedSplitOwned;
+            await using (var reader = new MultiTableOwnedDbContext(multiOptions))
+            {
+                detachedSplitOwned = await reader.SplitOwnedDepots.AsNoTracking().OrderBy(d => d.Name).ToListAsync();
+            }
+
+            await using (var writer = new MultiTableOwnedDbContext(multiOptions))
+            {
+                var rowsToBump = await writer.SplitOwnedDepots.OrderBy(d => d.Name).ToListAsync();
+                rowsToBump[0].Primary.ExternalTag = "New1";
+                rowsToBump[1].Primary.ExternalTag = "New2";
+                await writer.SaveChangesAsync();
+            }
+
+            detachedSplitOwned[0].Name = "O1-Upd";
+            detachedSplitOwned[0].Primary.Aisle = "OA9";
+            await using (var ctx = new MultiTableOwnedDbContext(multiOptions))
+            {
+                await new SplitOwnedRepo(ctx).UpdateAsync(detachedSplitOwned[0]);
+            }
+
+            detachedSplitOwned[1].Name = "O2-Upd";
+            detachedSplitOwned[1].Primary.Aisle = "OA8";
+            await new SplitOwnedFactoryRepo(factory).UpdateAsync(detachedSplitOwned[1]);
+
+            // Verify all readbacks from fresh context
+            await using var verify = new MultiTableOwnedDbContext(multiOptions);
+            var tptRows = await verify.TptDepots.OfType<TptRegionalDepot>().AsNoTracking().OrderBy(d => d.Id).ToListAsync();
+            tptRows.Select(r => (r.Name, r.Primary.Aisle, r.Badge.Color)).Should().Equal(
+                ("R1-Upd", "A9", "Green"),
+                ("R2-Upd", "A8", "Gold"));
+
+            var splitRootRows = await verify.SplitRootDepots.AsNoTracking().OrderBy(d => d.Id).ToListAsync();
+            splitRootRows.Select(r => (r.Name, r.Notes, r.DetailLocation.Aisle)).Should().Equal(
+                ("S1-Upd", "N1-Upd", "SA9"),
+                ("S2-Upd", "N2", "SA8"));
+
+            var splitOwnedRows = await verify.SplitOwnedDepots.AsNoTracking().OrderBy(d => d.Id).ToListAsync();
+            splitOwnedRows.Select(r => (r.Name, r.Primary.Aisle, r.Primary.ExternalTag)).Should().Equal(
+                ("O1-Upd", "OA9", "New1"),
+                ("O2-Upd", "OA8", "New2"));
+        }
+        finally
+        {
+            await using var teardown = new MultiTableOwnedDbContext(multiOptions);
+            await teardown.Database.EnsureDeletedAsync();
+        }
+    }
 }
