@@ -1,7 +1,7 @@
 // Drives #72's EF Core 10 named query filter support in IgnoreQueryFilters:
-// 10.x contract surface, selective named filter bypassing across repositories/DbSet/projections/paging,
+// v11 contract surface (#84: IgnoredQueryFilters on ISpecification<T>), selective named filter bypassing across repositories/DbSet/projections/paging,
 // precedence with parameterless IgnoreQueryFilters(), unnamed filters, unknown/wrong-case keys,
-// custom IIgnoredQueryFiltersSpecification, builder validation & failure paths, and In-Memory no-op.
+// custom ISpecification<T>.IgnoredQueryFilters, builder validation & failure paths, and In-Memory no-op.
 using System.Data.Common;
 using System.Linq.Expressions;
 using Microsoft.Data.SqlClient;
@@ -77,10 +77,9 @@ static class NamedQueryFiltersDriver
 
     private static async Task RunContractSurface(DbContextOptions<NamedFiltersContext> options)
     {
-        var ifacePublic = typeof(IIgnoredQueryFiltersSpecification).IsPublic
-            && typeof(IIgnoredQueryFiltersSpecification).GetProperty(nameof(IIgnoredQueryFiltersSpecification.IgnoredQueryFilters))?.PropertyType == typeof(IEnumerable<string>);
+        var sideInterfaceRemoved = typeof(ISpecification<TenantItem>).Assembly.GetType("OpenSpecification.IIgnoredQueryFiltersSpecification") is null;
         var specProp = typeof(Specification<TenantItem>).GetProperty(nameof(Specification<TenantItem>.IgnoredQueryFilters))?.PropertyType == typeof(IEnumerable<string>);
-        var ispecUntouched = typeof(ISpecification<TenantItem>).GetProperty("IgnoredQueryFilters") is null
+        var onInterface = typeof(ISpecification<TenantItem>).GetProperty("IgnoredQueryFilters")?.PropertyType == typeof(IEnumerable<string>)
             && typeof(ISpecification<TenantItem, string>).GetProperty("IgnoredQueryFilters") is null;
 
         var methods = typeof(SpecificationBuilderExtensions)
@@ -113,12 +112,12 @@ static class NamedQueryFiltersDriver
             && !s5.IgnoreQueryFilters && s5.IgnoredQueryFilters.SequenceEqual(["SoftDelete"])
             && !s6.IgnoreQueryFilters && s6.IgnoredQueryFilters.SequenceEqual(["SoftDelete", "MultiTenant"]);
 
-        // Custom ISpecification<T> without IIgnoredQueryFiltersSpecification compiles and runs
+        // Custom ISpecification<T> with no ignored filters compiles and runs
         await using var db = new NamedFiltersContext(options);
         var plainCustom = new PlainCustomSpec();
         var plainCount = await db.TenantItems.WithSpecification(plainCustom).CountAsync();
 
-        Console.WriteLine($"contract-surface: iface={ifacePublic}; prop={specProp}; untouched={ispecUntouched}; namedOverloads={namedOverloadsCount}; overloadsOk={overloadsOk}; plainCustomCount={plainCount}");
+        Console.WriteLine($"contract-surface: sideInterfaceRemoved={sideInterfaceRemoved}; prop={specProp}; onInterface={onInterface}; namedOverloads={namedOverloadsCount}; overloadsOk={overloadsOk}; plainCustomCount={plainCount}");
     }
 
     private static async Task RunSelectiveFilters(DbContextOptions<NamedFiltersContext> options)
@@ -429,11 +428,15 @@ class PlainCustomSpec : ISpecification<TenantItem>
     public bool IgnoreAutoIncludes => false;
     public IEnumerable<TenantItem> Evaluate(IEnumerable<TenantItem> entities) => entities;
     public bool IsSatisfiedBy(TenantItem entity) => true;
+    public bool IsDistinct => false;
+    public virtual IEnumerable<string> IgnoredQueryFilters => [];
+    public PagedResult<TenantItem> EvaluatePaged(IEnumerable<TenantItem> entities, IPagingFilter filter) => throw new NotSupportedException();
+    public PagedResult<TenantItem> EvaluatePaged(IEnumerable<TenantItem> entities, IPagingFilter filter, PaginationSettings settings) => throw new NotSupportedException();
 }
 
-sealed class CustomNamedFiltersSpec(IEnumerable<string> keys) : PlainCustomSpec, IIgnoredQueryFiltersSpecification
+sealed class CustomNamedFiltersSpec(IEnumerable<string> keys) : PlainCustomSpec
 {
-    public IEnumerable<string> IgnoredQueryFilters => keys;
+    public override IEnumerable<string> IgnoredQueryFilters => keys;
 }
 
 sealed class SqlCaptureInterceptor : DbCommandInterceptor

@@ -108,6 +108,14 @@ public class PostProcessingActionFailFastTests(TestFactory factory) : Integratio
         public IEnumerable<Country> Evaluate(IEnumerable<Country> entities) => entities;
         IEnumerable<string?> ISpecification<Country, string?>.Evaluate(IEnumerable<Country> entities) => entities.Select(c => c.Name);
         public bool IsSatisfiedBy(Country entity) => true;
+        public bool IsDistinct => false;
+        public IEnumerable<string> IgnoredQueryFilters => [];
+        public PagedResult<Country> EvaluatePaged(IEnumerable<Country> entities, IPagingFilter filter) => throw new NotImplementedException();
+        public PagedResult<Country> EvaluatePaged(IEnumerable<Country> entities, IPagingFilter filter, PaginationSettings settings) => throw new NotImplementedException();
+        public IEnumerable<OrderExpressionInfo<string?>> ResultOrderExpressions => [];
+        public bool IsGrouped => false;
+        PagedResult<string?> ISpecification<Country, string?>.EvaluatePaged(IEnumerable<Country> entities, IPagingFilter filter) => throw new NotImplementedException();
+        PagedResult<string?> ISpecification<Country, string?>.EvaluatePaged(IEnumerable<Country> entities, IPagingFilter filter, PaginationSettings settings) => throw new NotImplementedException();
     }
 
     private sealed class HybridCountryProjectionPostSpec : Specification<Country>, ISpecification<Country, string?>
@@ -116,6 +124,10 @@ public class PostProcessingActionFailFastTests(TestFactory factory) : Integratio
         public Expression<Func<Country, IEnumerable<string?>>>? SelectorMany => null;
         Func<IEnumerable<string?>, IEnumerable<string?>>? ISpecification<Country, string?>.PostProcessingAction => items => items.Reverse();
         IEnumerable<string?> ISpecification<Country, string?>.Evaluate(IEnumerable<Country> entities) => entities.Select(c => c.Name);
+        public IEnumerable<OrderExpressionInfo<string?>> ResultOrderExpressions => [];
+        public bool IsGrouped => false;
+        PagedResult<string?> ISpecification<Country, string?>.EvaluatePaged(IEnumerable<Country> entities, IPagingFilter filter) => throw new NotImplementedException();
+        PagedResult<string?> ISpecification<Country, string?>.EvaluatePaged(IEnumerable<Country> entities, IPagingFilter filter, PaginationSettings settings) => throw new NotImplementedException();
     }
 
     private (TestDbContext Context, SqlCaptureInterceptor Interceptor) CreateCapturedContext()

@@ -19,7 +19,7 @@ public class IgnoreQueryFiltersEvaluator : IEvaluator
             return query.IgnoreQueryFilters();
         }
 
-        if (specification is IIgnoredQueryFiltersSpecification { IgnoredQueryFilters: { } filterKeys })
+        if (specification.IgnoredQueryFilters is { } filterKeys)
         {
             if (ReferenceEquals(filterKeys, Enumerable.Empty<string>()))
             {

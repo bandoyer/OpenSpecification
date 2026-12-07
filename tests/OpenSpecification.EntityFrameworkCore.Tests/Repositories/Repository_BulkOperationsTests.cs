@@ -1,3 +1,4 @@
+using OpenSpecification.Paging;
 using System.Data.Common;
 using System.Linq.Expressions;
 using System.Threading;
@@ -406,6 +407,12 @@ public class Repository_BulkOperationsTests(TestFactory factory) : IntegrationTe
         Func<IEnumerable<Company>, IEnumerable<Company>>? ISpecification<Company>.PostProcessingAction => null;
         IEnumerable<Company> ISpecification<Company>.Evaluate(IEnumerable<Company> entities) => entities;
         bool ISpecification<Company>.IsSatisfiedBy(Company entity) => true;
+        PagedResult<Company> ISpecification<Company>.EvaluatePaged(IEnumerable<Company> entities, IPagingFilter filter) => throw new NotImplementedException();
+        PagedResult<Company> ISpecification<Company>.EvaluatePaged(IEnumerable<Company> entities, IPagingFilter filter, PaginationSettings settings) => throw new NotImplementedException();
+        public IEnumerable<OrderExpressionInfo<string?>> ResultOrderExpressions => [];
+        public bool IsGrouped => false;
+        PagedResult<string?> ISpecification<Company, string?>.EvaluatePaged(IEnumerable<Company> entities, IPagingFilter filter) => throw new NotImplementedException();
+        PagedResult<string?> ISpecification<Company, string?>.EvaluatePaged(IEnumerable<Company> entities, IPagingFilter filter, PaginationSettings settings) => throw new NotImplementedException();
     }
 
     private sealed class CustomProjectionCountrySpec : Specification<Country>, ISpecification<Country, string?>
@@ -414,6 +421,10 @@ public class Repository_BulkOperationsTests(TestFactory factory) : IntegrationTe
         public Expression<Func<Country, IEnumerable<string?>>>? SelectorMany => null;
         public new Func<IEnumerable<string?>, IEnumerable<string?>>? PostProcessingAction => null;
         public new IEnumerable<string?> Evaluate(IEnumerable<Country> entities) => entities.Select(x => x.Name);
+        public IEnumerable<OrderExpressionInfo<string?>> ResultOrderExpressions => [];
+        public bool IsGrouped => false;
+        PagedResult<string?> ISpecification<Country, string?>.EvaluatePaged(IEnumerable<Country> entities, IPagingFilter filter) => throw new NotImplementedException();
+        PagedResult<string?> ISpecification<Country, string?>.EvaluatePaged(IEnumerable<Country> entities, IPagingFilter filter, PaginationSettings settings) => throw new NotImplementedException();
     }
 
     private sealed class TrackingRepository<T>(TestDbContext context) : RepositoryBase<T>(context) where T : class

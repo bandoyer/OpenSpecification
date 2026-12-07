@@ -223,7 +223,7 @@ public class Repository_NamedQueryFiltersTests(TestFactory factory) : Integratio
     private sealed class TenantItemFactoryRepository(IDbContextFactory<NamedFiltersDbContext> dbContextFactory)
         : ContextFactoryRepositoryBaseOfT<TenantItem, NamedFiltersDbContext>(dbContextFactory);
 
-    private sealed class CustomNamedFiltersSpec(IEnumerable<string> keys) : ISpecification<TenantItem>, IIgnoredQueryFiltersSpecification
+    private sealed class CustomNamedFiltersSpec(IEnumerable<string> keys) : ISpecification<TenantItem>
     {
         public Dictionary<string, object> Items { get; } = [];
         public IEnumerable<WhereExpressionInfo<TenantItem>> WhereExpressions => [];
@@ -244,5 +244,8 @@ public class Repository_NamedQueryFiltersTests(TestFactory factory) : Integratio
         public IEnumerable<string> IgnoredQueryFilters => keys;
         public IEnumerable<TenantItem> Evaluate(IEnumerable<TenantItem> entities) => entities;
         public bool IsSatisfiedBy(TenantItem entity) => true;
+        public bool IsDistinct => false;
+        public PagedResult<TenantItem> EvaluatePaged(IEnumerable<TenantItem> entities, IPagingFilter filter) => throw new NotImplementedException();
+        public PagedResult<TenantItem> EvaluatePaged(IEnumerable<TenantItem> entities, IPagingFilter filter, PaginationSettings settings) => throw new NotImplementedException();
     }
 }

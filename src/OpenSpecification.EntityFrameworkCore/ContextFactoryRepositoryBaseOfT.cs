@@ -141,6 +141,32 @@ public abstract class ContextFactoryRepositoryBaseOfT<TEntity, TContext> : IRepo
         return await dbContext.Set<TEntity>().AnyAsync(cancellationToken);
     }
 
+    /// <inheritdoc/>
+    /// <remarks>
+    /// Specifications defining a <c>PostProcessingAction</c> throw <see cref="NotSupportedException"/> before creating a
+    /// context or executing SQL.
+    /// </remarks>
+    public virtual async Task<int> CountAsync<TResult>(ISpecification<TEntity, TResult> specification, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(specification);
+        PostProcessingGuard.EnsureNotSet(specification, nameof(CountAsync));
+        await using var dbContext = _dbContextFactory.CreateDbContext();
+        return await PagedQuery.CountAsync(ApplySpecification(specification, dbContext, SpecificationEvaluationStage.CriteriaOnly), specification, cancellationToken);
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// Specifications defining a <c>PostProcessingAction</c> throw <see cref="NotSupportedException"/> before creating a
+    /// context or executing SQL.
+    /// </remarks>
+    public virtual async Task<bool> AnyAsync<TResult>(ISpecification<TEntity, TResult> specification, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(specification);
+        PostProcessingGuard.EnsureNotSet(specification, nameof(AnyAsync));
+        await using var dbContext = _dbContextFactory.CreateDbContext();
+        return await PagedQuery.AnyAsync(ApplySpecification(specification, dbContext, SpecificationEvaluationStage.CriteriaOnly), specification, cancellationToken);
+    }
+
     /// <summary>
     /// Counts the entities that match the <paramref name="specification"/>'s criteria, then returns the page of them that
     /// <paramref name="filter"/> asks for, with the page's details. An out-of-range page or page size is clamped to the

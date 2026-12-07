@@ -476,7 +476,7 @@ public class InMemorySpecificationEvaluatorPagedTests
     }
 
     [Fact]
-    public void EvaluatePaged_RespectsDerivedEvaluator_AndRejectsForeignIInMemorySpecificationEvaluator()
+    public void EvaluatePaged_RespectsDerivedEvaluator_AndRoutesToForeignIInMemorySpecificationEvaluator()
     {
         List<Customer> data = [new(1, "A", "xy", "G1"), new(2, "B", "xy", "G2"), new(3, "C", "xy", "G1")];
         var filter = new PagingFilter { Page = 1, PageSize = 10 };
@@ -486,13 +486,14 @@ public class InMemorySpecificationEvaluatorPagedTests
         derivedResult.Items.Select(x => x.Id).Should().Equal(1, 3);
         derivedResult.Pagination.TotalItems.Should().Be(2);
 
+        // An evaluator that doesn't derive from InMemorySpecificationEvaluator gets both overloads of each EvaluatePaged.
         var foreignEntitySpec = new ForeignEvaluatorEntitySpec();
-        Action entityAction = () => foreignEntitySpec.EvaluatePaged(data, filter);
-        entityAction.Should().Throw<NotSupportedException>();
+        foreignEntitySpec.EvaluatePaged(data, filter).Pagination.Page.Should().Be(ForeignEvaluator.MarkerPage);
+        foreignEntitySpec.EvaluatePaged(data, filter, PaginationSettings.Default).Pagination.PageSize.Should().Be(ForeignEvaluator.MarkerSettingsPageSize);
 
         var foreignProjSpec = new ForeignEvaluatorProjectionSpec();
-        Action projAction = () => foreignProjSpec.EvaluatePaged(data, filter);
-        projAction.Should().Throw<NotSupportedException>();
+        foreignProjSpec.EvaluatePaged(data, filter).Pagination.Page.Should().Be(ForeignEvaluator.MarkerPage);
+        foreignProjSpec.EvaluatePaged(data, filter, PaginationSettings.Default).Pagination.PageSize.Should().Be(ForeignEvaluator.MarkerSettingsPageSize);
     }
 
     [Fact]
@@ -713,6 +714,18 @@ public class InMemorySpecificationEvaluatorPagedTests
     {
         public IEnumerable<TResult> Evaluate<T, TResult>(IEnumerable<T> source, ISpecification<T, TResult> specification) => [];
         public IEnumerable<T> Evaluate<T>(IEnumerable<T> source, ISpecification<T> specification) => [];
+
+        public const int MarkerPage = 42;
+        public const int MarkerSettingsPageSize = 7;
+
+        public PagedResult<TResult> EvaluatePaged<T, TResult>(IEnumerable<T> source, ISpecification<T, TResult> specification, IPagingFilter filter)
+            => new([], new Pagination(MarkerPage, 1, 0, 0, false, false));
+        public PagedResult<TResult> EvaluatePaged<T, TResult>(IEnumerable<T> source, ISpecification<T, TResult> specification, IPagingFilter filter, PaginationSettings settings)
+            => new([], new Pagination(1, MarkerSettingsPageSize, 0, 0, false, false));
+        public PagedResult<T> EvaluatePaged<T>(IEnumerable<T> source, ISpecification<T> specification, IPagingFilter filter)
+            => new([], new Pagination(MarkerPage, 1, 0, 0, false, false));
+        public PagedResult<T> EvaluatePaged<T>(IEnumerable<T> source, ISpecification<T> specification, IPagingFilter filter, PaginationSettings settings)
+            => new([], new Pagination(1, MarkerSettingsPageSize, 0, 0, false, false));
     }
 
     private sealed class ForeignEvaluatorEntitySpec : Specification<Customer>

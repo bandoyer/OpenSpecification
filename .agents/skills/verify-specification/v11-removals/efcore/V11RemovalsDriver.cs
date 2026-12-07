@@ -11,6 +11,7 @@ using System.Reflection;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using OpenSpecification;
+using OpenSpecification.Paging;
 using OpenSpecification.EntityFrameworkCore;
 
 const string Catalog = "VerifySpecificationV11RemovalsEFCore";
@@ -363,4 +364,8 @@ sealed class CustomSingleItemSpec(string code) : ISpecification<Item>
     public bool IgnoreAutoIncludes => false;
     public IEnumerable<Item> Evaluate(IEnumerable<Item> entities) => entities.Where(x => x.Code == code);
     public bool IsSatisfiedBy(Item entity) => entity.Code == code;
+    public bool IsDistinct => false;
+    public IEnumerable<string> IgnoredQueryFilters => [];
+    public PagedResult<Item> EvaluatePaged(IEnumerable<Item> entities, IPagingFilter filter) => throw new NotImplementedException();
+    public PagedResult<Item> EvaluatePaged(IEnumerable<Item> entities, IPagingFilter filter, PaginationSettings settings) => throw new NotImplementedException();
 }
