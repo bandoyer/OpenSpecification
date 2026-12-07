@@ -296,13 +296,16 @@ async Task VerifyFailuresAsync()
             outcome = $"unexpected {ex.GetType().Name}: {ex.Message}";
         }
 
+        // Read the call's SQL count before AllCountryRowsAsync sends its own query.
+        var commands = sql.Commands.Count;
+        var contexts = factory.Created - createdBefore;
         var rows = await AllCountryRowsAsync();
         var pass = outcome.StartsWith(typeof(TException).Name + ":", StringComparison.Ordinal)
-            && sql.Commands.Count == 0 && factory.Created == createdBefore && rows == before;
-        Console.WriteLine($"{(pass ? "PASS" : "FAIL")} {label}: {outcome} | {sql.Commands.Count} SQL commands | {factory.Created - createdBefore} contexts | {rows} rows");
+            && commands == 0 && contexts == 0 && rows == before;
+        Console.WriteLine($"{(pass ? "PASS" : "FAIL")} {label}: {outcome} | {commands} SQL commands | {contexts} contexts | {rows} rows");
         if (!pass)
         {
-            failures.Add($"{label}: {outcome}, sql={sql.Commands.Count}, contexts={factory.Created - createdBefore}, rows={rows} (expected {before})");
+            failures.Add($"{label}: {outcome}, sql={commands}, contexts={contexts}, rows={rows} (expected {before})");
         }
     }
 
@@ -505,6 +508,7 @@ public sealed class Country
     public string Continent { get; set; } = "";
     public int TenantId { get; set; }
     public List<City> Cities { get; set; } = [];
+    public override string ToString() => Name;
 }
 
 public sealed class City
