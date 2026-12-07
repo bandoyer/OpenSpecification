@@ -19,7 +19,7 @@ Verifies the immutable per-builder chain-discarding state machines across two TL
 
 ## Coverage record
 
-**Sync commit:** `aca29b6759a8b350dc24785114abbbf2a14f6491`
+**Sync commit:** `996e610d19152d3534e958cab2012f3e0c06bdb4`
 
 Move the sync commit forward only after confirming that `spec/BuilderChains.tla` and `spec/ResultOrderChains.tla` still describe every file below at the new commit (run `/maintain-formal-verification-skill` after changes that skipped this skill).
 
@@ -44,7 +44,7 @@ Move the sync commit forward only after confirming that `spec/BuilderChains.tla`
 Before running, check whether covered code moved or changed since the sync commit:
 
 ```bash
-git diff aca29b6759a8b350dc24785114abbbf2a14f6491..HEAD -- \
+git diff 996e610d19152d3534e958cab2012f3e0c06bdb4..HEAD -- \
   src/OpenSpecification/Specification.cs \
   src/OpenSpecification/Builders/SpecificationBuilder.cs \
   src/OpenSpecification/Builders/IncludableSpecificationBuilder.cs \
@@ -83,7 +83,7 @@ Run through skillflow's `bin/sandbox` inside a skillflow run.
 
 **Always read every TLA+ result with the `/statechart` skill**, pointing it at `spec/BuilderChains.tla` (`BuilderChains.cfg` or `LinearChains.cfg`, `BuilderChains.view.mjs`) and `spec/ResultOrderChains.tla` (`ResultOrderChains.cfg` or `LinearResultOrderChains.cfg`, `ResultOrderChains.view.mjs`). `/statechart` prints each broken invariant's shortest path in plain words and draws the statechart when the model fits its 500-state budget.
 
-## Current status at sync commit `aca29b6`
+## Current status at sync commit `996e610`
 
 - **`BuilderChains.tla` `full` (`BuilderChains.cfg`): PASSES** (490 distinct states, 14,154 transitions; `TypeOK`, `NoOrphanContinuation`, `NoSilentDrop`, and `NoDeadlock` all hold).
 - **`BuilderChains.tla` `linear` (`LinearChains.cfg`): PASSES** (8 distinct states, 45 transitions; `TypeOK`, `NoOrphanContinuation`, `NoSilentDrop`, and `NoDeadlock` all hold).

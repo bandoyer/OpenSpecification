@@ -14,7 +14,7 @@
 \*   - src/OpenSpecification/Internals/ResultOrderPlan.cs (consumer of _resultOrderSteps)
 \*   - src/OpenSpecification/Internals/GroupByPlan.cs (consumer of _resultOrderSteps in grouped Apply)
 \*
-\* Sync commit: aca29b6759a8b350dc24785114abbbf2a14f6491
+\* Sync commit: 996e610d19152d3534e958cab2012f3e0c06bdb4
 \*
 \* Models:
 \* 1. Staged projection entry via Select / SelectMany (projStage: "none" -> "projected"), including
