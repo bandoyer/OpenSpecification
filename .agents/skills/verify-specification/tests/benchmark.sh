@@ -4,12 +4,13 @@
 # back from saved runs in benchmark-reports/: #6's report with allocations, #4's `SingleSearch | NA | NA` report, #6's
 # first run, which BenchmarkDotNet rejected for an IQueryable return and which wrote only a log, and #7's same-process
 # comparison. Both failures exited 0. The [pr] suite in skillflow.toml runs it.
-# Usage: benchmark.sh [<helper>], where the helper defaults to ../bin/verify; prints one line per case, exits 1 on a
-# failure.
+# Usage: benchmark.sh [<helper> [<git ref>]], where the helper defaults to ../bin/verify and the ref defaults to HEAD;
+# prints one line per case, exits 1 on a failure.
 set -uo pipefail
 
 HERE=$(cd "$(dirname "$(realpath "${BASH_SOURCE[0]}")")" && pwd)
 V=${1:-$HERE/../bin/verify}
+REF=${2:-HEAD}
 SAVED=$HERE/benchmark-reports
 SCRATCH=$(mktemp -d /tmp/verify-specification-benchmark.XXXXXX)
 export VERIFY_SPECIFICATION_SCRATCH=$SCRATCH
@@ -21,7 +22,7 @@ failed=0
 pass() { echo "ok: $1"; }
 fail() { echo "FAIL: $1"; failed=1; }
 
-TREE=$("$V" tree HEAD) || { echo "FAIL: verify tree HEAD"; exit 1; }
+TREE=$("$V" tree "$REF") || { echo "FAIL: verify tree $REF"; exit 1; }
 RESULTS=$WORKLOAD/results-$(basename "$TREE")
 echo '// The workload; the stand-in dotnet never builds it.' > "$WORKLOAD/Program.cs"
 
@@ -84,8 +85,11 @@ else
     fail "a results folder the helper didn't make: exit $status, output: ${out//$'\n'/ | }"
 fi
 
-# Compare mode, with the tree's AsNoTrackingEvaluator.cs as the base's file to compile in.
-echo "Evaluators/AsNoTrackingEvaluator.cs" > "$WORKLOAD/base-files"
+# Compare mode, reading the shared executable example's base-files (benchmark-example/base-files).
+EXAMPLE=$HERE/../benchmark-example
+cp "$EXAMPLE/base-files" "$WORKLOAD/base-files"
+BASE_FILE=$(head -1 "$WORKLOAD/base-files")
+[[ -n $BASE_FILE ]] || { echo "FAIL: $EXAMPLE/base-files is empty"; exit 1; }
 COMPARED=$WORKLOAD/compare-$(basename "$TREE")-$(basename "$TREE")
 SAME_PROCESS=$SAVED/order-evaluator-same-process-report-github.md
 compare() {
@@ -113,7 +117,7 @@ BRANCH_LIBRARY=$("$V" library "$TREE")
 check_copy() {
     local case=$1 base=$2 base_library copy problems= names name
     base_library=$("$V" library "$base")
-    copy=$SCRATCH/consumers/compare-$(basename "$base")-$(basename "$TREE")/MergeBase/Evaluators/AsNoTrackingEvaluator.cs
+    copy=$SCRATCH/consumers/compare-$(basename "$base")-$(basename "$TREE")/MergeBase/$BASE_FILE
     grep -q $'\xEF\xBB\xBF' "$copy" && problems+=" a byte order mark;"
     grep -q '^global using ' "$copy" && problems+=" a global using;"
     names=$(grep -o 'global using [A-Za-z0-9_.]*;' "$base/src/$base_library.EntityFrameworkCore/GlobalUsings.cs" | sed 's/^global using //; s/;$//')
@@ -127,7 +131,7 @@ check_copy() {
     if [[ -z $problems ]]; then
         pass "$case"
     else
-        fail "$case: the copy of the base's AsNoTrackingEvaluator.cs has$problems"
+        fail "$case: the copy of the base's $BASE_FILE has$problems"
     fi
 }
 check_copy "compare copies the base's file in with the provider's usings, in the namespace MergeBase" "$TREE"
@@ -164,6 +168,19 @@ if [[ $status -ne 0 && $out == *refused* ]]; then
     pass "a base file that climbs out of the provider is refused"
 else
     fail "a base file that climbs out: exit $status, output: ${out//$'\n'/ | }"
+fi
+
+# Real dotnet execution of the shared benchmark-example/ compare workload on DEFAULT_FRAMEWORK.
+# Catches BenchmarkDotNet runtime/TFM incompatibilities (e.g. 0.15.2 crashing on net11.0 at 1b85e94)
+# and uncompilable base-files examples (e.g. IncludeEvaluator.cs referencing core internals).
+REAL_WORKLOAD=$(mktemp -d /tmp/verify-specification-benchmark-real.XXXXXX)
+trap 'rm -rf -- "$SCRATCH" "$STANDIN" "$WORKLOAD" "$REAL_WORKLOAD"' EXIT
+cp "$EXAMPLE/Program.cs" "$EXAMPLE/base-files" "$REAL_WORKLOAD/"
+out=$("$V" benchmark compare "$TREE" "$TREE" "$REAL_WORKLOAD" NoTracking 2>&1) && status=0 || status=$?
+if [[ $status -eq 0 ]] && grep -qE '^compare NoTracking: allocated .+, then .+; Ratio [0-9]+(\.[0-9]+)?, RatioSD [0-9]+(\.[0-9]+)?$' <<<"$out"; then
+    pass "real dotnet runs benchmark-example compare on $FRAMEWORK and prints allocations, Ratio, and RatioSD"
+else
+    fail "real dotnet benchmark-example compare failed: exit $status, output: ${out//$'\n'/ | }"
 fi
 
 exit $failed
