@@ -82,7 +82,7 @@ var small = spec.EvaluatePaged(heroes, filter, new PaginationSettings(5, 20));
 var fromEvaluator = InMemorySpecificationEvaluator.Default.EvaluatePaged(heroes, spec, filter);
 ```
 
-`EvaluatePaged` follows the same paging rules as EF Core: it refuses specifications with `Skip > 0` or `Take >= 0` (including group-level `Skip`/`Take`), clamps out-of-range pages and sizes via `Pagination.Create`, ignores `PostProcessingAction` (both entity-level and projection-level), and supports `Where`, `Search`, `OrderBy`, `OrderByResult`, `Distinct()`, `Select`, `SelectMany`, and `GroupBy`. It enumerates the input sequence once per call (and projects only the returned page's items for plain `Select`). `ISpecification<T>`, `ISpecification<T, TResult>`, and `IInMemorySpecificationEvaluator` remain unchanged; a `Specification<T>` subclass whose overridden `Evaluator` does not inherit from `InMemorySpecificationEvaluator` throws `NotSupportedException`.
+`EvaluatePaged` follows the same paging rules as EF Core: it refuses specifications with `Skip > 0` or `Take >= 0` (including group-level `Skip`/`Take`) with `ArgumentException`, rejects specifications with entity-level or projection-level `PostProcessingAction` with `NotSupportedException` before enumerating the source, clamps out-of-range pages and sizes via `Pagination.Create`, and supports `Where`, `Search`, `OrderBy`, `OrderByResult`, `Distinct()`, `Select`, `SelectMany`, and `GroupBy`. It enumerates the input sequence once per call (and projects only the returned page's items for plain `Select`). `ISpecification<T>`, `ISpecification<T, TResult>`, and `IInMemorySpecificationEvaluator` remain unchanged; a `Specification<T>` subclass whose overridden `Evaluator` does not inherit from `InMemorySpecificationEvaluator` throws `NotSupportedException`.
 
 ## A filter from a web request
 
@@ -133,6 +133,6 @@ See [Distinct](../features/distinct.md) and [GroupBy](../features/groupby.md) fo
 ## What a paged query leaves out
 
 - The count evaluates the criteria only, such as `Where`, `Search`, and entity-level `Distinct()`, as `CountAsync` does (and `GroupBy`/`Having`/projection `Distinct` where applicable on `ISpecification<T, TResult>`). The page query applies the rest of the specification too, such as `Include`, `OrderBy`, and `AsNoTracking`.
-- `PostProcessingAction` is ignored, so the page agrees with the count. See [PostProcessingAction](../features/postprocessingaction.md).
+- Specifications with an entity-level or projection-level `PostProcessingAction` throw `NotSupportedException` up front (0 SQL / 0 enumeration), since post-processing cannot be applied consistently across count and page queries. See [PostProcessingAction](../features/postprocessingaction.md).
 - A specification with its own `Skip` (`> 0`) or `Take` (`>= 0`) — including group-level `Skip` or `Take` on a `GroupBy` specification — throws `ArgumentException`, since the filter sets the page.
 - The count and the page are two queries. A row added or removed between them shows in the page but not in the count.

@@ -14,7 +14,7 @@ public class Extensions_BulkOperations(TestFactory factory) : IntegrationTest(fa
     }
 
     [Fact]
-    public async Task ExecuteDeleteAsync_DeletesMatchingRowsWithFullSpecificationAndIgnoresPostProcessing()
+    public async Task ExecuteDeleteAsync_DeletesMatchingRowsWithFullSpecificationAndRejectsPostProcessing()
     {
         await SeedRangeAsync<Country>([
             new() { Name = "Item-1", No = 1, IsDeleted = false },
@@ -23,19 +23,23 @@ public class Extensions_BulkOperations(TestFactory factory) : IntegrationTest(fa
             new() { Name = "SoftDeleted", No = 4, IsDeleted = true },
         ]);
 
-        var postCalled = false;
+        var postSpec = new Specification<Country>();
+        postSpec.Query
+            .Where(x => x.Name!.StartsWith("Item-"))
+            .PostProcessingAction(items => items);
+        Func<Task> postAct = () => DbContext.Countries.ExecuteDeleteAsync(postSpec);
+        await postAct.Should().ThrowAsync<NotSupportedException>();
+
         var spec = new Specification<Country>();
         spec.Query
             .Where(x => x.Name!.StartsWith("Item-"))
             .OrderBy(x => x.No)
             .Skip(1)
-            .Take(1)
-            .PostProcessingAction(items => { postCalled = true; return items; });
+            .Take(1);
 
         var affected = await DbContext.Countries.ExecuteDeleteAsync(spec);
 
         affected.Should().Be(1);
-        postCalled.Should().BeFalse();
         DbContext.ChangeTracker.Entries().Should().BeEmpty();
         (await ReadAllCountriesFreshAsync()).Select(x => x.Name).Should().Equal("Item-1", "Item-3", "SoftDeleted");
 
@@ -48,7 +52,7 @@ public class Extensions_BulkOperations(TestFactory factory) : IntegrationTest(fa
     }
 
     [Fact]
-    public async Task ExecuteUpdateAsync_UpdatesMatchingRowsWithFullSpecificationAndIgnoresPostProcessing()
+    public async Task ExecuteUpdateAsync_UpdatesMatchingRowsWithFullSpecificationAndRejectsPostProcessing()
     {
         await SeedRangeAsync<Country>([
             new() { Name = "Item-1", No = 1, IsDeleted = false },
@@ -57,14 +61,19 @@ public class Extensions_BulkOperations(TestFactory factory) : IntegrationTest(fa
             new() { Name = "SoftDeleted", No = 4, IsDeleted = true },
         ]);
 
-        var postCalled = false;
+        var postSpec = new Specification<Country>();
+        postSpec.Query
+            .Where(x => x.Name!.StartsWith("Item-"))
+            .PostProcessingAction(items => items);
+        Func<Task> postAct = () => DbContext.Countries.ExecuteUpdateAsync(postSpec, s => s.SetProperty(x => x.No, 99));
+        await postAct.Should().ThrowAsync<NotSupportedException>();
+
         var spec = new Specification<Country>();
         spec.Query
             .Where(x => x.Name!.StartsWith("Item-"))
             .OrderBy(x => x.No)
             .Skip(1)
-            .Take(2)
-            .PostProcessingAction(items => { postCalled = true; return items; });
+            .Take(2);
 
         var affected = await DbContext.Countries.ExecuteUpdateAsync(spec, s =>
         {
@@ -73,7 +82,6 @@ public class Extensions_BulkOperations(TestFactory factory) : IntegrationTest(fa
         });
 
         affected.Should().Be(2);
-        postCalled.Should().BeFalse();
         DbContext.ChangeTracker.Entries().Should().BeEmpty();
 
         var restoreSpec = new Specification<Country>();

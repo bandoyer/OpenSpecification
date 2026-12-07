@@ -218,17 +218,13 @@ public class Repository_GroupByTests(TestFactory factory) : IntegrationTest(fact
         var list = await repo.ListAsync(spec);
         var dbSetList = await DbContext.Countries.ToListAsync(spec);
         var dbSetEnum = (await DbContext.Countries.ToEnumerableAsync(spec)).ToList();
-        var first = await repo.FirstOrDefaultAsync(spec);
-        var single = await repo.SingleOrDefaultAsync(spec);
-        var streamed = new List<string?>();
-        await foreach (var item in repo.AsAsyncEnumerable(spec)) streamed.Add(item);
 
         list.Should().Equal("POST:Grp-B");
         dbSetList.Should().Equal("POST:Grp-B");
         dbSetEnum.Should().Equal("POST:Grp-B");
-        first.Should().Be("Grp-B");
-        single.Should().Be("Grp-B");
-        streamed.Should().Equal("Grp-B");
+        await repo.Invoking(r => r.FirstOrDefaultAsync(spec)).Should().ThrowAsync<NotSupportedException>();
+        await repo.Invoking(r => r.SingleOrDefaultAsync(spec)).Should().ThrowAsync<NotSupportedException>();
+        repo.Invoking(r => _ = r.AsAsyncEnumerable(spec)).Should().Throw<NotSupportedException>();
     }
 
     [Fact]
@@ -636,15 +632,23 @@ public class Repository_GroupByTests(TestFactory factory) : IntegrationTest(fact
         skipZeroPage.Pagination.TotalItems.Should().Be(3);
         skipZeroPage.Items.Should().Equal("Austin", "Dallas");
 
-        // Ordered grouped spec with PostProcessingAction (must be ignored by paging).
+        // Ordered grouped spec (paging rejects PostProcessingAction in v11).
         var orderedSpec = new Specification<Store, string>();
         orderedSpec.Query
             .GroupBy(s => new { s.CompanyId, s.City })
             .OrderByDescending(g => g.Count())
             .ThenBy(g => g.Key.CompanyId)
             .ThenBy(g => g.Key.City)
+            .Select(g => $"{g.Key.CompanyId}:{g.Key.City}");
+
+        var orderedPostSpec = new Specification<Store, string>();
+        orderedPostSpec.Query
+            .GroupBy(s => new { s.CompanyId, s.City })
+            .OrderByDescending(g => g.Count())
             .Select(g => $"{g.Key.CompanyId}:{g.Key.City}")
             .PostProcessingAction(items => items.Reverse());
+        await repo.Invoking(r => r.PagedListAsync(orderedPostSpec, new PagingFilter { Page = 1, PageSize = 2 }))
+            .Should().ThrowAsync<NotSupportedException>();
 
         var p1 = await repo.PagedListAsync(orderedSpec, new PagingFilter { Page = 1, PageSize = 2 });
         var p2 = await repo.PagedListAsync(orderedSpec, new PagingFilter { Page = 2, PageSize = 2 });
@@ -723,8 +727,7 @@ public class Repository_GroupByTests(TestFactory factory) : IntegrationTest(fact
         distinctSpec.Query
             .GroupBy(s => new { s.CompanyId, s.City })
             .Select(g => g.Count())
-            .Distinct()
-            .PostProcessingAction(items => items.Select(x => x * 100));
+            .Distinct();
 
         var pDistRepo = await repo.PagedListAsync(distinctSpec, new PagingFilter { Page = 1, PageSize = 2 });
         var pDistFactory = await factoryRepo.PagedListAsync(distinctSpec, new PagingFilter { Page = 2, PageSize = 2 });
@@ -788,8 +791,15 @@ public class Repository_GroupByTests(TestFactory factory) : IntegrationTest(fact
             .GroupBy(c => c.Name, g => g.Key!)
             .PostProcessingAction(items => items.Select(x => $"POST:{x}"));
         (await countryRepo.ListAsync(singleResultSpec)).Should().Equal("POST:Grp-B");
-        (await countryRepo.FirstOrDefaultAsync(singleResultSpec)).Should().Be("Grp-B");
-        (await countryRepo.SingleOrDefaultAsync(singleResultSpec)).Should().Be("Grp-B");
+        await countryRepo.Invoking(r => r.FirstOrDefaultAsync(singleResultSpec)).Should().ThrowAsync<NotSupportedException>();
+        await countryRepo.Invoking(r => r.SingleOrDefaultAsync(singleResultSpec)).Should().ThrowAsync<NotSupportedException>();
+
+        var singleResultNoPost = new Specification<Country, string>();
+        singleResultNoPost.Query
+            .Where(c => c.Name == "Grp-B")
+            .GroupBy(c => c.Name, g => g.Key!);
+        (await countryRepo.FirstOrDefaultAsync(singleResultNoPost)).Should().Be("Grp-B");
+        (await countryRepo.SingleOrDefaultAsync(singleResultNoPost)).Should().Be("Grp-B");
 
         var compositeSpec = new Specification<Store, StoreAggregate>();
         compositeSpec.Query.GroupBy(

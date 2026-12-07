@@ -300,7 +300,7 @@ public class InMemorySpecificationEvaluatorPagedTests
     }
 
     [Fact]
-    public void EvaluatePaged_IgnoresPostProcessingAction_AcrossAllShapes()
+    public void EvaluatePaged_ThrowsNotSupportedException_GivenPostProcessingAction_AcrossAllShapes()
     {
         List<Customer> data = Enumerable.Range(1, 10).Select(i => new Customer(i, $"C{i:00}", "xy", $"G{(i - 1) % 3 + 1}")).ToList();
 
@@ -309,9 +309,8 @@ public class InMemorySpecificationEvaluatorPagedTests
             .OrderBy(x => x.Id)
             .PostProcessingAction(_ => throw new InvalidOperationException("Entity post-processing must not run"));
 
-        var entityPage = entitySpec.EvaluatePaged(data, new PagingFilter { Page = 2, PageSize = 3 });
-        entityPage.Items.Select(x => x.Id).Should().Equal(4, 5, 6);
-        entityPage.Pagination.TotalItems.Should().Be(10);
+        Action entityAct = () => entitySpec.EvaluatePaged(data, new PagingFilter { Page = 2, PageSize = 3 });
+        entityAct.Should().Throw<NotSupportedException>().WithMessage("*PostProcessingAction*EvaluatePaged*");
 
         var selectSpec = new Specification<Customer, string>();
         ((Specification<Customer>)selectSpec).Query.PostProcessingAction(_ => throw new InvalidOperationException("Entity post-processing must not run"));
@@ -320,9 +319,8 @@ public class InMemorySpecificationEvaluatorPagedTests
             .PostProcessingAction(_ => throw new InvalidOperationException("Projection post-processing must not run"))
             .Select(x => x.FirstName);
 
-        var selectPage = selectSpec.EvaluatePaged(data, new PagingFilter { Page = 2, PageSize = 3 });
-        selectPage.Items.Should().Equal("C04", "C05", "C06");
-        selectPage.Pagination.TotalItems.Should().Be(10);
+        Action selectAct = () => selectSpec.EvaluatePaged(data, new PagingFilter { Page = 2, PageSize = 3 });
+        selectAct.Should().Throw<NotSupportedException>().WithMessage("*PostProcessingAction*EvaluatePaged*");
 
         var distinctOrderResultSpec = new Specification<Customer, string>();
         ((Specification<Customer>)distinctOrderResultSpec).Query.PostProcessingAction(_ => throw new InvalidOperationException("Entity post-processing must not run"));
@@ -332,9 +330,8 @@ public class InMemorySpecificationEvaluatorPagedTests
             .Select(x => x.Group);
         distinctOrderResultSpec.Query.OrderByResult(g => g);
 
-        var distinctPage = distinctOrderResultSpec.EvaluatePaged(data, new PagingFilter { Page = 1, PageSize = 2 });
-        distinctPage.Items.Should().Equal("G1", "G2");
-        distinctPage.Pagination.TotalItems.Should().Be(3);
+        Action distinctAct = () => distinctOrderResultSpec.EvaluatePaged(data, new PagingFilter { Page = 1, PageSize = 2 });
+        distinctAct.Should().Throw<NotSupportedException>().WithMessage("*PostProcessingAction*EvaluatePaged*");
 
         var groupSpec = new Specification<Customer, string>();
         groupSpec.Query
@@ -343,9 +340,8 @@ public class InMemorySpecificationEvaluatorPagedTests
             .Select(g => g.Key)
             .PostProcessingAction(_ => throw new InvalidOperationException("Group post-processing must not run"));
 
-        var groupPage = groupSpec.EvaluatePaged(data, new PagingFilter { Page = 1, PageSize = 2 });
-        groupPage.Items.Should().Equal("G1", "G2");
-        groupPage.Pagination.TotalItems.Should().Be(3);
+        Action groupAct = () => groupSpec.EvaluatePaged(data, new PagingFilter { Page = 1, PageSize = 2 });
+        groupAct.Should().Throw<NotSupportedException>().WithMessage("*PostProcessingAction*EvaluatePaged*");
     }
 
     [Fact]

@@ -179,7 +179,7 @@ Across EF Core and In-Memory, a grouped specification evaluates in this order:
 6. Post-group `Distinct()` (when enabled)
 7. Post-select `OrderBy` / `OrderByDescending` / `ThenBy` / `ThenByDescending` (or shared `OrderByResult`)
 8. Group `Skip` / `Take` (`Skip(0)` is omitted on `IQueryable`; `Take(0)` returns empty)
-9. `PostProcessingAction` (only on list-returning methods: `ListAsync`, `ToListAsync`, `ToEnumerableAsync`, and `InMemorySpecificationEvaluator.Evaluate`)
+9. `PostProcessingAction` (projection-level only, on list-returning methods: `ListAsync`, `ToListAsync`, `ToEnumerableAsync`, and `InMemorySpecificationEvaluator.Evaluate`; unsupported execution paths and entity-level `PostProcessingAction` fail fast with `NotSupportedException`)
 
 Pre-group `Include` and other non-criteria evaluators are not applied when evaluating a grouped specification. `IsSatisfiedBy(entity)` validates entity-level `Where` and `Search` criteria only and ignores `GroupBy`, `Having`, and `Distinct`.
 

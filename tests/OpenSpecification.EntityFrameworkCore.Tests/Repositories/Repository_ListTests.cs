@@ -213,20 +213,17 @@ public class Repository_ListTests(TestFactory factory) : IntegrationTest(factory
     }
 
     [Fact]
-    public async Task AsAsyncEnumerable_IgnoresPostProcessingAction_GivenProjectionSpec()
+    public async Task AsAsyncEnumerable_ThrowsNotSupportedException_GivenProjectionSpecWithPostProcessingAction()
     {
         await SeedCountriesAsync();
         var repo = new Repository<Country>(DbContext);
         var spec = NamesStartingWithB();
         spec.Query.PostProcessingAction(items => items.Take(1));
 
-        var names = new List<string?>();
-        await foreach (var name in repo.AsAsyncEnumerable(spec))
-        {
-            names.Add(name);
-        }
+        Action act = () => _ = repo.AsAsyncEnumerable(spec);
 
-        names.Should().Equal("b1", "b2", "b3");
+        act.Should().Throw<NotSupportedException>()
+            .WithMessage("*PostProcessingAction*AsAsyncEnumerable*");
     }
 
     [Fact]

@@ -49,6 +49,7 @@ public class InMemorySpecificationEvaluator : IInMemorySpecificationEvaluator
     {
         if (GroupByHelper.GetPlan(specification) is { } groupByPlan)
         {
+            PostProcessingGuard.EnsureEntityActionNotSet(specification, nameof(Evaluate));
             GroupByHelper.Validate(specification, groupByPlan);
 
             var criteriaSource = EvaluateStage(source, specification, SpecificationEvaluationStage.CriteriaOnly);
@@ -110,18 +111,19 @@ public class InMemorySpecificationEvaluator : IInMemorySpecificationEvaluator
     /// <para>
     /// <see cref="Pagination.TotalItems"/> counts the rows the pages hold: one per matching entity for <c>Select</c>,
     /// flattened rows for <c>SelectMany</c>, deduplicated projected values when <c>Distinct</c> is enabled, and surviving
-    /// (or distinct projected) groups for <c>GroupBy</c>. Both entity-level and projection-level <c>PostProcessingAction</c>
-    /// delegates are ignored so the page agrees with the total count, matching the EF Core provider.
+    /// (or distinct projected) groups for <c>GroupBy</c>. Specifications with an entity-level or projection-level
+    /// <c>PostProcessingAction</c> throw <see cref="NotSupportedException"/> before enumerating the source.
     /// </para>
     /// </summary>
     /// <typeparam name="T">The type of the entity.</typeparam>
     /// <typeparam name="TResult">The type of the projected result.</typeparam>
     /// <param name="source">The enumerable source.</param>
-    /// <param name="specification">The specification to evaluate. It cannot define <c>Skip</c> (&gt; 0) or <c>Take</c> (&gt;= 0), including group-level <c>Skip</c> or <c>Take</c>.</param>
+    /// <param name="specification">The specification to evaluate. It cannot define <c>Skip</c> (&gt; 0) or <c>Take</c> (&gt;= 0), including group-level <c>Skip</c> or <c>Take</c>, nor a <c>PostProcessingAction</c>.</param>
     /// <param name="filter">The page and page size requested.</param>
     /// <returns>The page's projected items and pagination details.</returns>
     /// <exception cref="ArgumentNullException">If <paramref name="source"/>, <paramref name="specification"/>, or <paramref name="filter"/> is null.</exception>
     /// <exception cref="ArgumentException">If <paramref name="specification"/> defines <c>Skip</c> (&gt; 0) or <c>Take</c> (&gt;= 0), including group-level <c>Skip</c> or <c>Take</c>.</exception>
+    /// <exception cref="NotSupportedException">If <paramref name="specification"/> defines an entity-level or projection-level <c>PostProcessingAction</c>.</exception>
     /// <remarks>Uses <see cref="PaginationSettings.Default"/> for the default page size and limit.</remarks>
     public virtual PagedResult<TResult> EvaluatePaged<T, TResult>(IEnumerable<T> source, ISpecification<T, TResult> specification, IPagingFilter filter)
         => EvaluatePaged(source, specification, filter, PaginationSettings.Default);
@@ -131,26 +133,28 @@ public class InMemorySpecificationEvaluator : IInMemorySpecificationEvaluator
     /// <para>
     /// <see cref="Pagination.TotalItems"/> counts the rows the pages hold: one per matching entity for <c>Select</c>,
     /// flattened rows for <c>SelectMany</c>, deduplicated projected values when <c>Distinct</c> is enabled, and surviving
-    /// (or distinct projected) groups for <c>GroupBy</c>. Both entity-level and projection-level <c>PostProcessingAction</c>
-    /// delegates are ignored so the page agrees with the total count, matching the EF Core provider.
+    /// (or distinct projected) groups for <c>GroupBy</c>. Specifications with an entity-level or projection-level
+    /// <c>PostProcessingAction</c> throw <see cref="NotSupportedException"/> before enumerating the source.
     /// </para>
     /// </summary>
     /// <typeparam name="T">The type of the entity.</typeparam>
     /// <typeparam name="TResult">The type of the projected result.</typeparam>
     /// <param name="source">The enumerable source.</param>
-    /// <param name="specification">The specification to evaluate. It cannot define <c>Skip</c> (&gt; 0) or <c>Take</c> (&gt;= 0), including group-level <c>Skip</c> or <c>Take</c>.</param>
+    /// <param name="specification">The specification to evaluate. It cannot define <c>Skip</c> (&gt; 0) or <c>Take</c> (&gt;= 0), including group-level <c>Skip</c> or <c>Take</c>, nor a <c>PostProcessingAction</c>.</param>
     /// <param name="filter">The page and page size requested.</param>
     /// <param name="settings">The default page size and the page size limit.</param>
     /// <returns>The page's projected items and pagination details.</returns>
     /// <exception cref="ArgumentNullException">If <paramref name="source"/>, <paramref name="specification"/>, <paramref name="filter"/>, or <paramref name="settings"/> is null.</exception>
     /// <exception cref="ArgumentException">If <paramref name="specification"/> defines <c>Skip</c> (&gt; 0) or <c>Take</c> (&gt;= 0), including group-level <c>Skip</c> or <c>Take</c>.</exception>
+    /// <exception cref="NotSupportedException">If <paramref name="specification"/> defines an entity-level or projection-level <c>PostProcessingAction</c>.</exception>
     public virtual PagedResult<TResult> EvaluatePaged<T, TResult>(IEnumerable<T> source, ISpecification<T, TResult> specification, IPagingFilter filter, PaginationSettings settings)
     {
         _ = source ?? throw new ArgumentNullException(nameof(source));
-        specification.EnsurePageable(filter, settings);
+        specification.EnsurePageable(filter, settings, nameof(EvaluatePaged));
 
         if (GroupByHelper.GetPlan(specification) is { } groupByPlan)
         {
+            PostProcessingGuard.EnsureEntityActionNotSet(specification, nameof(Evaluate));
             GroupByHelper.Validate(specification, groupByPlan);
 
             var criteriaSource = EvaluateStage(source, specification, SpecificationEvaluationStage.CriteriaOnly);
@@ -190,17 +194,17 @@ public class InMemorySpecificationEvaluator : IInMemorySpecificationEvaluator
     /// <summary>
     /// Evaluates the specification against an in-memory sequence and returns the requested page and its pagination details.
     /// <para>
-    /// <see cref="ISpecification{T}.PostProcessingAction"/> is ignored so the page agrees with the total count, matching
-    /// the EF Core provider.
+    /// Specifications that define <see cref="ISpecification{T}.PostProcessingAction"/> throw <see cref="NotSupportedException"/> before enumerating the source.
     /// </para>
     /// </summary>
     /// <typeparam name="T">The type of the entity.</typeparam>
     /// <param name="source">The enumerable source.</param>
-    /// <param name="specification">The specification to evaluate. It cannot define <c>Skip</c> (&gt; 0) or <c>Take</c> (&gt;= 0).</param>
+    /// <param name="specification">The specification to evaluate. It cannot define <c>Skip</c> (&gt; 0) or <c>Take</c> (&gt;= 0), nor a <c>PostProcessingAction</c>.</param>
     /// <param name="filter">The page and page size requested.</param>
     /// <returns>The page's items and pagination details.</returns>
     /// <exception cref="ArgumentNullException">If <paramref name="source"/>, <paramref name="specification"/>, or <paramref name="filter"/> is null.</exception>
     /// <exception cref="ArgumentException">If <paramref name="specification"/> defines <c>Skip</c> (&gt; 0) or <c>Take</c> (&gt;= 0).</exception>
+    /// <exception cref="NotSupportedException">If <paramref name="specification"/> defines a <c>PostProcessingAction</c>.</exception>
     /// <remarks>Uses <see cref="PaginationSettings.Default"/> for the default page size and limit.</remarks>
     public virtual PagedResult<T> EvaluatePaged<T>(IEnumerable<T> source, ISpecification<T> specification, IPagingFilter filter)
         => EvaluatePaged(source, specification, filter, PaginationSettings.Default);
@@ -208,22 +212,22 @@ public class InMemorySpecificationEvaluator : IInMemorySpecificationEvaluator
     /// <summary>
     /// Evaluates the specification against an in-memory sequence and returns the requested page and its pagination details.
     /// <para>
-    /// <see cref="ISpecification{T}.PostProcessingAction"/> is ignored so the page agrees with the total count, matching
-    /// the EF Core provider.
+    /// Specifications that define <see cref="ISpecification{T}.PostProcessingAction"/> throw <see cref="NotSupportedException"/> before enumerating the source.
     /// </para>
     /// </summary>
     /// <typeparam name="T">The type of the entity.</typeparam>
     /// <param name="source">The enumerable source.</param>
-    /// <param name="specification">The specification to evaluate. It cannot define <c>Skip</c> (&gt; 0) or <c>Take</c> (&gt;= 0).</param>
+    /// <param name="specification">The specification to evaluate. It cannot define <c>Skip</c> (&gt; 0) or <c>Take</c> (&gt;= 0), nor a <c>PostProcessingAction</c>.</param>
     /// <param name="filter">The page and page size requested.</param>
     /// <param name="settings">The default page size and the page size limit.</param>
     /// <returns>The page's items and pagination details.</returns>
     /// <exception cref="ArgumentNullException">If <paramref name="source"/>, <paramref name="specification"/>, <paramref name="filter"/>, or <paramref name="settings"/> is null.</exception>
     /// <exception cref="ArgumentException">If <paramref name="specification"/> defines <c>Skip</c> (&gt; 0) or <c>Take</c> (&gt;= 0).</exception>
+    /// <exception cref="NotSupportedException">If <paramref name="specification"/> defines a <c>PostProcessingAction</c>.</exception>
     public virtual PagedResult<T> EvaluatePaged<T>(IEnumerable<T> source, ISpecification<T> specification, IPagingFilter filter, PaginationSettings settings)
     {
         _ = source ?? throw new ArgumentNullException(nameof(source));
-        specification.EnsurePageable(filter, settings);
+        specification.EnsurePageable(filter, settings, nameof(EvaluatePaged));
 
         var query = EvaluateStage(source, specification, SpecificationEvaluationStage.Full);
         return SlicePage(query, filter, settings);

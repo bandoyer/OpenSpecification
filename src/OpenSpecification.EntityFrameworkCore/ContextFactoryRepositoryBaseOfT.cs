@@ -33,6 +33,8 @@ public abstract class ContextFactoryRepositoryBaseOfT<TEntity, TContext> : IRepo
     /// <inheritdoc/>
     public async Task<TEntity?> FirstOrDefaultAsync(ISpecification<TEntity> specification, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(specification);
+        PostProcessingGuard.EnsureNotSet(specification, nameof(FirstOrDefaultAsync));
         await using var dbContext = _dbContextFactory.CreateDbContext();
         return await ApplySpecification(specification, dbContext).FirstOrDefaultAsync(cancellationToken);
     }
@@ -40,6 +42,8 @@ public abstract class ContextFactoryRepositoryBaseOfT<TEntity, TContext> : IRepo
     /// <inheritdoc/>
     public async Task<TResult?> FirstOrDefaultAsync<TResult>(ISpecification<TEntity, TResult> specification, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(specification);
+        PostProcessingGuard.EnsureNotSet(specification, nameof(FirstOrDefaultAsync));
         await using var dbContext = _dbContextFactory.CreateDbContext();
         return await ApplySpecification(specification, dbContext).FirstOrDefaultAsync(cancellationToken);
     }
@@ -47,6 +51,8 @@ public abstract class ContextFactoryRepositoryBaseOfT<TEntity, TContext> : IRepo
     /// <inheritdoc/>
     public async Task<TEntity?> SingleOrDefaultAsync(ISpecification<TEntity> specification, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(specification);
+        PostProcessingGuard.EnsureNotSet(specification, nameof(SingleOrDefaultAsync));
         await using var dbContext = _dbContextFactory.CreateDbContext();
         return await ApplySpecification(specification, dbContext).SingleOrDefaultAsync(cancellationToken);
     }
@@ -55,6 +61,8 @@ public abstract class ContextFactoryRepositoryBaseOfT<TEntity, TContext> : IRepo
     public async Task<TResult?> SingleOrDefaultAsync<TResult>(ISpecification<TEntity, TResult> specification,
       CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(specification);
+        PostProcessingGuard.EnsureNotSet(specification, nameof(SingleOrDefaultAsync));
         await using var dbContext = _dbContextFactory.CreateDbContext();
         return await ApplySpecification(specification, dbContext).SingleOrDefaultAsync(cancellationToken);
     }
@@ -69,6 +77,7 @@ public abstract class ContextFactoryRepositoryBaseOfT<TEntity, TContext> : IRepo
     /// <inheritdoc/>
     public async Task<List<TEntity>> ListAsync(ISpecification<TEntity> specification, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(specification);
         await using var dbContext = _dbContextFactory.CreateDbContext();
         var queryResult = await ApplySpecification(specification, dbContext).ToListAsync(cancellationToken);
 
@@ -80,6 +89,8 @@ public abstract class ContextFactoryRepositoryBaseOfT<TEntity, TContext> : IRepo
     /// <inheritdoc/>
     public async Task<List<TResult>> ListAsync<TResult>(ISpecification<TEntity, TResult> specification, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(specification);
+        PostProcessingGuard.EnsureEntityActionNotSet(specification, nameof(ListAsync));
         await using var dbContext = _dbContextFactory.CreateDbContext();
         var queryResult = await ApplySpecification(specification, dbContext).ToListAsync(cancellationToken);
 
@@ -91,6 +102,8 @@ public abstract class ContextFactoryRepositoryBaseOfT<TEntity, TContext> : IRepo
     /// <inheritdoc/>
     public async Task<int> CountAsync(ISpecification<TEntity> specification, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(specification);
+        PostProcessingGuard.EnsureNotSet(specification, nameof(CountAsync));
         await using var dbContext = _dbContextFactory.CreateDbContext();
         return await ApplySpecification(specification, dbContext, SpecificationEvaluationStage.CriteriaOnly).CountAsync(cancellationToken);
     }
@@ -105,6 +118,8 @@ public abstract class ContextFactoryRepositoryBaseOfT<TEntity, TContext> : IRepo
     /// <inheritdoc/>
     public async Task<bool> AnyAsync(ISpecification<TEntity> specification, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(specification);
+        PostProcessingGuard.EnsureNotSet(specification, nameof(AnyAsync));
         await using var dbContext = _dbContextFactory.CreateDbContext();
         return await ApplySpecification(specification, dbContext, SpecificationEvaluationStage.CriteriaOnly).AnyAsync(cancellationToken);
     }
@@ -121,11 +136,11 @@ public abstract class ContextFactoryRepositoryBaseOfT<TEntity, TContext> : IRepo
     /// <paramref name="filter"/> asks for, with the page's details. An out-of-range page or page size is clamped to the
     /// pages that exist, as <see cref="Pagination.Create"/> says.
     /// <para>
-    /// The count evaluates the criteria only, as CountAsync does. The page applies the rest of the specification too,
-    /// except its PostProcessingAction, which a paged query ignores so the page agrees with the count.
+    /// The count evaluates the criteria only, as CountAsync does. The page applies the rest of the specification too.
+    /// Specifications defining a <c>PostProcessingAction</c> throw <see cref="NotSupportedException"/> before creating a context or executing SQL.
     /// </para>
     /// </summary>
-    /// <param name="specification">The encapsulated query logic. It can't have Skip or Take, since the filter sets the page.</param>
+    /// <param name="specification">The encapsulated query logic. It can't have Skip, Take, or a PostProcessingAction.</param>
     /// <param name="filter">The page and page size the caller asks for.</param>
     /// <param name="cancellationToken">A <see cref="CancellationToken" /> to observe while waiting for the task to complete.</param>
     /// <returns>
@@ -133,10 +148,11 @@ public abstract class ContextFactoryRepositoryBaseOfT<TEntity, TContext> : IRepo
     /// </returns>
     /// <exception cref="ArgumentNullException">If <paramref name="specification"/> or <paramref name="filter"/> is null.</exception>
     /// <exception cref="ArgumentException">If <paramref name="specification"/> has Skip or Take.</exception>
+    /// <exception cref="NotSupportedException">If <paramref name="specification"/> defines a <c>PostProcessingAction</c>.</exception>
     /// <remarks>The default page size and the page size limit are <see cref="PaginationSettings"/>'s.</remarks>
     public async Task<PagedResult<TEntity>> PagedListAsync(ISpecification<TEntity> specification, IPagingFilter filter, CancellationToken cancellationToken = default)
     {
-        specification.EnsurePageable(filter, PaginationSettings);
+        specification.EnsurePageable(filter, PaginationSettings, nameof(PagedListAsync));
         await using var dbContext = _dbContextFactory.CreateDbContext();
         return await PagedQuery.ToPagedResultAsync(ApplySpecification(specification, dbContext, SpecificationEvaluationStage.CriteriaOnly), ApplySpecification(specification, dbContext), filter, PaginationSettings, cancellationToken);
     }
@@ -149,11 +165,12 @@ public abstract class ContextFactoryRepositoryBaseOfT<TEntity, TContext> : IRepo
     /// The count evaluates the criteria only, as CountAsync does, and counts one result per entity for a Select. For a
     /// SelectMany, it counts the flattened results; for a GroupBy, it counts the surviving groups; and when Distinct is
     /// enabled it counts the distinct projected results, which are what the pages hold. The page applies the rest of the
-    /// specification too, except its PostProcessingAction, which a paged query ignores so the page agrees with the count.
+    /// specification too. Specifications defining an entity-level or projection-level <c>PostProcessingAction</c> throw
+    /// <see cref="NotSupportedException"/> before creating a context or executing SQL.
     /// </para>
     /// </summary>
     /// <typeparam name="TResult">The type of the value returned by the projection.</typeparam>
-    /// <param name="specification">The encapsulated query logic. It can't have Skip or Take, since the filter sets the page.</param>
+    /// <param name="specification">The encapsulated query logic. It can't have Skip, Take, or a PostProcessingAction.</param>
     /// <param name="filter">The page and page size the caller asks for.</param>
     /// <param name="cancellationToken">A <see cref="CancellationToken" /> to observe while waiting for the task to complete.</param>
     /// <returns>
@@ -161,10 +178,11 @@ public abstract class ContextFactoryRepositoryBaseOfT<TEntity, TContext> : IRepo
     /// </returns>
     /// <exception cref="ArgumentNullException">If <paramref name="specification"/> or <paramref name="filter"/> is null.</exception>
     /// <exception cref="ArgumentException">If <paramref name="specification"/> has Skip or Take.</exception>
+    /// <exception cref="NotSupportedException">If <paramref name="specification"/> defines an entity-level or projection-level <c>PostProcessingAction</c>.</exception>
     /// <remarks>The default page size and the page size limit are <see cref="PaginationSettings"/>'s.</remarks>
     public async Task<PagedResult<TResult>> PagedListAsync<TResult>(ISpecification<TEntity, TResult> specification, IPagingFilter filter, CancellationToken cancellationToken = default)
     {
-        specification.EnsurePageable(filter, PaginationSettings);
+        specification.EnsurePageable(filter, PaginationSettings, nameof(PagedListAsync));
         await using var dbContext = _dbContextFactory.CreateDbContext();
         return await PagedQuery.ToPagedResultAsync(ApplySpecification(specification, dbContext, SpecificationEvaluationStage.CriteriaOnly), ApplySpecification(specification, dbContext), specification, filter, PaginationSettings, cancellationToken);
     }
@@ -174,6 +192,7 @@ public abstract class ContextFactoryRepositoryBaseOfT<TEntity, TContext> : IRepo
     {
         // Here, since the iterator below runs nothing until the caller enumerates.
         ArgumentNullException.ThrowIfNull(specification);
+        PostProcessingGuard.EnsureNotSet(specification, nameof(AsAsyncEnumerable));
         return AsAsyncEnumerableCore(dbContext => ApplySpecification(specification, dbContext), default);
     }
 
@@ -182,6 +201,7 @@ public abstract class ContextFactoryRepositoryBaseOfT<TEntity, TContext> : IRepo
     {
         // Here, since the iterator below runs nothing until the caller enumerates.
         ArgumentNullException.ThrowIfNull(specification);
+        PostProcessingGuard.EnsureNotSet(specification, nameof(AsAsyncEnumerable));
         return AsAsyncEnumerableCore(dbContext => ApplySpecification(specification, dbContext), default);
     }
 
@@ -219,21 +239,50 @@ public abstract class ContextFactoryRepositoryBaseOfT<TEntity, TContext> : IRepo
         return entities;
     }
 
-    /// <inheritdoc/>
+    /// <summary>
+    /// Updates the root <paramref name="entity"/> in the database using a fresh <typeparamref name="TContext"/> created
+    /// and disposed for this call, without traversing navigation properties.
+    /// <para>
+    /// Marks only the root entity <see cref="EntityState.Modified"/> (<c>dbContext.Entry(entity).State = EntityState.Modified</c>);
+    /// reachable reference and collection navigation entities are not attached or modified.
+    /// </para>
+    /// </summary>
+    /// <param name="entity">The detached root entity to update.</param>
+    /// <param name="cancellationToken">A <see cref="CancellationToken"/> to observe while waiting for the task to complete.</param>
+    /// <returns>The number of state entries written to the database.</returns>
+    /// <exception cref="ArgumentNullException">If <paramref name="entity"/> is <see langword="null"/>.</exception>
     public async Task<int> UpdateAsync(TEntity entity, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(entity);
         await using var dbContext = _dbContextFactory.CreateDbContext();
-        dbContext.Set<TEntity>().Update(entity);
+        EntityUpdateHelper.StageUpdate(dbContext, entity);
 
         var result = await SaveChangesAsync(dbContext, cancellationToken);
         return result;
     }
 
-    /// <inheritdoc/>
+    /// <summary>
+    /// Updates the given detached root <paramref name="entities"/> in the database using a fresh <typeparamref name="TContext"/>
+    /// created and disposed for this call, without traversing navigation properties.
+    /// <para>
+    /// Marks only each root entity <see cref="EntityState.Modified"/> (<c>dbContext.Entry(entity).State = EntityState.Modified</c>);
+    /// reachable reference and collection navigation entities are not attached or modified.
+    /// </para>
+    /// </summary>
+    /// <param name="entities">The detached root entities to update.</param>
+    /// <param name="cancellationToken">A <see cref="CancellationToken"/> to observe while waiting for the task to complete.</param>
+    /// <returns>The number of state entries written to the database.</returns>
+    /// <exception cref="ArgumentNullException">If <paramref name="entities"/> is <see langword="null"/> or contains a <see langword="null"/> element.</exception>
     public async Task<int> UpdateRangeAsync(IEnumerable<TEntity> entities, CancellationToken cancellationToken = default)
     {
+        var validated = EntityUpdateHelper.ValidateUpdateRange(entities);
+        if (validated.Count == 0)
+        {
+            return 0;
+        }
+
         await using var dbContext = _dbContextFactory.CreateDbContext();
-        dbContext.Set<TEntity>().UpdateRange(entities);
+        EntityUpdateHelper.StageUpdateRange(dbContext, validated);
 
         var result = await SaveChangesAsync(dbContext, cancellationToken);
         return result;
@@ -262,6 +311,8 @@ public abstract class ContextFactoryRepositoryBaseOfT<TEntity, TContext> : IRepo
     /// <inheritdoc/>
     public async Task<int> DeleteRangeAsync(ISpecification<TEntity> specification, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(specification);
+        PostProcessingGuard.EnsureNotSet(specification, nameof(DeleteRangeAsync));
         await using var dbContext = _dbContextFactory.CreateDbContext();
         var query = ApplySpecification(specification, dbContext);
         dbContext.Set<TEntity>().RemoveRange(query);
@@ -276,7 +327,8 @@ public abstract class ContextFactoryRepositoryBaseOfT<TEntity, TContext> : IRepo
     /// entities into the change tracker.
     /// <para>
     /// Evaluates the full specification (including <c>Where</c>, <c>Search</c>, <c>OrderBy</c>, <c>Skip</c>, <c>Take</c>,
-    /// <c>IgnoreQueryFilters</c>, and <c>TagWith</c>) and ignores <c>PostProcessingAction</c>.
+    /// <c>IgnoreQueryFilters</c>, and <c>TagWith</c>). Specifications defining a <c>PostProcessingAction</c> throw
+    /// <see cref="NotSupportedException"/> before creating a context or executing SQL.
     /// </para>
     /// </summary>
     /// <param name="specification">The encapsulated query logic.</param>
@@ -285,11 +337,12 @@ public abstract class ContextFactoryRepositoryBaseOfT<TEntity, TContext> : IRepo
     /// A task that represents the asynchronous operation. The task result contains the total number of rows deleted in the database.
     /// </returns>
     /// <exception cref="ArgumentNullException">If <paramref name="specification" /> is <see langword="null" />.</exception>
-    /// <exception cref="NotSupportedException">If <paramref name="specification" /> is a projection specification (<see cref="ISpecification{T, TResult}" />).</exception>
+    /// <exception cref="NotSupportedException">If <paramref name="specification" /> is a projection specification (<see cref="ISpecification{T, TResult}" />) or defines a <c>PostProcessingAction</c>.</exception>
     public async Task<int> ExecuteDeleteAsync(ISpecification<TEntity> specification, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(specification);
         BulkSpecificationGuard.EnsureEntitySpecification(specification);
+        PostProcessingGuard.EnsureNotSet(specification, nameof(ExecuteDeleteAsync));
         await using var dbContext = _dbContextFactory.CreateDbContext();
         return await ApplySpecification(specification, dbContext).ExecuteDeleteAsync(cancellationToken);
     }
@@ -300,7 +353,8 @@ public abstract class ContextFactoryRepositoryBaseOfT<TEntity, TContext> : IRepo
     /// entities into the change tracker.
     /// <para>
     /// Evaluates the full specification (including <c>Where</c>, <c>Search</c>, <c>OrderBy</c>, <c>Skip</c>, <c>Take</c>,
-    /// <c>IgnoreQueryFilters</c>, and <c>TagWith</c>) and ignores <c>PostProcessingAction</c>.
+    /// <c>IgnoreQueryFilters</c>, and <c>TagWith</c>). Specifications defining a <c>PostProcessingAction</c> throw
+    /// <see cref="NotSupportedException"/> before creating a context or executing SQL.
     /// </para>
     /// </summary>
     /// <param name="specification">The encapsulated query logic.</param>
@@ -310,7 +364,7 @@ public abstract class ContextFactoryRepositoryBaseOfT<TEntity, TContext> : IRepo
     /// A task that represents the asynchronous operation. The task result contains the total number of rows updated in the database.
     /// </returns>
     /// <exception cref="ArgumentNullException">If <paramref name="specification" /> or <paramref name="setPropertyCalls" /> is <see langword="null" />.</exception>
-    /// <exception cref="NotSupportedException">If <paramref name="specification" /> is a projection specification (<see cref="ISpecification{T, TResult}" />).</exception>
+    /// <exception cref="NotSupportedException">If <paramref name="specification" /> is a projection specification (<see cref="ISpecification{T, TResult}" />) or defines a <c>PostProcessingAction</c>.</exception>
     public async Task<int> ExecuteUpdateAsync(
         ISpecification<TEntity> specification,
         Action<UpdateSettersBuilder<TEntity>> setPropertyCalls,
@@ -319,6 +373,7 @@ public abstract class ContextFactoryRepositoryBaseOfT<TEntity, TContext> : IRepo
         ArgumentNullException.ThrowIfNull(specification);
         ArgumentNullException.ThrowIfNull(setPropertyCalls);
         BulkSpecificationGuard.EnsureEntitySpecification(specification);
+        PostProcessingGuard.EnsureNotSet(specification, nameof(ExecuteUpdateAsync));
         await using var dbContext = _dbContextFactory.CreateDbContext();
         return await ApplySpecification(specification, dbContext).ExecuteUpdateAsync(setPropertyCalls, cancellationToken);
     }

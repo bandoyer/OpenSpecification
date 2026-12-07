@@ -78,6 +78,14 @@ public class Repository_DistinctTests(TestFactory factory) : IntegrationTest(fac
             .PostProcessingAction(items => items.Select(x => $"*{x}"))
             .Select(x => x.Name);
 
+        var slicedNoPost = new Specification<Country, string?>();
+        slicedNoPost.Query
+            .Where(x => x.Name!.StartsWith("d"))
+            .Distinct()
+            .Skip(1)
+            .Take(2)
+            .Select(x => x.Name);
+
         var singleSpec = new Specification<Country, string?>();
         singleSpec.Query.Where(x => x.Name == "d1").Distinct().Select(x => x.Name);
 
@@ -85,10 +93,10 @@ public class Repository_DistinctTests(TestFactory factory) : IntegrationTest(fac
         var slicedRepo = await repo.ListAsync(sliced);
         var slicedDbSet = await DbContext.Countries.ToListAsync(sliced);
         var slicedEnum = (await DbContext.Countries.ToEnumerableAsync(sliced)).ToList();
-        var first = await repo.FirstOrDefaultAsync(sliced);
+        var first = await repo.FirstOrDefaultAsync(slicedNoPost);
         var single = await repo.SingleOrDefaultAsync(singleSpec);
         var streamed = new List<string?>();
-        await foreach (var name in repo.AsAsyncEnumerable(sliced))
+        await foreach (var name in repo.AsAsyncEnumerable(slicedNoPost))
         {
             streamed.Add(name);
         }
@@ -100,6 +108,8 @@ public class Repository_DistinctTests(TestFactory factory) : IntegrationTest(fac
         first.Should().NotBeNull().And.NotStartWith("*");
         single.Should().Be("d1");
         streamed.Should().HaveCount(2).And.OnlyContain(x => !x!.StartsWith('*'));
+        await repo.Invoking(r => r.FirstOrDefaultAsync(sliced)).Should().ThrowAsync<NotSupportedException>();
+        repo.Invoking(r => _ = r.AsAsyncEnumerable(sliced)).Should().Throw<NotSupportedException>();
     }
 
     [Fact]
@@ -160,7 +170,6 @@ public class Repository_DistinctTests(TestFactory factory) : IntegrationTest(fac
         var allSpec = new Specification<Country, string?>();
         allSpec.Query
             .Distinct()
-            .PostProcessingAction(items => items.Select(x => $"IGNORED-{x}"))
             .Select(x => x.Name);
 
         var p1 = await repo.PagedListAsync(allSpec, new PagingFilter { Page = 1, PageSize = 2 });
@@ -172,7 +181,7 @@ public class Repository_DistinctTests(TestFactory factory) : IntegrationTest(fac
 
         p1.Pagination.TotalItems.Should().Be(4);
         p1.Pagination.TotalPages.Should().Be(2);
-        p1.Items.Should().HaveCount(2).And.OnlyContain(x => !x!.StartsWith("IGNORED-"));
+        p1.Items.Should().HaveCount(2);
         p2.Pagination.Page.Should().Be(2);
         p2.Items.Should().HaveCount(2);
         clamped.Pagination.Page.Should().Be(2);
@@ -181,6 +190,11 @@ public class Repository_DistinctTests(TestFactory factory) : IntegrationTest(fac
         dbSetP2.Pagination.TotalItems.Should().Be(4);
         customP1.Pagination.TotalItems.Should().Be(3);
         customP1.Pagination.TotalPages.Should().Be(2);
+
+        var postDistinctSpec = new Specification<Country, string?>();
+        postDistinctSpec.Query.Distinct().PostProcessingAction(items => items.Select(x => $"POST-{x}")).Select(x => x.Name);
+        await repo.Invoking(r => r.PagedListAsync(postDistinctSpec, new PagingFilter { Page = 1, PageSize = 2 }))
+            .Should().ThrowAsync<NotSupportedException>();
     }
 
     [Fact]

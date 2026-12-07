@@ -87,7 +87,7 @@ public class CustomerCitiesSpec : Specification<Customer, string>
 - **Entity specification (`Specification<T>`)**: `Where` / `Search` → `Distinct()` → `Include` → `OrderBy` / `ThenBy` → `Skip` / `Take` → `PostProcessingAction` (on list-returning methods).
 - **Projection specification (`Specification<T, TResult>`)**: entity criteria (`Where`, `Search`) and `Include` → `Select` / `SelectMany` → `Distinct()` → `OrderByResult` / `ThenByResult` → `Skip` / `Take` → `PostProcessingAction` (on list-returning methods).
 
-`PostProcessingAction` runs after projection `Distinct()` and `Skip` / `Take` on list-returning methods (`ListAsync`, `ToListAsync`, `ToEnumerableAsync`, and `InMemorySpecificationEvaluator.Evaluate`), and is ignored by `CountAsync`, `AnyAsync`, `FirstOrDefaultAsync`, `SingleOrDefaultAsync`, `AsAsyncEnumerable`, `PagedListAsync`, and `ToPagedListAsync`. See [PostProcessingAction](./postprocessingaction.md).
+`PostProcessingAction` runs after projection `Distinct()` and `Skip` / `Take` on list-returning methods (`ListAsync`, `ToListAsync`, `ToEnumerableAsync`, and `InMemorySpecificationEvaluator.Evaluate`), and fails fast with `NotSupportedException` on `CountAsync`, `AnyAsync`, `FirstOrDefaultAsync`, `SingleOrDefaultAsync`, `AsAsyncEnumerable`, `PagedListAsync`, `ToPagedListAsync`, `EvaluatePaged`, and bulk methods. See [PostProcessingAction](./postprocessingaction.md).
 
 `IsSatisfiedBy(entity)` evaluates single-entity `Where` and `Search` criteria only and ignores `Distinct()`.
 
