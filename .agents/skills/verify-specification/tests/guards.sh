@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Locks the verify helper's guards. Cleanup, and each command that writes into a folder, refuses a decoy outside the
+# Locks the verify helper's guards. Cleanup, each command that writes into a folder, and the docs-example helpers refuse a decoy outside the
 # scratch root, a path that climbs out with .., a folder inside a scratch item, and a link out of the scratch root,
 # while cleanup of an item the helper made still succeeds. The [pr] suite in skillflow.toml runs it.
 # Usage: guards.sh [<helper>], where the helper defaults to ../bin/verify; prints one line per case, exits 1 on a failure.
@@ -25,6 +25,7 @@ new_decoy() {
     echo keep > "$decoy/keep"
     echo decoy > "$decoy/.verify-made"
     echo "<Project" > "$decoy/Consumer.csproj"
+    echo "class Customer {}" > "$decoy/Customer.cs"
     DECOYS+=("$decoy")
 }
 snapshot() { (cd "$1" 2>/dev/null && find . -printf '%p %s\n' | sort && cat keep); }
@@ -140,6 +141,36 @@ done
 refuses "build of a decoy consumer" build @DECOY@
 refuses "build through a link out of the scratch root" build @LINK@
 refuses "build of a folder inside a scratch item" build "$TREE/src"
+SOURCES=$(mktemp -d /tmp/verify-specification-sources.XXXXXX)
+DECOYS+=("$SOURCES")
+echo "class Replacement {}" > "$SOURCES/Replacement.cs"
+echo "not code" > "$SOURCES/notes.txt"
+refuses "replace-sources into a decoy consumer" replace-sources @DECOY@ "$SOURCES/Replacement.cs"
+refuses "replace-sources through a link out of the scratch root" replace-sources @LINK@ "$SOURCES/Replacement.cs"
+refuses "replace-sources into a path that climbs out with .." replace-sources "$SCRATCH/consumers/../../@DECOYNAME@" "$SOURCES/Replacement.cs"
+refuses "replace-sources into a folder inside a scratch item" replace-sources "$TREE/src" "$SOURCES/Replacement.cs"
+
+# Each docs-example helper writes a consumer's code through replace-sources, so it refuses the same folders: an
+# unmarked one, a decoy carrying a forged marker outside the scratch root, and a link to that decoy in consumers/.
+for helper in "$HERE"/../*/docs-example.sh; do
+    name=$(basename "$(dirname "$helper")")
+    for kind in unrelated decoy link; do
+        new_decoy
+        dest=${DECOYS[-1]} target=${DECOYS[-1]}
+        [[ $kind == unrelated ]] && rm -f -- "$dest/.verify-made"
+        if [[ $kind == link ]]; then target=$SCRATCH/consumers/link-$name; ln -s "$dest" "$target"; fi
+        before=$(snapshot "$dest")
+        out=$("$helper" "$TREE" "$target" 2>&1) && status=0 || status=$?
+        [[ $kind == link ]] && rm -f -- "$target"
+        if [[ $status -eq 0 || $out != *refused* ]]; then
+            fail "$name/docs-example.sh into $kind folder: exit $status, output: ${out//$'\n'/ | }"
+        elif [[ $(snapshot "$dest") != "$before" ]]; then
+            fail "$name/docs-example.sh into $kind folder: the folder changed"
+        else
+            pass "$name/docs-example.sh refuses $kind folder and leaves its files"
+        fi
+    done
+done
 refuses "run of a decoy consumer" run @DECOY@
 refuses "warnings of a decoy project" warnings @DECOY@/Consumer.csproj
 refuses "warnings of a project that climbs out with .." warnings "$TREE/../../../@DECOYNAME@/Consumer.csproj"
@@ -156,6 +187,20 @@ if [[ -n $EFCORE && -f $EFCORE/Consumer.csproj ]] && ! grep -q '@[A-Z]*@' "$EFCO
     pass "efcore-consumer makes $EFCORE for $DEFAULT_FRAMEWORK, referencing the provider project, with the tree's SQL Server provider version"
 else
     fail "efcore-consumer made no project from $TREE, or left a placeholder in '$EFCORE/Consumer.csproj'"
+fi
+out=$("$V" replace-sources "$EFCORE" "$SOURCES/notes.txt" 2>&1) && status=0 || status=$?
+if [[ $status -ne 0 && $out == *refused* && -f $EFCORE/Program.cs ]]; then
+    pass "replace-sources refuses a source that isn't a .cs file before it deletes anything"
+else
+    fail "replace-sources with notes.txt: exit $status, Program.cs left: $([[ -f $EFCORE/Program.cs ]] && echo yes || echo no), output: ${out//$'\n'/ | }"
+fi
+cp "$EFCORE/Program.cs" "$SOURCES/Program.cs"
+if "$V" replace-sources "$EFCORE" "$SOURCES/Replacement.cs" "$EFCORE/Program.cs" >/dev/null \
+    && [[ $(cd "$EFCORE" && ls *.cs | tr '\n' ' ') == "Program.cs Replacement.cs " ]] && cmp -s "$EFCORE/Program.cs" "$SOURCES/Program.cs" \
+    && [[ -f $EFCORE/Consumer.csproj && -z $(find "$EFCORE" -maxdepth 1 -name '.replace-sources.*') ]]; then
+    pass "replace-sources replaces a consumer's .cs files, a source inside the consumer included, and keeps its project"
+else
+    fail "replace-sources into $EFCORE left: $(cd "$EFCORE" && ls -A | tr '\n' ' ')"
 fi
 if [[ -n $EFCORE ]] && "$V" cleanup "$EFCORE" >/dev/null && [[ ! -e $EFCORE ]]; then
     pass "cleanup removes the consumer it made"

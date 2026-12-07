@@ -49,4 +49,4 @@ Recipes:
 
 ## Gotchas
 
-- `docs-example.sh` takes the page's fourth `csharp` block and the `public record Customer(...)` its prose declares; moving the example or the record breaks it, and it says so. It refuses a folder without `bin/verify`'s `.verify-made` marker, since it deletes the folder's `.cs` files.
+- `docs-example.sh` takes the page's fourth `csharp` block and the `public record Customer(...)` its prose declares; moving the example or the record breaks it, and it says so. It hands the file to `verify replace-sources`, which refuses any folder but a consumer `bin/verify` made.

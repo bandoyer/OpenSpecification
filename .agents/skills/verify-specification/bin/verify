@@ -37,6 +37,8 @@ verify pack <tree>               pack the tree's packages in Release into <tree>
 verify package-consumer <tree> <template> [<name>]
                                  make a consumer from package-consumer-templates/<template>/, whose NuGet.config restores
                                  from the tree's feed and nuget.org into the consumer's own packages/; prints its folder
+verify replace-sources <consumer> <file.cs>...
+                                 replace the consumer's top-level .cs files with copies of the files named
 verify build <consumer>          build the consumer; prints each distinct warning and each probe's warnings
 verify run <consumer>            run the consumer against SQL Server under the shared lock; prints one line per query
 verify warnings <tree>/<path>.csproj [-p:Nullable=<value>]
@@ -452,6 +454,25 @@ cmd_package_consumer() {
     printf '%s\n' "$dir"
 }
 
+# Replaces the top-level .cs files of a consumer this helper made with copies of the files named, which may sit
+# anywhere, the consumer included. The consumer goes through item's path and marker checks before anything is deleted,
+# and every source must be a regular .cs file, so a mistyped or hostile destination keeps its files.
+cmd_replace_sources() {
+    [[ $# -ge 2 ]] || die "usage: verify replace-sources <consumer> <file.cs>..."
+    local dir staging source
+    dir=$(item consumers "$1")
+    shift
+    for source; do
+        [[ $source == *.cs && -f $source && ! -L $source ]] || die "refused: $source is not a regular .cs file"
+    done
+    staging=$(mktemp -d "$dir/.replace-sources.XXXXXX")
+    cp -- "$@" "$staging/"
+    find "$dir" -mindepth 1 -maxdepth 1 -name '*.cs' -type f -delete
+    mv -- "$staging"/*.cs "$dir/"
+    rmdir -- "$staging"
+    echo "replaced the .cs files in $dir with $#"
+}
+
 cmd_build() {
     [[ $# -eq 1 ]] || die "usage: verify build <consumer>"
     local dir status=0
@@ -743,6 +764,7 @@ case $command in
     efcore-consumer) cmd_efcore_consumer "$@" ;;
     pack) cmd_pack "$@" ;;
     package-consumer) cmd_package_consumer "$@" ;;
+    replace-sources) cmd_replace_sources "$@" ;;
     build) cmd_build "$@" ;;
     run) cmd_run "$@" ;;
     warnings) cmd_warnings "$@" ;;
