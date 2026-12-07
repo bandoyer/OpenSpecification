@@ -102,7 +102,7 @@ public class ByNameThenPrice : Specification<Product>
 }
 ```
 
-Fix: use `ThenBy` or `ThenByDescending` for secondary ordering, `Query.OrderBy(p => p.Name).ThenBy(p => p.Price)`, and remove a duplicate `Skip`, `Take` or `GroupBy`. Calls in different constructors aren't duplicates.
+Fix: use `ThenBy` or `ThenByDescending` for secondary ordering, `Query.OrderBy(p => p.Name).ThenBy(p => p.Price)`, and remove a duplicate `Skip`, `Take` or `GroupBy`. A constructor counts the calls of the constructor it runs first through `this(...)` or `base(...)`, or the base class's parameterless one; calls in two separate constructors aren't duplicates.
 
 ## OSPEC006
 

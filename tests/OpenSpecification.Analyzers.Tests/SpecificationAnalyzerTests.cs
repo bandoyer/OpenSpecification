@@ -493,6 +493,19 @@ public class ReviewEdgeTests2
         """);
 
     [Fact]
+    public Task ChainedConstructorsShareOneSpecification() => VerifyAsync("""
+        public class Chained : Specification<Product>
+        {
+            public Chained() => Query.Take(10);
+            public Chained(int skip) : this() => Query.Take(skip); // OSPEC005
+            public Chained(string name) : this() => Query.Skip(5);
+        }
+        public class BasePaged : Specification<Product> { public BasePaged() => Query.OrderBy(p => p.Name); }
+        public class DerivedPaged : BasePaged { public DerivedPaged() => Query.OrderBy(p => p.Price); } // OSPEC005
+        public class DerivedThenBy : BasePaged { public DerivedThenBy(bool on) : base() => Query.OrderBy(p => p.Price, on); }
+        """);
+
+    [Fact]
     public Task ReportsDuplicateGroupedOrders() => VerifyAsync("""
         public class DupGroupOrder : Specification<Product, string>
         {

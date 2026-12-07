@@ -99,7 +99,7 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
             {
                 if (RootOf(constructor) is { } root)
                 {
-                    AnalyzeRoot(root, name, isProjection, context.ReportDiagnostic);
+                    AnalyzeRoot(root, name, isProjection, context.ReportDiagnostic, ChainedCalls(constructor, 0));
                 }
             }
 
@@ -138,7 +138,7 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
 
             var name = InlineName(invocation);
             var isProjection = invocation.TargetMethod.TypeArguments.Length == 2;
-            AnalyzeRoot(new Root(_symbols, lambda, lambda.Symbol.Parameters[0]), name, isProjection, report);
+            AnalyzeRoot(new Root(_symbols, lambda, lambda.Symbol.Parameters[0]), name, isProjection, report, []);
 
             if (!isProjection)
             {
@@ -170,10 +170,12 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
             }
         }
 
-        private static void AnalyzeRoot(Root root, string name, bool isProjection, Action<Diagnostic> report)
+        // The chained calls are those the constructors that this(...) or base(...) runs first make on the same
+        // instance; they count toward a duplicate here, and report their own duplicates on their own constructors.
+        private static void AnalyzeRoot(Root root, string name, bool isProjection, Action<Diagnostic> report, IReadOnlyList<BuilderCall> chained)
         {
             var calls = root.Unconditional.ToList();
-            ReportDuplicates(calls, name, report);
+            ReportDuplicates(chained, calls, name, report);
 
             if (!isProjection)
             {
@@ -213,12 +215,34 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
         }
 
         // OSPEC005: the second unconditional Skip, Take, GroupBy or primary OrderBy chain of one root.
-        private static void ReportDuplicates(List<BuilderCall> calls, string name, Action<Diagnostic> report)
+        private static void ReportDuplicates(IReadOnlyList<BuilderCall> chained, List<BuilderCall> calls, string name, Action<Diagnostic> report)
         {
             var seen = new HashSet<string>();
+            foreach (var call in chained)
+            {
+                if (DuplicateKey(call).Key is { } key)
+                {
+                    seen.Add(key);
+                }
+            }
+
             foreach (var call in calls)
             {
-                (string? key, string? shown, string? exception) = call switch
+                var (key, shown, exception) = DuplicateKey(call);
+                if (key is null || seen.Add(key))
+                {
+                    continue;
+                }
+
+                var hint = call.IsPrimaryOrder
+                    ? "Use ThenBy or ThenByDescending for secondary ordering."
+                    : "Remove the duplicate call.";
+                report(Diagnostic.Create(Descriptors.DuplicateCall, call.Location, name, shown, exception, hint));
+            }
+        }
+
+        private static (string? Key, string? Shown, string? Exception) DuplicateKey(BuilderCall call)
+            => call switch
                 {
                     { Name: "Skip", Stage: Stage.Grouped or Stage.GroupedResult } => ("group Skip", "the group Skip", "DuplicateSkipException"),
                     { Name: "Take", Stage: Stage.Grouped or Stage.GroupedResult } => ("group Take", "the group Take", "DuplicateTakeException"),
@@ -232,16 +256,33 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
                     _ => (null, null, null),
                 };
 
-                if (key is null || seen.Add(key))
-                {
-                    continue;
-                }
-
-                var hint = call.IsPrimaryOrder
-                    ? "Use ThenBy or ThenByDescending for secondary ordering."
-                    : "Remove the duplicate call.";
-                report(Diagnostic.Create(Descriptors.DuplicateCall, call.Location, name, shown, exception, hint));
+        // The unconditional builder calls of the source constructors a constructor's this(...) or base(...) runs; without
+        // an initializer, that is the base class's parameterless constructor.
+        private List<BuilderCall> ChainedCalls(IMethodSymbol constructor, int depth)
+        {
+            var calls = new List<BuilderCall>();
+            if (depth > 16 || ChainedConstructor(constructor) is not { } chained)
+            {
+                return calls;
             }
+
+            calls.AddRange(ChainedCalls(chained.OriginalDefinition, depth + 1));
+            if (RootOf(chained.OriginalDefinition) is { } root)
+            {
+                calls.AddRange(root.Unconditional);
+            }
+
+            return calls;
+        }
+
+        private IMethodSymbol? ChainedConstructor(IMethodSymbol constructor)
+        {
+            if (constructor.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax() is ConstructorDeclarationSyntax { Initializer: { } initializer } syntax)
+            {
+                return ModelFor(syntax.SyntaxTree).GetSymbolInfo(initializer).Symbol as IMethodSymbol;
+            }
+
+            return constructor.ContainingType.BaseType?.InstanceConstructors.FirstOrDefault(static c => c.Parameters.IsEmpty);
         }
 
         // OSPEC003 and 004: a specification whose own code sets a trap, passed to a method that springs it. The
