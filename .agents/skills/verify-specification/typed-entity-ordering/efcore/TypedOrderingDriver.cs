@@ -151,13 +151,16 @@ try
         var nullThrows = ThrowsArgNull("keySelector", () => OrderExpressionInfo<OrdItem>.Create<int>(null!, OrderTypeEnum.OrderBy));
         Check("failure-null-key-selector", nullThrows);
 
+        // A custom spec whose only step is ThenBy has no primary ordering to continue. The merge base throws
+        // ArgumentNullException (ParamName "source") from Queryable/Enumerable.ThenBy here, and so does #131.
         var thenOnly = new CustomOrderSpec([OrderExpressionInfo<OrdItem>.Create(x => x.Id, OrderTypeEnum.ThenBy)]);
-        var thenOnlySql = SpecificationEvaluator.Default.GetQuery(db.Items, thenOnly).ToQueryString();
-        var unorderedSql = db.Items.ToQueryString();
-        var thenOnlyMem = InMemorySpecificationEvaluator.Default.Evaluate(seed, thenOnly).Select(x => x.Name).ToArray();
+        before = sqlCounter.Count;
+        var thenOnlySql = ThrowsArgNull("source", () => SpecificationEvaluator.Default.GetQuery(db.Items, thenOnly));
+        var thenOnlySent = sqlCounter.Count - before;
+        var thenOnlyMem = ThrowsArgNull("source", () => InMemorySpecificationEvaluator.Default.Evaluate(seed, thenOnly).ToList());
         Check("failure-thenby-only-root",
-            thenOnlySql == unorderedSql && thenOnlyMem.SequenceEqual(seed.Select(x => x.Name)),
-            $"sqlMatch={thenOnlySql == unorderedSql}, mem=[{string.Join(",", thenOnlyMem)}]");
+            thenOnlySql && thenOnlySent == 0 && thenOnlyMem,
+            $"sqlThrows={thenOnlySql}, sqlSent={thenOnlySent}, memThrows={thenOnlyMem}");
     }
 }
 finally

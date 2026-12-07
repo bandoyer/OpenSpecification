@@ -9,7 +9,7 @@ Since #131 (v11), entity-level `OrderBy`, `OrderByDescending`, `ThenBy` and `The
 - `object-key-compat`: a stored `Expression<Func<T, object?>>` still compiles (`TKey = object`) and orders as direct EF Core does with it.
 - `conditional-chains`: `OrderBy(..., false).ThenBy(...)`, `ThenBy(..., false).ThenBy(...)` and a new chain after a discarded one hold the steps `IsChainDiscarded` allows.
 - `custom-ispecification`: a custom `ISpecification<T>` built from `OrderExpressionInfo<T>.Create` matches direct EF Core SQL and orders on SQL Server and in memory.
-- `failure-duplicate-chain` / `failure-null-key-selector` / `failure-thenby-only-root`: two `OrderBy` chains throw `DuplicateOrderChainException` with 0 SQL and in memory; `Create<int>(null!, ...)` throws `ArgumentNullException` (`ParamName == "keySelector"`); a custom spec whose only step is `ThenBy` leaves the query and the in-memory order unchanged.
+- `failure-duplicate-chain` / `failure-null-key-selector` / `failure-thenby-only-root`: two `OrderBy` chains throw `DuplicateOrderChainException` with 0 SQL and in memory; `Create<int>(null!, ...)` throws `ArgumentNullException` (`ParamName == "keySelector"`); a custom spec whose only step is `ThenBy` throws `ArgumentNullException` (`ParamName == "source"`) from the EF Core and in-memory evaluators with 0 SQL, as the merge base does.
 - `sql-parity`: the fluent-only probe prints the same SQL on the merge base and on the branch for every key shape, and `convert` flips from `True` to `False` for value-type keys.
 - `legacy-compile-fail`: `new OrderExpressionInfo<T>(...)`, `KeySelectorFunc`, assigning `KeySelector` to `Expression<Func<T, object?>>`, and `OrderBy<T>(...)` with one explicit type argument fail to compile.
 
