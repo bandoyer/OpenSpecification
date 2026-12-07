@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore.ChangeTracking;
+using Microsoft.EntityFrameworkCore.Metadata;
 
 namespace OpenSpecification.EntityFrameworkCore;
 
@@ -12,13 +13,13 @@ internal static class EntityUpdateHelper
         if (entry.State == EntityState.Detached)
         {
             entry.State = EntityState.Modified;
-            MarkOwnedReferencesModified(entry);
+            MarkRootRowOwnedReferencesModified(entry, entry.Metadata, visited: null);
         }
         else if (!dbContext.ChangeTracker.AutoDetectChangesEnabled
             && entry.State is EntityState.Unchanged or EntityState.Modified)
         {
             entry.DetectChanges();
-            DetectChangesOnOwnedReferences(entry);
+            DetectChangesOnOwnedReferences(entry, visited: null);
         }
     }
 
@@ -61,37 +62,74 @@ internal static class EntityUpdateHelper
         }
     }
 
-    private static void MarkOwnedReferencesModified(EntityEntry entry)
+    private static void MarkRootRowOwnedReferencesModified(
+        EntityEntry entry,
+        IEntityType rootType,
+        HashSet<object>? visited)
     {
         foreach (var reference in entry.References)
         {
-            if (!reference.Metadata.TargetEntityType.IsOwned())
+            if (reference.Metadata is not INavigation navigation
+                || navigation.IsOnDependent
+                || !navigation.TargetEntityType.IsOwned()
+                || !SharesRootRow(rootType, navigation.TargetEntityType))
             {
                 continue;
             }
 
             if (reference.TargetEntry is { State: EntityState.Detached } ownedEntry)
             {
+                visited ??= CreateVisitedSet(entry.Entity);
+                if (!visited.Add(ownedEntry.Entity))
+                {
+                    continue;
+                }
+
                 ownedEntry.State = EntityState.Modified;
-                MarkOwnedReferencesModified(ownedEntry);
+                MarkRootRowOwnedReferencesModified(ownedEntry, rootType, visited);
             }
         }
     }
 
-    private static void DetectChangesOnOwnedReferences(EntityEntry entry)
+    private static void DetectChangesOnOwnedReferences(EntityEntry entry, HashSet<object>? visited)
     {
         foreach (var reference in entry.References)
         {
-            if (!reference.Metadata.TargetEntityType.IsOwned())
+            if (reference.Metadata is not INavigation navigation
+                || navigation.IsOnDependent
+                || !navigation.TargetEntityType.IsOwned())
             {
                 continue;
             }
 
             if (reference.TargetEntry is { State: EntityState.Unchanged or EntityState.Modified } ownedEntry)
             {
+                visited ??= CreateVisitedSet(entry.Entity);
+                if (!visited.Add(ownedEntry.Entity))
+                {
+                    continue;
+                }
+
                 ownedEntry.DetectChanges();
-                DetectChangesOnOwnedReferences(ownedEntry);
+                DetectChangesOnOwnedReferences(ownedEntry, visited);
             }
         }
+    }
+
+    private static bool SharesRootRow(IEntityType rootType, IEntityType ownedType)
+    {
+        if (ownedType.IsMappedToJson())
+        {
+            return true;
+        }
+
+        return string.Equals(ownedType.GetTableName(), rootType.GetTableName(), StringComparison.Ordinal)
+            && string.Equals(ownedType.GetSchema(), rootType.GetSchema(), StringComparison.Ordinal);
+    }
+
+    private static HashSet<object> CreateVisitedSet(object rootEntity)
+    {
+        var visited = new HashSet<object>(ReferenceEqualityComparer.Instance) { rootEntity };
+        return visited;
     }
 }

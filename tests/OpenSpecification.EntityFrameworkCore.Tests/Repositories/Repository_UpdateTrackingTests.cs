@@ -549,4 +549,195 @@ public class Repository_UpdateTrackingTests(TestFactory factory) : IntegrationTe
             await teardown.Database.EnsureDeletedAsync();
         }
     }
+
+    private sealed class BackRefDepot
+    {
+        public int Id { get; set; }
+        public string Name { get; set; } = string.Empty;
+        public BackRefLocation Primary { get; set; } = new();
+        public BackRefLocation? SeparateBackup { get; set; }
+        public JsonLocation? JsonInfo { get; set; }
+    }
+
+    private sealed class BackRefLocation
+    {
+        public string Aisle { get; set; } = string.Empty;
+        public BackRefDepot? Owner { get; set; }
+        public BackRefCoordinates Coordinates { get; set; } = new();
+    }
+
+    private sealed class BackRefCoordinates
+    {
+        public int Row { get; set; }
+        public BackRefLocation? Location { get; set; }
+    }
+
+    private sealed class JsonLocation
+    {
+        public string Zone { get; set; } = string.Empty;
+        public JsonNote Note { get; set; } = new();
+    }
+
+    private sealed class JsonNote
+    {
+        public string Text { get; set; } = string.Empty;
+    }
+
+    private sealed class ExtendedOwnedDbContext(DbContextOptions<ExtendedOwnedDbContext> options) : DbContext(options)
+    {
+        public DbSet<BackRefDepot> Depots => Set<BackRefDepot>();
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            modelBuilder.Entity<BackRefDepot>().OwnsOne(d => d.Primary, o =>
+            {
+                o.WithOwner(l => l.Owner);
+                o.OwnsOne(l => l.Coordinates, c => c.WithOwner(v => v.Location));
+            });
+
+            modelBuilder.Entity<BackRefDepot>().OwnsOne(d => d.SeparateBackup, o =>
+            {
+                o.ToTable("SeparateBackupLocations");
+                o.WithOwner(l => l.Owner);
+                o.OwnsOne(l => l.Coordinates, c =>
+                {
+                    c.ToTable("SeparateBackupLocations");
+                    c.WithOwner(v => v.Location);
+                });
+            });
+
+            modelBuilder.Entity<BackRefDepot>().OwnsOne(d => d.JsonInfo, o =>
+            {
+                o.ToJson();
+                o.OwnsOne(j => j.Note);
+            });
+        }
+    }
+
+    private sealed class BackRefDepotRepository(ExtendedOwnedDbContext context) : RepositoryBase<BackRefDepot>(context);
+
+    private sealed class BackRefDepotFactoryRepository(IDbContextFactory<ExtendedOwnedDbContext> contextFactory)
+        : ContextFactoryRepositoryBaseOfT<BackRefDepot, ExtendedOwnedDbContext>(contextFactory);
+
+    private sealed class SimpleExtendedOwnedFactory(DbContextOptions<ExtendedOwnedDbContext> options)
+        : IDbContextFactory<ExtendedOwnedDbContext>
+    {
+        public ExtendedOwnedDbContext CreateDbContext() => new(options);
+    }
+
+    [Fact]
+    public async Task DetachedAndTrackedUpdates_SkipSeparateTableOwned_PersistJsonOwned_AndAvoidBackReferenceLoops()
+    {
+        var baseConn = new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(
+            DbContext.Database.GetConnectionString()!)
+        {
+            InitialCatalog = $"SpecExtOwnedTest_{Guid.NewGuid():N}",
+        };
+
+        var extOptions = new DbContextOptionsBuilder<ExtendedOwnedDbContext>()
+            .UseSqlServer(baseConn.ConnectionString)
+            .Options;
+
+        await using (var setup = new ExtendedOwnedDbContext(extOptions))
+        {
+            await setup.Database.EnsureCreatedAsync();
+            setup.Depots.AddRange(
+                new BackRefDepot
+                {
+                    Name = "D1",
+                    Primary = new() { Aisle = "A1", Coordinates = new() { Row = 1 } },
+                    SeparateBackup = new() { Aisle = "B1", Coordinates = new() { Row = 10 } },
+                    JsonInfo = new() { Zone = "Z1", Note = new() { Text = "N1" } },
+                },
+                new BackRefDepot
+                {
+                    Name = "D2",
+                    Primary = new() { Aisle = "A2", Coordinates = new() { Row = 2 } },
+                    SeparateBackup = new() { Aisle = "B2", Coordinates = new() { Row = 20 } },
+                    JsonInfo = new() { Zone = "Z2", Note = new() { Text = "N2" } },
+                });
+            await setup.SaveChangesAsync();
+        }
+
+        try
+        {
+            List<BackRefDepot> detached;
+            await using (var reader = new ExtendedOwnedDbContext(extOptions))
+            {
+                detached = await reader.Depots.AsNoTracking().OrderBy(d => d.Name).ToListAsync();
+            }
+
+            // Another writer updates SeparateBackup in SeparateBackupLocations after our detached read.
+            await using (var writer = new ExtendedOwnedDbContext(extOptions))
+            {
+                var fresh = await writer.Depots.SingleAsync(d => d.Name == "D1");
+                fresh.SeparateBackup!.Aisle = "Current";
+                await writer.SaveChangesAsync();
+            }
+
+            // Detached root update on RepositoryBase<T>: root + table-sharing Primary + JSON JsonInfo persist;
+            // SeparateBackup in another table must NOT be overwritten by stale "B1".
+            detached[0].Name = "D1-Root";
+            detached[0].Primary.Aisle = "A9";
+            detached[0].Primary.Coordinates.Row = 99;
+            detached[0].JsonInfo!.Zone = "Z9";
+            detached[0].JsonInfo!.Note.Text = "N9";
+
+            await using (var ctx = new ExtendedOwnedDbContext(extOptions))
+            {
+                var repo = new BackRefDepotRepository(ctx);
+                (await repo.UpdateAsync(detached[0])).Should().BeGreaterThan(0);
+            }
+
+            // Detached root update on ContextFactoryRepositoryBaseOfT: JSON owned persists, separate table untouched.
+            detached[1].Name = "D2-Factory";
+            detached[1].JsonInfo!.Zone = "Z8";
+            detached[1].JsonInfo!.Note.Text = "N8";
+            detached[1].SeparateBackup!.Aisle = "StaleFactory-MustNotSave";
+            var factoryRepo = new BackRefDepotFactoryRepository(new SimpleExtendedOwnedFactory(extOptions));
+            (await factoryRepo.UpdateAsync(detached[1])).Should().BeGreaterThan(0);
+
+            // Tracked update with AutoDetectChangesEnabled = false and WithOwner back-references: no recursion loop.
+            await using (var ctx = new ExtendedOwnedDbContext(extOptions))
+            {
+                ctx.ChangeTracker.AutoDetectChangesEnabled = false;
+                var detections = 0;
+                ctx.ChangeTracker.DetectingEntityChanges += (_, _) =>
+                {
+                    if (++detections >= 32)
+                    {
+                        throw new InvalidOperationException($"Too many change detections ({detections})");
+                    }
+                };
+
+                var repo = new BackRefDepotRepository(ctx);
+                var tracked = await ctx.Depots.SingleAsync(d => d.Name == "D2-Factory");
+                tracked.Primary.Aisle = "A7";
+                tracked.Primary.Coordinates.Row = 77;
+                (await repo.UpdateAsync(tracked)).Should().BeGreaterThan(0);
+                detections.Should().BeLessThan(32);
+            }
+
+            await using var verify = new ExtendedOwnedDbContext(extOptions);
+            var rows = await verify.Depots.AsNoTracking().OrderBy(d => d.Id).ToListAsync();
+            rows[0].Name.Should().Be("D1-Root");
+            rows[0].Primary.Aisle.Should().Be("A9");
+            rows[0].Primary.Coordinates.Row.Should().Be(99);
+            rows[0].JsonInfo!.Zone.Should().Be("Z9");
+            rows[0].JsonInfo!.Note.Text.Should().Be("N9");
+            rows[0].SeparateBackup!.Aisle.Should().Be("Current");
+
+            rows[1].Name.Should().Be("D2-Factory");
+            rows[1].Primary.Aisle.Should().Be("A7");
+            rows[1].Primary.Coordinates.Row.Should().Be(77);
+            rows[1].JsonInfo!.Zone.Should().Be("Z8");
+            rows[1].JsonInfo!.Note.Text.Should().Be("N8");
+            rows[1].SeparateBackup!.Aisle.Should().Be("B2");
+        }
+        finally
+        {
+            await using var teardown = new ExtendedOwnedDbContext(extOptions);
+            await teardown.Database.EnsureDeletedAsync();
+        }
+    }
 }

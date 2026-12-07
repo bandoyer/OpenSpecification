@@ -243,9 +243,9 @@ public abstract class ContextFactoryRepositoryBaseOfT<TEntity, TContext> : IRepo
     /// Updates the root <paramref name="entity"/> in the database using a fresh <typeparamref name="TContext"/> created
     /// and disposed for this call, without traversing navigation properties.
     /// <para>
-    /// Marks only the root entity (and its <c>OwnsOne</c> owned references) <see cref="EntityState.Modified"/>
-    /// (<c>dbContext.Entry(entity).State = EntityState.Modified</c>); independent reference and collection navigation entities
-    /// are not attached or modified.
+    /// Marks only the root entity (and its outbound root-row <c>OwnsOne</c> references) <see cref="EntityState.Modified"/>
+    /// (<c>dbContext.Entry(entity).State = EntityState.Modified</c>); independent reference/collection navigations and
+    /// separate-table owned entities are not attached or modified.
     /// </para>
     /// </summary>
     /// <param name="entity">The detached root entity to update.</param>
@@ -266,9 +266,9 @@ public abstract class ContextFactoryRepositoryBaseOfT<TEntity, TContext> : IRepo
     /// Updates the given detached root <paramref name="entities"/> in the database using a fresh <typeparamref name="TContext"/>
     /// created and disposed for this call, without traversing navigation properties.
     /// <para>
-    /// Marks only each root entity (and its <c>OwnsOne</c> owned references) <see cref="EntityState.Modified"/>
-    /// (<c>dbContext.Entry(entity).State = EntityState.Modified</c>); independent reference and collection navigation entities
-    /// are not attached or modified.
+    /// Marks only each root entity (and its outbound root-row <c>OwnsOne</c> references) <see cref="EntityState.Modified"/>
+    /// (<c>dbContext.Entry(entity).State = EntityState.Modified</c>); independent reference/collection navigations and
+    /// separate-table owned entities are not attached or modified.
     /// </para>
     /// </summary>
     /// <param name="entities">The detached root entities to update.</param>
