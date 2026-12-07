@@ -14,7 +14,7 @@ The analyzer reads only what always runs:
 - the constructors of a class deriving from `Specification<T>` or `Specification<T, TResult>`, in your own project;
 - the lambda passed to `Specification.For<T>(q => ...)` or `Specification.For<T, TResult>(q => ...)`.
 
-A call with a `bool condition` argument, even a constant one, a call under an `if`, `switch`, loop or `try`, a call in a helper method, and a `Query` handed to other code never make a rule fire, since the analyzer can't tell whether they run. A specification held as `ISpecification<T>`, or declared in another assembly, isn't checked where it's executed either.
+A call with a `bool condition` argument, even a constant one, a call under an `if`, `switch`, loop or `try`, a call after a `return` or `throw`, a call in a helper method, and a `Query` handed to other code never make a rule fire, since the analyzer can't tell whether they run. A condition guards only its own call: in `Query.Where(..., flag).Take(10)`, the `Take` always runs and counts. A specification held as `ISpecification<T>`, or declared in another assembly, isn't checked where it's executed either.
 
 | Rule | Warns when | Throws at run time |
 |---|---|---|
@@ -70,7 +70,7 @@ public class FirstTen : Specification<Product>
 var page = await repository.PagedListAsync(new FirstTen(), filter); // OSPEC003
 ```
 
-Fix: remove `Skip` and `Take` from the specification and set the page through the `IPagingFilter`. The rule checks a specification created in the call, a `Specification.For` call, or a variable of a specification class of your own whose every constructor sets `Skip` or `Take`.
+Fix: remove `Skip` and `Take` from the specification and set the page through the `IPagingFilter`. The rule checks a specification created in the call, a `Specification.For` call, or a variable of a specification class of your own whose every constructor sets `Skip` or `Take`, following `this(...)` and `base(...)`. `Skip(0)` and a negative `Take` don't count, since a paged query accepts them.
 
 ## OSPEC004
 
@@ -89,7 +89,7 @@ Fix: remove the `PostProcessingAction` (express a filter in `Where`), or call `L
 
 ## OSPEC005
 
-**Duplicate `Skip`, `Take`, `GroupBy` or primary `OrderBy`.** A specification takes one `Skip`, one `Take`, one `GroupBy`, and one primary `OrderBy` chain before and one after the projection. A second unconditional call throws `DuplicateSkipException`, `DuplicateTakeException`, `DuplicateGroupByException` or `DuplicateOrderChainException`.
+**Duplicate `Skip`, `Take`, `GroupBy` or primary `OrderBy`.** A specification takes one `Skip`, one `Take`, one `GroupBy`, and one primary `OrderBy` chain at each stage: on the entities, after `Select`, on the groups after `GroupBy`, and after a grouped `Select`. A second unconditional call throws `DuplicateSkipException`, `DuplicateTakeException`, `DuplicateGroupByException` or `DuplicateOrderChainException`.
 
 ```csharp
 public class ByNameThenPrice : Specification<Product>

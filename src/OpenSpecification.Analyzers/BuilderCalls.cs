@@ -7,17 +7,20 @@ using Microsoft.CodeAnalysis.Operations;
 namespace OpenSpecification.Analyzers;
 
 // Which builder a SpecificationBuilderExtensions call extends: the entity builder (ISpecificationBuilder<T> and its
-// ordered and includable forms), the projected builder that Select and SelectMany return, or a grouped builder.
+// ordered and includable forms), the projected builder that Select and SelectMany return, a grouped builder, or the
+// grouped result builder that a grouped Select returns.
 internal enum Stage
 {
     Entity,
     Projected,
     Grouped,
+    GroupedResult,
 }
 
 // One SpecificationBuilderExtensions call on a root's own builder. Unconditional means it always runs when the root
-// runs: it isn't the bool condition overload, nor is any call before it in its chain, and its
-// statement sits directly in the root's body, outside any if, switch, loop, try, local function or lambda.
+// runs: it isn't the bool condition overload (a condition guards only its own call), its statement sits directly in
+// the root's body, outside any if, switch, loop, try, local function or lambda, and no return, throw or goto comes
+// before it there.
 internal sealed class BuilderCall
 {
     public BuilderCall(IInvocationOperation operation, Stage stage, bool unconditional)
@@ -40,6 +43,11 @@ internal sealed class BuilderCall
 
     public bool IsPrimaryOrder => Name is "OrderBy" or "OrderByDescending";
 
+    // The constant count a Skip or Take call passes, when it passes one.
+    public int? ConstantCount => Operation.Arguments.FirstOrDefault(static a => a.Parameter?.Ordinal == 1)?.Value.ConstantValue is { HasValue: true, Value: int count }
+        ? count
+        : null;
+
     public Location Location => Operation.Syntax is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax access }
         ? access.Name.GetLocation()
         : Operation.Syntax.GetLocation();
@@ -52,12 +60,14 @@ internal sealed class Root
     private readonly KnownSymbols _symbols;
     private readonly IOperation _body;
     private readonly IParameterSymbol? _parameter;
+    private readonly int _exitStart;
 
     public Root(KnownSymbols symbols, IOperation body, IParameterSymbol? parameter)
     {
         _symbols = symbols;
         _body = body;
         _parameter = parameter;
+        _exitStart = FirstExit();
         Calls = Collect();
     }
 
@@ -130,15 +140,50 @@ internal sealed class Root
         return calls;
     }
 
+    // Where the first return, throw or goto in the root's own body starts; a call after it may not run. Those in a
+    // lambda or local function inside the body leave that function, not the root.
+    private int FirstExit()
+    {
+        var first = int.MaxValue;
+        foreach (var operation in _body.Descendants())
+        {
+            if (operation is IReturnOperation { IsImplicit: false } or IThrowOperation or IBranchOperation { BranchKind: BranchKind.GoTo }
+                && operation.Syntax.SpanStart < first
+                && !InsideNestedFunction(operation))
+            {
+                first = operation.Syntax.SpanStart;
+            }
+        }
+
+        return first;
+    }
+
+    private bool InsideNestedFunction(IOperation operation)
+    {
+        for (var parent = operation.Parent; parent is not null && !ReferenceEquals(parent, _body); parent = parent.Parent)
+        {
+            if (parent is IAnonymousFunctionOperation or ILocalFunctionOperation)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private bool StartsAtBuilder(IInvocationOperation invocation)
+        => ChainStart(_symbols, invocation) is { } start && IsBuilder(start);
+
+    // The operation a chain of builder calls starts from: Query, a lambda's parameter, or anything else.
+    internal static IOperation? ChainStart(KnownSymbols symbols, IInvocationOperation invocation)
     {
         IOperation? current = invocation;
-        while (current is IInvocationOperation call && _symbols.IsBuilderExtension(call.TargetMethod))
+        while (current is IInvocationOperation call && symbols.IsBuilderExtension(call.TargetMethod))
         {
             current = ReceiverOf(call);
         }
 
-        return current is not null && IsBuilder(current);
+        return current;
     }
 
     private bool IsUnconditional(IInvocationOperation invocation)
@@ -151,12 +196,7 @@ internal sealed class Root
             }
         }
 
-        if (ReceiverOf(invocation) is IInvocationOperation receiver && _symbols.IsBuilderExtension(receiver.TargetMethod))
-        {
-            return IsUnconditional(receiver);
-        }
-
-        return IsTopLevelStatement(invocation);
+        return invocation.Syntax.SpanStart < _exitStart && IsTopLevelStatement(invocation);
     }
 
     // Whether the chain holding the invocation is a statement of its own directly in the root's body (blocks aside).
@@ -225,6 +265,11 @@ internal sealed class Root
     private static Stage StageOf(IMethodSymbol method)
     {
         var name = method.Parameters.Length > 0 ? method.Parameters[0].Type.Name : string.Empty;
+        if (name.Contains("GroupedResult"))
+        {
+            return Stage.GroupedResult;
+        }
+
         if (name.Contains("Grouped"))
         {
             return Stage.Grouped;

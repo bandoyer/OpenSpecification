@@ -401,3 +401,129 @@ public class DescriptorTests
             && rule.HelpLinkUri == "https://github.com/bandoyer/OpenSpecification/blob/main/docs/usage/analyzers.md#" + rule.Id.ToLowerInvariant());
     }
 }
+
+public class ReviewEdgeTests
+{
+    [Fact]
+    public Task CallsAfterAnEarlyExitAreConditional() => VerifyAsync("""
+        public class Guarded : Specification<Product> { public Guarded(bool limited) { if (!limited) return; Query.Take(10); } }
+        public class Duplicate : Specification<Product> { public Duplicate(bool again) { Query.Take(2); if (!again) return; Query.Take(3); } }
+        public class Thrown : Specification<Product> { public Thrown(bool ok) { if (!ok) throw new ArgumentException(); Query.Skip(1); } }
+        public class LambdaReturn : Specification<Product> { public LambdaReturn() { Func<int> f = () => { return 1; }; Query.Take(f()); } }
+        public static class Calls
+        {
+            public static async Task Run(ProductRepository repo, IPagingFilter filter)
+            {
+                await repo.PagedListAsync(new Guarded(true), filter);
+                await repo.PagedListAsync(new Thrown(true), filter);
+                await repo.PagedListAsync(new LambdaReturn(), filter); // OSPEC003
+                await repo.PagedListAsync(Specification.For<Product>(q => { if (filter.Page is null) return; q.Take(5); }), filter);
+            }
+        }
+        """);
+
+    [Fact]
+    public Task SkipZeroAndNegativeTakeDontTrapPagedQueries() => VerifyAsync("""
+        public class FirstPage : Specification<Product> { public FirstPage() => Query.Skip(0); }
+        public class NoTake : Specification<Product> { public NoTake() => Query.Take(-1); }
+        public class TakeZero : Specification<Product> { public TakeZero() => Query.Take(0); }
+        public static class Calls
+        {
+            public static async Task Run(ProductRepository repo, IPagingFilter filter)
+            {
+                await repo.PagedListAsync(new FirstPage(), filter);
+                await repo.PagedListAsync(new NoTake(), filter);
+                await repo.PagedListAsync(new TakeZero(), filter); // OSPEC003
+            }
+        }
+        """);
+
+    [Fact]
+    public Task FollowsBaseInitializersAndMixedPagingConstructors() => VerifyAsync("""
+        public class Base : Specification<Product>
+        {
+            public Base() { }
+            public Base(int take) => Query.Take(take);
+        }
+        public class Derived : Base { public Derived() : base(10) { } }
+        public class EitherPaged : Specification<Product>
+        {
+            public EitherPaged() => Query.Skip(1);
+            public EitherPaged(int take) => Query.Take(take);
+        }
+        public static class Calls
+        {
+            public static async Task Run(ProductRepository repo, IPagingFilter filter, EitherPaged either, Base unknown)
+            {
+                await repo.PagedListAsync(new Derived(), filter); // OSPEC003
+                await repo.PagedListAsync(either, filter); // OSPEC003
+                await repo.PagedListAsync(unknown, filter);
+            }
+        }
+        """);
+}
+
+public class ReviewEdgeTests2
+{
+    [Fact]
+    public Task AConditionGuardsOnlyItsOwnCall() => VerifyAsync("""
+        public class FilteredTake : Specification<Product> { public FilteredTake(bool on) => Query.Where(p => p.Price > 0, on).Take(10); }
+        public class FilteredDupTake : Specification<Product> { public FilteredDupTake(bool on) => Query.Where(p => p.Price > 0, on).Take(10).Take(20); } // OSPEC005
+        public class FilteredOrderDistinct : Specification<Product, string>
+        {
+            public FilteredOrderDistinct(bool on) => Query.Where(p => p.Price > 0, on).OrderBy(p => p.Name).Select(p => p.Name).Distinct(); // OSPEC002
+        }
+        public class FilteredBoth : Specification<Product, string>
+        {
+            public FilteredBoth(bool on)
+            {
+                Query.Where(p => p.Price > 0, on).Select(p => p.Name);
+                Query.Where(p => p.Price > 0, on).SelectMany(p => p.Tags); // OSPEC006
+            }
+        }
+        public class FilteredPost : Specification<Product> { public FilteredPost(bool on) => Query.Where(p => p.Price > 0, on).PostProcessingAction(x => x.Reverse()); }
+        public static class Calls
+        {
+            public static async Task Run(ProductRepository repo, IPagingFilter filter, bool flag)
+            {
+                await repo.PagedListAsync(new FilteredTake(flag), filter); // OSPEC003
+                await repo.CountAsync(new FilteredPost(flag)); // OSPEC004
+            }
+        }
+        """);
+
+    [Fact]
+    public Task ReportsDuplicateGroupedOrders() => VerifyAsync("""
+        public class DupGroupOrder : Specification<Product, string>
+        {
+            public DupGroupOrder() => Query.GroupBy(p => p.Category).OrderBy(g => g.Key).OrderBy(g => g.Count()).Select(g => g.Key); // OSPEC005
+        }
+        public class DupGroupedResultOrder : Specification<Product, string>
+        {
+            public DupGroupedResultOrder() => Query.GroupBy(p => p.Category).Select(g => g.Key).OrderBy(k => k).OrderByDescending(k => k.Length); // OSPEC005
+        }
+        public class GroupedThenBy : Specification<Product, string>
+        {
+            public GroupedThenBy() => Query.GroupBy(p => p.Category).OrderBy(g => g.Key).ThenBy(g => g.Count()).Select(g => g.Key).OrderBy(k => k).ThenBy(k => k.Length);
+        }
+        """);
+
+    [Fact]
+    public Task OnlyTheSpecificationsOwnSelectorCounts() => VerifyAsync("""
+        public static class SpecHelpers { public static void Project(Specification<Product, string> spec) => spec.Query.Select(p => p.Name); }
+        public class ValidViaThis : Specification<Product, string> { public ValidViaThis() => SpecHelpers.Project(this); }
+        public class ComposedWithoutOwnSelect : Specification<Product, string> // OSPEC001
+        {
+            public ComposedWithoutOwnSelect() => Query.ApplyCriteria(Specification.For<Product, int>(o => o.Where(p => p.Price > 0).Select(p => p.Id)));
+        }
+        public class OtherSpecSelect : Specification<Product, string> // OSPEC001
+        {
+            public OtherSpecSelect() => new Specification<Product, string>().Query.Select(p => p.Name);
+        }
+        public static class Inline
+        {
+            public static object Spec() => Specification.For<Product, string>(q => // OSPEC001
+                q.ApplyCriteria(Specification.For<Product, int>(o => o.Where(p => p.Price > 0).Select(p => p.Id))));
+        }
+        """);
+}

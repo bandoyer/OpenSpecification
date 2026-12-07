@@ -149,7 +149,8 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
             var maySetSelector = false;
             foreach (var operation in lambda.Descendants())
             {
-                if ((operation is IInvocationOperation call && _symbols.IsBuilderExtension(call.TargetMethod) && SelectorMethods.Contains(call.TargetMethod.Name))
+                if ((operation is IInvocationOperation call && SetsSelector(call, ownStart: start => start is IParameterReferenceOperation own
+                        && SymbolEqualityComparer.Default.Equals(own.Parameter, parameter)))
                     || (operation is IParameterReferenceOperation reference
                         && SymbolEqualityComparer.Default.Equals(reference.Parameter, parameter)
                         && Root.Escapes(_symbols, reference)))
@@ -219,13 +220,15 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
             {
                 (string? key, string? shown, string? exception) = call switch
                 {
-                    { Name: "Skip", Stage: Stage.Grouped } => ("group Skip", "the group Skip", "DuplicateSkipException"),
-                    { Name: "Take", Stage: Stage.Grouped } => ("group Take", "the group Take", "DuplicateTakeException"),
+                    { Name: "Skip", Stage: Stage.Grouped or Stage.GroupedResult } => ("group Skip", "the group Skip", "DuplicateSkipException"),
+                    { Name: "Take", Stage: Stage.Grouped or Stage.GroupedResult } => ("group Take", "the group Take", "DuplicateTakeException"),
                     { Name: "Skip" } => ("Skip", "Skip", "DuplicateSkipException"),
                     { Name: "Take" } => ("Take", "Take", "DuplicateTakeException"),
                     { Name: "GroupBy" } => ("GroupBy", "GroupBy", "DuplicateGroupByException"),
                     { IsPrimaryOrder: true, Stage: Stage.Entity } => ("OrderBy", call.Name, "DuplicateOrderChainException"),
                     { IsPrimaryOrder: true, Stage: Stage.Projected } => ("projected OrderBy", "Select(...)." + call.Name, "DuplicateOrderChainException"),
+                    { IsPrimaryOrder: true, Stage: Stage.Grouped } => ("group OrderBy", "GroupBy(...)." + call.Name, "DuplicateOrderChainException"),
+                    { IsPrimaryOrder: true, Stage: Stage.GroupedResult } => ("grouped result OrderBy", "GroupBy(...).Select(...)." + call.Name, "DuplicateOrderChainException"),
                     _ => (null, null, null),
                 };
 
@@ -332,13 +335,20 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
                     return t.BaseType is { } baseType ? TypeTraps(baseType, depth + 1) : Traps.None;
                 }
 
+                // A paged query rejects Skip and Take alike, so a type whose every constructor sets one of them is a trap
+                // even when they don't all set the same one.
                 var traps = ~Traps.None;
+                var paging = Traps.None;
+                var everyPages = true;
                 foreach (var constructor in constructors)
                 {
-                    traps &= ConstructorTraps(constructor, depth + 1);
+                    var own = ConstructorTraps(constructor, depth + 1);
+                    traps &= own;
+                    paging |= own & Traps.Paging;
+                    everyPages &= (own & Traps.Paging) != 0;
                 }
 
-                return traps;
+                return everyPages ? traps | paging : traps;
             });
         }
 
@@ -360,12 +370,10 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
 
                 var traps = RootOf(c) is { } root ? TrapsOf(root) : Traps.None;
                 var syntax = c.DeclaringSyntaxReferences[0].GetSyntax() as ConstructorDeclarationSyntax;
-                if (syntax?.Initializer is { } initializer && initializer.IsKind(SyntaxKind.ThisConstructorInitializer))
+                if (syntax?.Initializer is { } initializer
+                    && ModelFor(syntax.SyntaxTree).GetSymbolInfo(initializer).Symbol is IMethodSymbol chained)
                 {
-                    if (ModelFor(syntax.SyntaxTree).GetSymbolInfo(initializer).Symbol is IMethodSymbol chained)
-                    {
-                        traps |= ConstructorTraps(chained, depth + 1);
-                    }
+                    traps |= ConstructorTraps(chained, depth + 1);
                 }
                 else if (c.ContainingType.BaseType is { } baseType)
                 {
@@ -376,6 +384,7 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
             });
         }
 
+        // A paged query rejects a Skip above 0 and a Take of 0 or more, so Skip(0) and a negative Take are no trap.
         private static Traps TrapsOf(Root root)
         {
             var traps = Traps.None;
@@ -383,8 +392,9 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
             {
                 traps |= call switch
                 {
-                    { Name: "Skip", Stage: Stage.Grouped } => Traps.GroupSkip,
-                    { Name: "Take", Stage: Stage.Grouped } => Traps.GroupTake,
+                    { Name: "Skip", ConstantCount: <= 0 } or { Name: "Take", ConstantCount: < 0 } => Traps.None,
+                    { Name: "Skip", Stage: Stage.Grouped or Stage.GroupedResult } => Traps.GroupSkip,
+                    { Name: "Take", Stage: Stage.Grouped or Stage.GroupedResult } => Traps.GroupTake,
                     { Name: "Skip" } => Traps.Skip,
                     { Name: "Take" } => Traps.Take,
                     { IsEntityPostProcessing: true } => Traps.PostProcessing | Traps.EntityPostProcessing,
@@ -406,8 +416,32 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
             return string.Join(" and ", parts);
         }
 
-        // Whether any code in the class may set a selector: a Select, SelectMany or GroupBy call anywhere in it, under a
-        // condition or not, or Query handed to code the analyzer doesn't read.
+        // Whether a Select, SelectMany or GroupBy call may set this specification's selector: its chain starts at the
+        // specification's own builder, or at a builder the analyzer can't place, such as a helper's parameter. A chain
+        // on another specification's Query, or on another Specification.For lambda's parameter, sets that one's.
+        private bool SetsSelector(IInvocationOperation call, Func<IOperation, bool> ownStart)
+        {
+            if (!_symbols.IsBuilderExtension(call.TargetMethod) || !SelectorMethods.Contains(call.TargetMethod.Name))
+            {
+                return false;
+            }
+
+            var start = Root.ChainStart(_symbols, call);
+            if (start is null || ownStart(start))
+            {
+                return true;
+            }
+
+            return start switch
+            {
+                IPropertyReferenceOperation { Property.Name: "Query" } query when _symbols.IsSpecificationType(query.Property.ContainingType) => false,
+                IParameterReferenceOperation { Parameter.ContainingSymbol: IMethodSymbol { MethodKind: MethodKind.AnonymousFunction } } => false,
+                _ => true,
+            };
+        }
+
+        // Whether any code in the class may set a selector: a Select, SelectMany or GroupBy call on its own Query anywhere
+        // in it, under a condition or not, or Query or the instance handed to code the analyzer doesn't read.
         private bool ClassMaySetSelector(INamedTypeSymbol type)
         {
             foreach (var reference in type.DeclaringSyntaxReferences)
@@ -418,8 +452,13 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
                 {
                     if (node is InvocationExpressionSyntax
                         && model.GetOperation(node) is IInvocationOperation call
-                        && _symbols.IsBuilderExtension(call.TargetMethod)
-                        && SelectorMethods.Contains(call.TargetMethod.Name))
+                        && SetsSelector(call, ownStart: _symbols.IsQueryOnThis))
+                    {
+                        return true;
+                    }
+
+                    // The instance handed to other code, which may configure its public Query.
+                    if (node is ThisExpressionSyntax { Parent: not MemberAccessExpressionSyntax })
                     {
                         return true;
                     }
