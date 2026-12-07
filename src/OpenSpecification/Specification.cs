@@ -117,7 +117,7 @@ public class Specification<T> : ISpecification<T>, IDistinctSpecification, IIgno
     private OneOrMany<WhereExpressionInfo<T>> _whereExpressions = new();
     private OneOrMany<SearchExpressionInfo<T>> _searchExpressions = new();
     private OneOrMany<OrderExpressionInfo<T>> _orderExpressions = new();
-    private OneOrMany<IncludeExpressionInfo> _includeExpressions = new();
+    private OneOrMany<IncludeExpressionInfo<T>> _includeExpressions = new();
     private OneOrMany<string> _includeStrings = new();
     // Stores OneOrMany<string>.RawValue for QueryTags directly (null, string, or List<string>),
     // or a QueryMetadata box once IgnoredQueryFilters is populated, avoiding an extra reference field on empty Specification<T>.
@@ -247,7 +247,7 @@ public class Specification<T> : ISpecification<T>, IDistinctSpecification, IIgno
     public IEnumerable<OrderExpressionInfo<T>> OrderExpressions => _orderExpressions.Values;
 
     /// <inheritdoc/>
-    public IEnumerable<IncludeExpressionInfo> IncludeExpressions => _includeExpressions.Values;
+    public IEnumerable<IncludeExpressionInfo<T>> IncludeExpressions => _includeExpressions.Values;
 
     /// <inheritdoc/>
     public IEnumerable<string> IncludeStrings => _includeStrings.Values;
@@ -264,7 +264,7 @@ public class Specification<T> : ISpecification<T>, IDistinctSpecification, IIgno
     internal OneOrMany<WhereExpressionInfo<T>> OneOrManyWhereExpressions => _whereExpressions;
     internal OneOrMany<SearchExpressionInfo<T>> OneOrManySearchExpressions => _searchExpressions;
     internal OneOrMany<OrderExpressionInfo<T>> OneOrManyOrderExpressions => _orderExpressions;
-    internal OneOrMany<IncludeExpressionInfo> OneOrManyIncludeExpressions => _includeExpressions;
+    internal OneOrMany<IncludeExpressionInfo<T>> OneOrManyIncludeExpressions => _includeExpressions;
     internal OneOrMany<string> OneOrManyIncludeStrings => _includeStrings;
     internal OneOrMany<string> OneOrManyQueryTags
         => _queryMetadata is QueryMetadata metadata
@@ -274,7 +274,7 @@ public class Specification<T> : ISpecification<T>, IDistinctSpecification, IIgno
     internal void Add(WhereExpressionInfo<T> whereExpression) => _whereExpressions.Add(whereExpression);
     internal void Add(SearchExpressionInfo<T> searchExpression) => _searchExpressions.AddSorted(searchExpression, SearchExpressionComparer<T>.Default);
     internal void Add(OrderExpressionInfo<T> orderExpression) => _orderExpressions.Add(orderExpression);
-    internal void Add(IncludeExpressionInfo includeExpression) => _includeExpressions.Add(includeExpression);
+    internal void Add(IncludeExpressionInfo<T> includeExpression) => _includeExpressions.Add(includeExpression);
     internal void Add(string includeString) => _includeStrings.Add(includeString);
     internal void AddQueryTag(string queryTag)
     {

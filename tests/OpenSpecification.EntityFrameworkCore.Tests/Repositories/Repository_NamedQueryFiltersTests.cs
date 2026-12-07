@@ -228,7 +228,7 @@ public class Repository_NamedQueryFiltersTests(TestFactory factory) : Integratio
         public Dictionary<string, object> Items { get; } = [];
         public IEnumerable<WhereExpressionInfo<TenantItem>> WhereExpressions => [];
         public IEnumerable<OrderExpressionInfo<TenantItem>> OrderExpressions => [];
-        public IEnumerable<IncludeExpressionInfo> IncludeExpressions => [];
+        public IEnumerable<IncludeExpressionInfo<TenantItem>> IncludeExpressions => [];
         public IEnumerable<string> IncludeStrings => [];
         public IEnumerable<SearchExpressionInfo<TenantItem>> SearchCriterias => [];
         public int Take => -1;

@@ -401,6 +401,7 @@ public class Repository_BulkOperationsTests(TestFactory factory) : IntegrationTe
         IEnumerable<string?> ISpecification<Company, string?>.Evaluate(IEnumerable<Company> entities) => entities.Select(x => x.Name);
         IEnumerable<WhereExpressionInfo<Company>> ISpecification<Company>.WhereExpressions => [];
         IEnumerable<OrderExpressionInfo<Company>> ISpecification<Company>.OrderExpressions => [];
+        IEnumerable<IncludeExpressionInfo<Company>> ISpecification<Company>.IncludeExpressions => [];
         IEnumerable<SearchExpressionInfo<Company>> ISpecification<Company>.SearchCriterias => [];
         Func<IEnumerable<Company>, IEnumerable<Company>>? ISpecification<Company>.PostProcessingAction => null;
         IEnumerable<Company> ISpecification<Company>.Evaluate(IEnumerable<Company> entities) => entities;

@@ -101,7 +101,7 @@ public static partial class SpecificationBuilderExtensions
     {
         if (condition)
         {
-            var expr = new IncludeExpressionInfo(navigationSelector);
+            var expr = IncludeExpressionInfo<T>.Include(navigationSelector);
             builder.Specification.Add(expr);
         }
 
@@ -138,7 +138,7 @@ public static partial class SpecificationBuilderExtensions
     {
         if (condition)
         {
-            var expr = new IncludeExpressionInfo(navigationSelector);
+            var expr = IncludeExpressionInfo<T>.Include(navigationSelector);
             builder.Specification.Add(expr);
         }
 
@@ -182,7 +182,7 @@ public static partial class SpecificationBuilderExtensions
         var isDiscarded = !condition || builder is SpecificationBuilder<TEntity> { IsChainDiscarded: true };
         if (!isDiscarded)
         {
-            var expr = new IncludeExpressionInfo(navigationSelector, typeof(TPreviousProperty));
+            var expr = IncludeExpressionInfo<TEntity>.ThenInclude(navigationSelector);
             builder.Specification.Add(expr);
         }
 
@@ -224,7 +224,7 @@ public static partial class SpecificationBuilderExtensions
         var isDiscarded = !condition || builder is SpecificationBuilder<TEntity> { IsChainDiscarded: true };
         if (!isDiscarded)
         {
-            var expr = new IncludeExpressionInfo(navigationSelector, typeof(TPreviousProperty));
+            var expr = IncludeExpressionInfo<TEntity>.ThenInclude(navigationSelector);
             builder.Specification.Add(expr);
         }
 
@@ -268,7 +268,7 @@ public static partial class SpecificationBuilderExtensions
         var isDiscarded = !condition || builder is SpecificationBuilder<TEntity> { IsChainDiscarded: true };
         if (!isDiscarded)
         {
-            var expr = new IncludeExpressionInfo(navigationSelector, typeof(IEnumerable<TPreviousProperty>));
+            var expr = IncludeExpressionInfo<TEntity>.ThenIncludeAfterEnumerable(navigationSelector);
             builder.Specification.Add(expr);
         }
 
@@ -310,7 +310,7 @@ public static partial class SpecificationBuilderExtensions
         var isDiscarded = !condition || builder is SpecificationBuilder<TEntity> { IsChainDiscarded: true };
         if (!isDiscarded)
         {
-            var expr = new IncludeExpressionInfo(navigationSelector, typeof(IEnumerable<TPreviousProperty>));
+            var expr = IncludeExpressionInfo<TEntity>.ThenIncludeAfterEnumerable(navigationSelector);
             builder.Specification.Add(expr);
         }
 

@@ -53,10 +53,10 @@ public interface ISpecification<T>
     IEnumerable<OrderExpressionInfo<T>> OrderExpressions { get; }
 
     /// <summary>
-    /// The collection of <see cref="IncludeExpressionInfo"/>s describing each include expression.
+    /// The collection of <see cref="IncludeExpressionInfo{T}"/>s describing each include expression.
     /// This information is utilized to build Include/ThenInclude functions in the query.
     /// </summary>
-    IEnumerable<IncludeExpressionInfo> IncludeExpressions { get; }
+    IEnumerable<IncludeExpressionInfo<T>> IncludeExpressions { get; }
 
     /// <summary>
     /// The collection of navigation properties, as strings, to include in the query.

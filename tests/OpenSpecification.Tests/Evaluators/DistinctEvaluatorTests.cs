@@ -104,7 +104,7 @@ public class DistinctEvaluatorTests
         public Dictionary<string, object> Items { get; } = [];
         public IEnumerable<WhereExpressionInfo<Customer>> WhereExpressions => [];
         public IEnumerable<OrderExpressionInfo<Customer>> OrderExpressions => [];
-        public IEnumerable<IncludeExpressionInfo> IncludeExpressions => [];
+        public IEnumerable<IncludeExpressionInfo<Customer>> IncludeExpressions => [];
         public IEnumerable<string> IncludeStrings => [];
         public IEnumerable<SearchExpressionInfo<Customer>> SearchCriterias => [];
         public int Take => -1;
