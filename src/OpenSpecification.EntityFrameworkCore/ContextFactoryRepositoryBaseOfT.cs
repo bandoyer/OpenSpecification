@@ -350,6 +350,8 @@ public abstract class ContextFactoryRepositoryBaseOfT<TEntity, TContext> : IRepo
     /// <returns>The filtered entities as an <see cref="IQueryable{T}"/>.</returns>
     protected virtual IQueryable<TEntity> ApplySpecification(ISpecification<TEntity> specification, TContext dbContext, SpecificationEvaluationStage stage = SpecificationEvaluationStage.Full)
     {
+        ArgumentNullException.ThrowIfNull(specification);
+        SpecificationEvaluator.ThrowIfInvalidStage(stage);
         return _specificationEvaluator.GetQuery(dbContext.Set<TEntity>().AsQueryable(), specification, stage);
     }
 
@@ -364,6 +366,12 @@ public abstract class ContextFactoryRepositoryBaseOfT<TEntity, TContext> : IRepo
     /// <param name="specification">The encapsulated query logic.</param>
     /// <param name="dbContext">The DbContext instance.</param>
     /// <returns>The filtered projected entities as an <see cref="IQueryable{T}"/>.</returns>
+    /// <remarks>
+    /// Delegates directly to <see cref="ISpecificationEvaluator.GetQuery{T, TResult}(IQueryable{T}, ISpecification{T, TResult})"/>
+    /// rather than calling the entity <see cref="ApplySpecification(ISpecification{TEntity}, TContext, SpecificationEvaluationStage)"/> overload.
+    /// Subclasses that scope queries (for example, by tenant) across projected results should override both
+    /// <c>ApplySpecification</c> overloads or override <see cref="SpecificationEvaluator.GetQuery{T}(IQueryable{T}, ISpecification{T}, SpecificationEvaluationStage)"/>.
+    /// </remarks>
     protected virtual IQueryable<TResult> ApplySpecification<TResult>(ISpecification<TEntity, TResult> specification, TContext dbContext)
     {
         return _specificationEvaluator.GetQuery(dbContext.Set<TEntity>().AsQueryable(), specification);

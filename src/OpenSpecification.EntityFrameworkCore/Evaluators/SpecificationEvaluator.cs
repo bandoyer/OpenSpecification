@@ -74,11 +74,7 @@ public class SpecificationEvaluator : ISpecificationEvaluator
     public virtual IQueryable<T> GetQuery<T>(IQueryable<T> query, ISpecification<T> specification, SpecificationEvaluationStage stage = SpecificationEvaluationStage.Full) where T : class
     {
         ArgumentNullException.ThrowIfNull(specification);
-
-        if (stage is not (SpecificationEvaluationStage.Full or SpecificationEvaluationStage.CriteriaOnly or SpecificationEvaluationStage.ProjectionInput))
-        {
-            throw new ArgumentOutOfRangeException(nameof(stage), stage, $"Unknown evaluation stage '{stage}'.");
-        }
+        ThrowIfInvalidStage(stage);
 
         foreach (var evaluator in Evaluators)
         {
@@ -89,5 +85,13 @@ public class SpecificationEvaluator : ISpecificationEvaluator
         }
 
         return query;
+    }
+
+    internal static void ThrowIfInvalidStage(SpecificationEvaluationStage stage)
+    {
+        if (stage is not (SpecificationEvaluationStage.Full or SpecificationEvaluationStage.CriteriaOnly or SpecificationEvaluationStage.ProjectionInput))
+        {
+            throw new ArgumentOutOfRangeException(nameof(stage), stage, $"Unknown evaluation stage '{stage}'.");
+        }
     }
 }

@@ -225,6 +225,8 @@ static class StageDriver
             .Take(2)
             .Select(p => p);
         identitySpec.Query.OrderByResultDescending(p => p.Price);
+        // Clear the change tracker so navigation fix-up from the earlier entitySpec query cannot mask a missing Include.
+        db.ChangeTracker.Clear();
         var identityResult = await repo.ListAsync(identitySpec);
         var identityHasCompany = identityResult.All(p => p.Company is not null);
 

@@ -101,7 +101,40 @@ public class Repository_EvaluationStageTests(TestFactory factory) : IntegrationT
         var factoryAct = async () => _ = await factoryRepo.InvokeApplyCountAsync(spec, badStage);
         await factoryAct.Should().ThrowAsync<ArgumentOutOfRangeException>().WithParameterName("stage");
 
+        // Even when a custom ISpecificationEvaluator runs SQL before delegating, ApplySpecification validates stage eagerly.
+        var countingRepo = new CountingEvaluatorRepository(db);
+        var countingFactoryRepo = new CountingEvaluatorFactoryRepository(new SimpleContextFactory(options));
+
+        var countingRepoAct = () => _ = countingRepo.InvokeApply(spec, badStage);
+        countingRepoAct.Should().Throw<ArgumentOutOfRangeException>().WithParameterName("stage");
+
+        var countingFactoryAct = () => _ = countingFactoryRepo.InvokeApply(spec, db, badStage);
+        countingFactoryAct.Should().Throw<ArgumentOutOfRangeException>().WithParameterName("stage");
+
         capture.Commands.Should().BeEmpty();
+    }
+
+    private sealed class CountingEvaluator : SpecificationEvaluator
+    {
+        public override IQueryable<T> GetQuery<T>(IQueryable<T> query, ISpecification<T> specification, SpecificationEvaluationStage stage = SpecificationEvaluationStage.Full)
+        {
+            _ = query.Count();
+            return base.GetQuery(query, specification, stage);
+        }
+    }
+
+    private sealed class CountingEvaluatorRepository(TestDbContext context)
+        : RepositoryBase<Country>(context, new CountingEvaluator())
+    {
+        public IQueryable<Country> InvokeApply(ISpecification<Country> spec, SpecificationEvaluationStage stage)
+            => ApplySpecification(spec, stage);
+    }
+
+    private sealed class CountingEvaluatorFactoryRepository(IDbContextFactory<TestDbContext> factory)
+        : ContextFactoryRepositoryBaseOfT<Country, TestDbContext>(factory, new CountingEvaluator())
+    {
+        public IQueryable<Country> InvokeApply(ISpecification<Country> spec, TestDbContext dbContext, SpecificationEvaluationStage stage)
+            => ApplySpecification(spec, dbContext, stage);
     }
 
     private sealed class SimpleContextFactory(DbContextOptions<TestDbContext> options) : IDbContextFactory<TestDbContext>
