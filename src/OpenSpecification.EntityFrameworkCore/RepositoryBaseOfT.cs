@@ -216,7 +216,7 @@ public abstract class RepositoryBase<T> : IRepositoryBase<T> where T : class
     /// <inheritdoc/>
     public virtual async Task<int> CountAsync(ISpecification<T> specification, CancellationToken cancellationToken = default)
     {
-        return await ApplySpecification(specification, true).CountAsync(cancellationToken);
+        return await ApplySpecification(specification, SpecificationEvaluationStage.CriteriaOnly).CountAsync(cancellationToken);
     }
 
     /// <inheritdoc/>
@@ -228,7 +228,7 @@ public abstract class RepositoryBase<T> : IRepositoryBase<T> where T : class
     /// <inheritdoc/>
     public virtual async Task<bool> AnyAsync(ISpecification<T> specification, CancellationToken cancellationToken = default)
     {
-        return await ApplySpecification(specification, true).AnyAsync(cancellationToken);
+        return await ApplySpecification(specification, SpecificationEvaluationStage.CriteriaOnly).AnyAsync(cancellationToken);
     }
 
     /// <inheritdoc/>
@@ -258,7 +258,7 @@ public abstract class RepositoryBase<T> : IRepositoryBase<T> where T : class
     public virtual async Task<PagedResult<T>> PagedListAsync(ISpecification<T> specification, IPagingFilter filter, CancellationToken cancellationToken = default)
     {
         specification.EnsurePageable(filter, PaginationSettings);
-        return await PagedQuery.ToPagedResultAsync(ApplySpecification(specification, true), ApplySpecification(specification), filter, PaginationSettings, cancellationToken);
+        return await PagedQuery.ToPagedResultAsync(ApplySpecification(specification, SpecificationEvaluationStage.CriteriaOnly), ApplySpecification(specification), filter, PaginationSettings, cancellationToken);
     }
 
     /// <summary>
@@ -285,7 +285,7 @@ public abstract class RepositoryBase<T> : IRepositoryBase<T> where T : class
     public virtual async Task<PagedResult<TResult>> PagedListAsync<TResult>(ISpecification<T, TResult> specification, IPagingFilter filter, CancellationToken cancellationToken = default)
     {
         specification.EnsurePageable(filter, PaginationSettings);
-        return await PagedQuery.ToPagedResultAsync(ApplySpecification(specification, true), ApplySpecification(specification), specification, filter, PaginationSettings, cancellationToken);
+        return await PagedQuery.ToPagedResultAsync(ApplySpecification(specification, SpecificationEvaluationStage.CriteriaOnly), ApplySpecification(specification), specification, filter, PaginationSettings, cancellationToken);
     }
 
     /// <inheritdoc/>
@@ -318,11 +318,13 @@ public abstract class RepositoryBase<T> : IRepositoryBase<T> where T : class
     /// <paramref name="specification"/>.
     /// </summary>
     /// <param name="specification">The encapsulated query logic.</param>
-    /// <param name="evaluateCriteriaOnly">It ignores pagination and evaluators that don't affect Count.</param>
+    /// <param name="stage">The evaluation stage controlling which partial evaluators participate.</param>
     /// <returns>The filtered entities as an <see cref="IQueryable{T}"/>.</returns>
-    protected virtual IQueryable<T> ApplySpecification(ISpecification<T> specification, bool evaluateCriteriaOnly = false)
+    protected virtual IQueryable<T> ApplySpecification(ISpecification<T> specification, SpecificationEvaluationStage stage = SpecificationEvaluationStage.Full)
     {
-        return SpecificationEvaluator.GetQuery(DbContext.Set<T>().AsQueryable(), specification, evaluateCriteriaOnly);
+        ArgumentNullException.ThrowIfNull(specification);
+        EntityFrameworkCore.SpecificationEvaluator.ThrowIfInvalidStage(stage);
+        return SpecificationEvaluator.GetQuery(DbContext.Set<T>().AsQueryable(), specification, stage);
     }
 
     /// <summary>
@@ -335,6 +337,12 @@ public abstract class RepositoryBase<T> : IRepositoryBase<T> where T : class
     /// <typeparam name="TResult">The type of the value returned by the projection.</typeparam>
     /// <param name="specification">The encapsulated query logic.</param>
     /// <returns>The filtered projected entities as an <see cref="IQueryable{T}"/>.</returns>
+    /// <remarks>
+    /// Delegates directly to <see cref="ISpecificationEvaluator.GetQuery{T, TResult}(IQueryable{T}, ISpecification{T, TResult})"/>
+    /// rather than calling the entity <see cref="ApplySpecification(ISpecification{T}, SpecificationEvaluationStage)"/> overload.
+    /// Subclasses that scope queries (for example, by tenant) across projected results should override both
+    /// <c>ApplySpecification</c> overloads or override <see cref="EntityFrameworkCore.SpecificationEvaluator.GetQuery{T}(IQueryable{T}, ISpecification{T}, SpecificationEvaluationStage)"/>.
+    /// </remarks>
     protected virtual IQueryable<TResult> ApplySpecification<TResult>(ISpecification<T, TResult> specification)
     {
         return SpecificationEvaluator.GetQuery(DbContext.Set<T>().AsQueryable(), specification);

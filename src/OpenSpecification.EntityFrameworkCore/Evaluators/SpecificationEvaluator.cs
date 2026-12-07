@@ -3,9 +3,6 @@
 /// <inheritdoc/>
 public class SpecificationEvaluator : ISpecificationEvaluator
 {
-    [ThreadStatic]
-    private static object? _projectionInputSpecification;
-
     // Will use singleton for default configuration. Yet, it can be instantiated if necessary, with default or provided evaluators.
 
     /// <summary>
@@ -49,7 +46,7 @@ public class SpecificationEvaluator : ISpecificationEvaluator
         if (GroupByHelper.GetPlan(specification) is { } groupByPlan)
         {
             GroupByHelper.Validate(specification, groupByPlan);
-            query = GetQuery(query, (ISpecification<T>)specification, evaluateCriteriaOnly: true);
+            query = GetQuery(query, (ISpecification<T>)specification, SpecificationEvaluationStage.CriteriaOnly);
             return groupByPlan.Apply(
                 query,
                 DistinctEvaluator.IsDistinctSpecification(specification),
@@ -62,7 +59,7 @@ public class SpecificationEvaluator : ISpecificationEvaluator
         if (DistinctEvaluator.IsDistinctSpecification(specification) || ResultOrderHelper.HasOrdering(specification))
         {
             ResultOrderHelper.ValidateNonGroupedProjection(specification);
-            query = EvaluateProjectionInput(query, (ISpecification<T>)specification);
+            query = GetQuery(query, (ISpecification<T>)specification, SpecificationEvaluationStage.ProjectionInput);
             return ResultOrderHelper.ApplyPostProjection(query, specification);
         }
 
@@ -74,60 +71,27 @@ public class SpecificationEvaluator : ISpecificationEvaluator
     }
 
     /// <inheritdoc/>
-    public virtual IQueryable<T> GetQuery<T>(IQueryable<T> query, ISpecification<T> specification, bool evaluateCriteriaOnly = false) where T : class
+    public virtual IQueryable<T> GetQuery<T>(IQueryable<T> query, ISpecification<T> specification, SpecificationEvaluationStage stage = SpecificationEvaluationStage.Full) where T : class
     {
         ArgumentNullException.ThrowIfNull(specification);
-
-        if (evaluateCriteriaOnly)
-        {
-            foreach (var evaluator in Evaluators)
-            {
-                if (evaluator.IsCriteriaEvaluator)
-                {
-                    query = evaluator.GetQuery(query, specification);
-                }
-            }
-
-            return query;
-        }
-
-        if (ReferenceEquals(specification, _projectionInputSpecification))
-        {
-            foreach (var evaluator in Evaluators)
-            {
-                if (IsDeferredProjectionTailEvaluator(evaluator))
-                {
-                    continue;
-                }
-
-                query = evaluator.GetQuery(query, specification);
-            }
-
-            return query;
-        }
+        ThrowIfInvalidStage(stage);
 
         foreach (var evaluator in Evaluators)
         {
-            query = evaluator.GetQuery(query, specification);
+            if (evaluator.AppliesTo(stage))
+            {
+                query = evaluator.GetQuery(query, specification);
+            }
         }
 
         return query;
     }
 
-    private IQueryable<T> EvaluateProjectionInput<T>(IQueryable<T> query, ISpecification<T> specification) where T : class
+    internal static void ThrowIfInvalidStage(SpecificationEvaluationStage stage)
     {
-        var previous = _projectionInputSpecification;
-        _projectionInputSpecification = specification;
-        try
+        if (stage is not (SpecificationEvaluationStage.Full or SpecificationEvaluationStage.CriteriaOnly or SpecificationEvaluationStage.ProjectionInput))
         {
-            return GetQuery(query, specification, evaluateCriteriaOnly: false);
-        }
-        finally
-        {
-            _projectionInputSpecification = previous;
+            throw new ArgumentOutOfRangeException(nameof(stage), stage, $"Unknown evaluation stage '{stage}'.");
         }
     }
-
-    private static bool IsDeferredProjectionTailEvaluator(IEvaluator evaluator)
-        => evaluator is DistinctEvaluator or OrderEvaluator or PaginationEvaluator;
 }

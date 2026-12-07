@@ -7,9 +7,12 @@ public class WhereEvaluatorTests
     public record Customer(int Id);
 
     [Fact]
-    public void ReturnTrue_IsCriteriaEvaluator()
+    public void AppliesTo_MatchesAllThreeStagesOnly()
     {
-        _evaluator.IsCriteriaEvaluator.Should().BeTrue();
+        _evaluator.AppliesTo(SpecificationEvaluationStage.Full).Should().BeTrue();
+        _evaluator.AppliesTo(SpecificationEvaluationStage.CriteriaOnly).Should().BeTrue();
+        _evaluator.AppliesTo(SpecificationEvaluationStage.ProjectionInput).Should().BeTrue();
+        _evaluator.AppliesTo((SpecificationEvaluationStage)99).Should().BeFalse();
     }
 
     [Fact]

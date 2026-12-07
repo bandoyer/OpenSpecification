@@ -21,7 +21,7 @@ public interface ISpecificationEvaluator
     /// <typeparam name="T">The type of the entity.</typeparam>
     /// <param name="inputQuery">The sequence of <typeparamref name="T"/></param>
     /// <param name="specification">The encapsulated query logic.</param>
-    /// <param name="evaluateCriteriaOnly">It ignores pagination and evaluators that don't affect Count.</param>
+    /// <param name="stage">The evaluation stage controlling which partial evaluators participate.</param>
     /// <returns>A filtered sequence of <typeparamref name="T"/></returns>
-    IQueryable<T> GetQuery<T>(IQueryable<T> inputQuery, ISpecification<T> specification, bool evaluateCriteriaOnly = false) where T : class;
+    IQueryable<T> GetQuery<T>(IQueryable<T> inputQuery, ISpecification<T> specification, SpecificationEvaluationStage stage = SpecificationEvaluationStage.Full) where T : class;
 }

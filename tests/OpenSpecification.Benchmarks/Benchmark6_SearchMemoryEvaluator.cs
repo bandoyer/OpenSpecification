@@ -75,6 +75,9 @@ public class Benchmark6_SearchMemoryEvaluator
 
     private sealed class SearchMemoryEvaluatorV8 : IInMemoryEvaluator
     {
+        public bool AppliesTo(SpecificationEvaluationStage stage)
+            => stage is SpecificationEvaluationStage.Full or SpecificationEvaluationStage.CriteriaOnly or SpecificationEvaluationStage.ProjectionInput;
+
         public IEnumerable<T> Evaluate<T>(IEnumerable<T> query, ISpecification<T> specification)
         {
             foreach (var searchGroup in specification.SearchCriterias.GroupBy(x => x.SearchGroup))

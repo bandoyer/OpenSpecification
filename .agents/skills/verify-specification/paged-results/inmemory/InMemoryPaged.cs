@@ -390,6 +390,8 @@ sealed class ForeignEvaluatorProjectionSpec : Specification<Country, string>
 
 sealed class Bucket1OnlyEvaluator : IInMemoryEvaluator
 {
+    public bool AppliesTo(SpecificationEvaluationStage stage) => true;
+
     public IEnumerable<T> Evaluate<T>(IEnumerable<T> query, ISpecification<T> specification)
         => query.Where(item => item is not Country c || c.Bucket == "Bucket 1");
 }

@@ -7,9 +7,12 @@ public class OrderEvaluatorTests
     public record Customer(int Id, string? Name = null);
 
     [Fact]
-    public void ReturnFalse_IsCriteriaEvaluator()
+    public void AppliesTo_MatchesFullOnly()
     {
-        _evaluator.IsCriteriaEvaluator.Should().BeFalse();
+        _evaluator.AppliesTo(SpecificationEvaluationStage.Full).Should().BeTrue();
+        _evaluator.AppliesTo(SpecificationEvaluationStage.CriteriaOnly).Should().BeFalse();
+        _evaluator.AppliesTo(SpecificationEvaluationStage.ProjectionInput).Should().BeFalse();
+        _evaluator.AppliesTo((SpecificationEvaluationStage)99).Should().BeFalse();
     }
 
     [Fact]

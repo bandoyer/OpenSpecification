@@ -1190,8 +1190,8 @@ public sealed class SmallPageProductRepository(GroupByContext context) : Reposit
 }
 public sealed class TenantAlphaProductRepository(GroupByContext context) : RepositoryBase<Product>(context)
 {
-    protected override IQueryable<Product> ApplySpecification(ISpecification<Product> specification, bool evaluateCriteriaOnly = false)
-        => SpecificationEvaluator.GetQuery(DbContext.Set<Product>().Where(p => p.Company!.Name == "Alpha"), specification, evaluateCriteriaOnly);
+    protected override IQueryable<Product> ApplySpecification(ISpecification<Product> specification, SpecificationEvaluationStage stage = SpecificationEvaluationStage.Full)
+        => SpecificationEvaluator.GetQuery(DbContext.Set<Product>().Where(p => p.Company!.Name == "Alpha"), specification, stage);
 
     protected override IQueryable<TResult> ApplySpecification<TResult>(ISpecification<Product, TResult> specification)
         => SpecificationEvaluator.GetQuery(DbContext.Set<Product>().Where(p => p.Company!.Name == "Alpha"), specification);

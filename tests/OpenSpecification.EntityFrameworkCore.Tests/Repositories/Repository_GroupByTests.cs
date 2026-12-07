@@ -49,8 +49,8 @@ public class Repository_GroupByTests(TestFactory factory) : IntegrationTest(fact
 
     private sealed class CompanyScopedStoreRepository(TestDbContext context, int companyId) : RepositoryBase<Store>(context)
     {
-        protected override IQueryable<Store> ApplySpecification(ISpecification<Store> specification, bool evaluateCriteriaOnly = false)
-            => SpecificationEvaluator.GetQuery(DbContext.Set<Store>().Where(s => s.CompanyId == companyId), specification, evaluateCriteriaOnly);
+        protected override IQueryable<Store> ApplySpecification(ISpecification<Store> specification, SpecificationEvaluationStage stage = SpecificationEvaluationStage.Full)
+            => SpecificationEvaluator.GetQuery(DbContext.Set<Store>().Where(s => s.CompanyId == companyId), specification, stage);
 
         protected override IQueryable<TResult> ApplySpecification<TResult>(ISpecification<Store, TResult> specification)
             => SpecificationEvaluator.GetQuery(DbContext.Set<Store>().Where(s => s.CompanyId == companyId), specification);

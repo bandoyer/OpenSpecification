@@ -617,9 +617,9 @@ sealed class DeferredProtectedRepository(BulkContext context) : RepositoryBase<B
         return base.SaveChangesAsync(cancellationToken);
     }
 
-    protected override IQueryable<BulkItem> ApplySpecification(ISpecification<BulkItem> specification, bool evaluateCriteriaOnly = false)
+    protected override IQueryable<BulkItem> ApplySpecification(ISpecification<BulkItem> specification, SpecificationEvaluationStage stage = SpecificationEvaluationStage.Full)
     {
-        return base.ApplySpecification(specification, evaluateCriteriaOnly).Where(x => x.Category != "Protected");
+        return base.ApplySpecification(specification, stage).Where(x => x.Category != "Protected");
     }
 }
 

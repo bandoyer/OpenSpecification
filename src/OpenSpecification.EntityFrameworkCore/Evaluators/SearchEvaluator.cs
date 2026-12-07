@@ -7,7 +7,8 @@ public class SearchEvaluator : IEvaluator
     private SearchEvaluator() { }
     public static SearchEvaluator Instance { get; } = new SearchEvaluator();
 
-    public bool IsCriteriaEvaluator { get; } = true;
+    public bool AppliesTo(SpecificationEvaluationStage stage)
+        => stage is SpecificationEvaluationStage.Full or SpecificationEvaluationStage.CriteriaOnly or SpecificationEvaluationStage.ProjectionInput;
 
     public IQueryable<T> GetQuery<T>(IQueryable<T> query, ISpecification<T> specification) where T : class
     {

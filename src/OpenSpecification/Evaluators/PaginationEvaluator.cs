@@ -12,7 +12,8 @@ public class PaginationEvaluator : IEvaluator, IInMemoryEvaluator
     private PaginationEvaluator() { }
 
     /// <inheritdoc/>
-    public bool IsCriteriaEvaluator { get; } = false;
+    public bool AppliesTo(SpecificationEvaluationStage stage)
+        => stage == SpecificationEvaluationStage.Full;
 
     /// <inheritdoc/>
     public IQueryable<T> GetQuery<T>(IQueryable<T> query, ISpecification<T> specification) where T : class

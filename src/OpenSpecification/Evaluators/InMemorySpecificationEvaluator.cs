@@ -51,14 +51,7 @@ public class InMemorySpecificationEvaluator : IInMemorySpecificationEvaluator
         {
             GroupByHelper.Validate(specification, groupByPlan);
 
-            var criteriaSource = source;
-            foreach (var evaluator in Evaluators)
-            {
-                if (evaluator is IEvaluator { IsCriteriaEvaluator: false } or DistinctEvaluator)
-                    continue;
-
-                criteriaSource = evaluator.Evaluate(criteriaSource, specification);
-            }
+            var criteriaSource = EvaluateStage(source, specification, SpecificationEvaluationStage.CriteriaOnly);
 
             var groupedQuery = groupByPlan.Apply(
                 criteriaSource,
@@ -77,7 +70,7 @@ public class InMemorySpecificationEvaluator : IInMemorySpecificationEvaluator
         {
             ResultOrderHelper.ValidateNonGroupedProjection(specification);
 
-            var projectionInput = EvaluateProjectionInput(source, specification);
+            var projectionInput = EvaluateStage(source, specification, SpecificationEvaluationStage.ProjectionInput);
 
             if (((ISpecification<T>)specification).PostProcessingAction is { } entityPostProcessing)
             {
@@ -105,10 +98,7 @@ public class InMemorySpecificationEvaluator : IInMemorySpecificationEvaluator
     /// <inheritdoc/>
     public virtual IEnumerable<T> Evaluate<T>(IEnumerable<T> source, ISpecification<T> specification)
     {
-        foreach (var evaluator in Evaluators)
-        {
-            source = evaluator.Evaluate(source, specification);
-        }
+        source = EvaluateStage(source, specification, SpecificationEvaluationStage.Full);
 
         return specification.PostProcessingAction is null
             ? source
@@ -163,14 +153,7 @@ public class InMemorySpecificationEvaluator : IInMemorySpecificationEvaluator
         {
             GroupByHelper.Validate(specification, groupByPlan);
 
-            var criteriaSource = source;
-            foreach (var evaluator in Evaluators)
-            {
-                if (evaluator is IEvaluator { IsCriteriaEvaluator: false } or DistinctEvaluator)
-                    continue;
-
-                criteriaSource = evaluator.Evaluate(criteriaSource, specification);
-            }
+            var criteriaSource = EvaluateStage(source, specification, SpecificationEvaluationStage.CriteriaOnly);
 
             var groupedQuery = groupByPlan.Apply(
                 criteriaSource,
@@ -187,13 +170,13 @@ public class InMemorySpecificationEvaluator : IInMemorySpecificationEvaluator
         {
             ResultOrderHelper.ValidateNonGroupedProjection(specification);
 
-            var projectionInput = EvaluateProjectionInput(source, specification);
+            var projectionInput = EvaluateStage(source, specification, SpecificationEvaluationStage.ProjectionInput);
             var postProjected = ResultOrderHelper.ApplyPostProjection(projectionInput, specification);
 
             return SlicePage(postProjected, filter, settings);
         }
 
-        var baseQuery = EvaluateWithoutPagination(source, (ISpecification<T>)specification);
+        var baseQuery = EvaluateStage(source, (ISpecification<T>)specification, SpecificationEvaluationStage.Full);
 
         if (specification.Selector is not null)
         {
@@ -242,18 +225,18 @@ public class InMemorySpecificationEvaluator : IInMemorySpecificationEvaluator
         _ = source ?? throw new ArgumentNullException(nameof(source));
         specification.EnsurePageable(filter, settings);
 
-        var query = EvaluateWithoutPagination(source, specification);
+        var query = EvaluateStage(source, specification, SpecificationEvaluationStage.Full);
         return SlicePage(query, filter, settings);
     }
 
-    private IEnumerable<T> EvaluateWithoutPagination<T>(IEnumerable<T> source, ISpecification<T> specification)
+    private IEnumerable<T> EvaluateStage<T>(IEnumerable<T> source, ISpecification<T> specification, SpecificationEvaluationStage stage)
     {
         foreach (var evaluator in Evaluators)
         {
-            if (evaluator is PaginationEvaluator)
-                continue;
-
-            source = evaluator.Evaluate(source, specification);
+            if (evaluator.AppliesTo(stage))
+            {
+                source = evaluator.Evaluate(source, specification);
+            }
         }
 
         return source;
@@ -455,18 +438,5 @@ public class InMemorySpecificationEvaluator : IInMemorySpecificationEvaluator
         }
 
         return result;
-    }
-
-    private IEnumerable<T> EvaluateProjectionInput<T>(IEnumerable<T> source, ISpecification<T> specification)
-    {
-        foreach (var evaluator in Evaluators)
-        {
-            if (evaluator is DistinctEvaluator or OrderEvaluator or PaginationEvaluator)
-                continue;
-
-            source = evaluator.Evaluate(source, specification);
-        }
-
-        return source;
     }
 }

@@ -89,7 +89,7 @@ static class DistinctDriver
         var hasDistinctInterface = typeof(IDistinctSpecification).IsPublic && typeof(IDistinctSpecification).GetProperty("IsDistinct")?.PropertyType == typeof(bool);
         var specProp = typeof(Specification<Product>).GetProperty("IsDistinct");
         var evaluatorType = typeof(DistinctEvaluator);
-        var evaluatorCriteria = DistinctEvaluator.Instance.IsCriteriaEvaluator;
+        var evaluatorCriteria = DistinctEvaluator.Instance.AppliesTo(SpecificationEvaluationStage.CriteriaOnly);
         var ifaceUntouched = typeof(ISpecification<Product>).GetProperty("IsDistinct") is null
             && typeof(ISpecification<Product, string>).GetProperty("IsDistinct") is null
             && typeof(IReadRepositoryBase<Product>).GetMethods().All(m => m.Name != "Distinct");
@@ -607,8 +607,8 @@ public sealed class ProductFactoryRepository(IDbContextFactory<DistinctContext> 
 
 public sealed class AlphaTenantProductRepository(DistinctContext context) : RepositoryBase<Product>(context)
 {
-    protected override IQueryable<Product> ApplySpecification(ISpecification<Product> specification, bool evaluateCriteriaOnly = false)
-        => SpecificationEvaluator.GetQuery(DbContext.Set<Product>().Where(p => p.Company!.Name == "Alpha"), specification, evaluateCriteriaOnly);
+    protected override IQueryable<Product> ApplySpecification(ISpecification<Product> specification, SpecificationEvaluationStage stage = SpecificationEvaluationStage.Full)
+        => SpecificationEvaluator.GetQuery(DbContext.Set<Product>().Where(p => p.Company!.Name == "Alpha"), specification, stage);
 
     protected override IQueryable<TResult> ApplySpecification<TResult>(ISpecification<Product, TResult> specification)
         => SpecificationEvaluator.GetQuery(DbContext.Set<Product>().Where(p => p.Company!.Name == "Alpha"), specification);

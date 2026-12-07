@@ -6,9 +6,11 @@
 public interface IEvaluator
 {
     /// <summary>
-    /// Whether the evaluator should be omitted for pagination purposes.
+    /// Returns whether this evaluator participates in the given <paramref name="stage"/>.
     /// </summary>
-    bool IsCriteriaEvaluator { get; }
+    /// <param name="stage">The evaluation stage being executed.</param>
+    /// <returns><see langword="true"/> if this evaluator should run in <paramref name="stage"/>; otherwise, <see langword="false"/>.</returns>
+    bool AppliesTo(SpecificationEvaluationStage stage);
 
     /// <summary>
     /// Evaluates the given specification on the provided queryable source.

@@ -99,7 +99,7 @@ public static class DbSetExtensions
       CancellationToken cancellationToken = default)
       where TSource : class
     {
-        return await SpecificationEvaluator.Default.GetQuery(source, specification, evaluateCriteriaOnly: true).CountAsync(cancellationToken);
+        return await SpecificationEvaluator.Default.GetQuery(source, specification, SpecificationEvaluationStage.CriteriaOnly).CountAsync(cancellationToken);
     }
 
     public static async Task<bool> AnyAsync<TSource>(
@@ -108,7 +108,7 @@ public static class DbSetExtensions
       CancellationToken cancellationToken = default)
       where TSource : class
     {
-        return await SpecificationEvaluator.Default.GetQuery(source, specification, evaluateCriteriaOnly: true).AnyAsync(cancellationToken);
+        return await SpecificationEvaluator.Default.GetQuery(source, specification, SpecificationEvaluationStage.CriteriaOnly).AnyAsync(cancellationToken);
     }
 
     public static IAsyncEnumerable<TSource> AsAsyncEnumerable<TSource>(
@@ -181,7 +181,7 @@ public static class DbSetExtensions
     {
         specification.EnsurePageable(filter, settings);
         var evaluator = SpecificationEvaluator.Default;
-        return await PagedQuery.ToPagedResultAsync(evaluator.GetQuery(source, specification, evaluateCriteriaOnly: true), evaluator.GetQuery(source, specification), filter, settings, cancellationToken);
+        return await PagedQuery.ToPagedResultAsync(evaluator.GetQuery(source, specification, SpecificationEvaluationStage.CriteriaOnly), evaluator.GetQuery(source, specification), filter, settings, cancellationToken);
     }
 
     /// <summary>
@@ -246,7 +246,7 @@ public static class DbSetExtensions
     {
         specification.EnsurePageable(filter, settings);
         var evaluator = SpecificationEvaluator.Default;
-        return await PagedQuery.ToPagedResultAsync(evaluator.GetQuery(source, specification, evaluateCriteriaOnly: true), evaluator.GetQuery(source, specification), specification, filter, settings, cancellationToken);
+        return await PagedQuery.ToPagedResultAsync(evaluator.GetQuery(source, specification, SpecificationEvaluationStage.CriteriaOnly), evaluator.GetQuery(source, specification), specification, filter, settings, cancellationToken);
     }
 
     /// <summary>
