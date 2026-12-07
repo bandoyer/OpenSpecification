@@ -35,15 +35,19 @@ Preconditions:
 
   `EvaluationStagesDriver.cs` asserts every check internally and exits `0` only when all eight checks pass (`contract-surface`, `builtin-stage-matrix`, `efcore-stage-queries`, `custom-ef-evaluators`, `custom-inmemory-evaluators`, `reentrant-getquery-override`, `repository-apply-overrides`, `invalid-stage-failure`).
 
-- **Legacy v10 compile-failure checks.** Copy `"$S"/compile-fail/LegacyEvaluationApiChecks.cs` into a dedicated consumer and build it:
+- **Legacy v10 compile-failure checks.** Build each compile-failure file in its own consumer (Roslyn stops before method-body binding when declaration errors are present):
 
   ```bash
-  CF=$(verify efcore-consumer "$T" "$(basename "$T")-stages-compile-fail")
-  cp "$S"/compile-fail/LegacyEvaluationApiChecks.cs "$CF/"
-  verify build "$CF" 2>&1
+  CF1=$(verify efcore-consumer "$T" "$(basename "$T")-stages-compile-fail-calls")
+  cp "$S"/compile-fail/LegacyCallSiteChecks.cs "$CF1/"
+  verify build "$CF1" 2>&1
+
+  CF2=$(verify efcore-consumer "$T" "$(basename "$T")-stages-compile-fail-decls")
+  cp "$S"/compile-fail/LegacyDeclarationChecks.cs "$CF2/"
+  verify build "$CF2" 2>&1
   ```
 
-  Expect `build: exit 1` with C# compiler errors on all five marked lines (`LEGACY_GETQUERY_BOOL`, `LEGACY_APPLYSPEC_BOOL_REPO`, `LEGACY_APPLYSPEC_BOOL_FACTORY`, `LEGACY_ISCRITERIAEVALUATOR`, `MISSING_INMEMORY_APPLIESTO`).
+  Expect `build: exit 1` on both: `LegacyCallSiteChecks.cs` fails on all three marked lines (`LEGACY_GETQUERY_BOOL_NAMED`, `LEGACY_GETQUERY_BOOL_POS`, `LEGACY_READ_ISCRITERIAEVALUATOR`), and `LegacyDeclarationChecks.cs` fails on all four marked lines (`LEGACY_APPLYSPEC_BOOL_REPO`, `LEGACY_APPLYSPEC_BOOL_FACTORY`, `LEGACY_ISCRITERIAEVALUATOR`, `MISSING_INMEMORY_APPLIESTO`).
 
 - **Multi-TFM warnings and packed `net10.0` / `net11.0` consumers.** Pack the tree, check warnings on both libraries across `net10.0` and `net11.0`, then drive packed consumers:
 
@@ -66,6 +70,6 @@ Preconditions:
 ## Gotchas
 
 - Remove the template's `.cs` files before copying `efcore/EvaluationStagesDriver.cs` so there is only one top-level statements file (avoids CS8802).
-- Put `LegacyEvaluationApiChecks.cs` in its own consumer so its expected compile errors do not block the runnable driver.
+- Put `LegacyCallSiteChecks.cs` and `LegacyDeclarationChecks.cs` in separate dedicated consumers so declaration-phase errors do not suppress body-phase binding errors, and neither blocks the runnable driver.
 - `EvaluationStagesDriver.cs` uses its own database (`VerifySpecificationEvaluationStagesEFCore`) and drops it in `finally`.
 - Run `verify pack "$T"` before `--package` consumers.
