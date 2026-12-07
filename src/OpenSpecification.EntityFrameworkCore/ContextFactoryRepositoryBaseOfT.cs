@@ -244,9 +244,10 @@ public abstract class ContextFactoryRepositoryBaseOfT<TEntity, TContext> : IRepo
     /// and disposed for this call, without traversing navigation properties.
     /// <para>
     /// Marks only the root entity <see cref="EntityState.Modified"/> (<c>dbContext.Entry(entity).State = EntityState.Modified</c>);
-    /// navigation properties and separate <c>OwnsOne</c> owned entity entries are not attached or modified. Callers updating
-    /// detached <c>OwnsOne</c> values should load the entity tracked, migrate value objects to <c>ComplexProperty</c>,
-    /// or call <c>dbContext.Set&lt;TEntity&gt;().Update(entity)</c>.
+    /// navigation properties and separate <c>OwnsOne</c> owned entity entries are not attached or modified. Because this
+    /// repository creates a fresh <typeparamref name="TContext"/> per call, callers updating <c>OwnsOne</c> values or
+    /// aggregate graphs should save through the <typeparamref name="TContext"/> that tracked the entity, migrate value
+    /// objects to <c>ComplexProperty</c>, or call <c>dbContext.Set&lt;TEntity&gt;().Update(entity)</c>.
     /// </para>
     /// </summary>
     /// <param name="entity">The detached root entity to update.</param>
@@ -268,9 +269,10 @@ public abstract class ContextFactoryRepositoryBaseOfT<TEntity, TContext> : IRepo
     /// created and disposed for this call, without traversing navigation properties.
     /// <para>
     /// Marks only each root entity <see cref="EntityState.Modified"/> (<c>dbContext.Entry(entity).State = EntityState.Modified</c>);
-    /// navigation properties and separate <c>OwnsOne</c> owned entity entries are not attached or modified. Callers updating
-    /// detached <c>OwnsOne</c> values should load entities tracked, migrate value objects to <c>ComplexProperty</c>,
-    /// or call <c>dbContext.Set&lt;TEntity&gt;().UpdateRange(entities)</c>.
+    /// navigation properties and separate <c>OwnsOne</c> owned entity entries are not attached or modified. Because this
+    /// repository creates a fresh <typeparamref name="TContext"/> per call, callers updating <c>OwnsOne</c> values or
+    /// aggregate graphs should save through the <typeparamref name="TContext"/> that tracked the entities, migrate value
+    /// objects to <c>ComplexProperty</c>, or call <c>dbContext.Set&lt;TEntity&gt;().UpdateRange(entities)</c>.
     /// </para>
     /// </summary>
     /// <param name="entities">The detached root entities to update.</param>

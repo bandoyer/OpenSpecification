@@ -51,12 +51,15 @@ public abstract class RepositoryBase<T> : IRepositoryBase<T> where T : class
     /// Updates an entity in the database without forcing whole-graph tracking.
     /// <para>
     /// If <paramref name="entity"/> is already tracked by <see cref="DbContext"/>, its existing change-tracker state is
-    /// preserved so only modified properties are written (unchanged entities send no SQL, and <see cref="EntityState.Added"/>
-    /// entities remain <see cref="EntityState.Added"/>). If <paramref name="entity"/> is detached, only the root entity
-    /// is marked <see cref="EntityState.Modified"/> (<c>DbContext.Entry(entity).State = EntityState.Modified</c>);
-    /// navigation properties and separate <c>OwnsOne</c> owned entity entries are not attached or modified. Callers updating
-    /// detached <c>OwnsOne</c> values should load the entity tracked, migrate value objects to <c>ComplexProperty</c>,
-    /// or call <c>DbContext.Set&lt;T&gt;().Update(entity)</c>.
+    /// preserved so only modified properties are written (unchanged entities send no SQL, <see cref="EntityState.Added"/>
+    /// entities remain <see cref="EntityState.Added"/>, and root mutations under <c>AutoDetectChangesEnabled = false</c>
+    /// are detected via <c>entry.DetectChanges()</c>; in-place mutations to related or <c>OwnsOne</c> entries while
+    /// <c>AutoDetectChangesEnabled</c> is <see langword="false"/> require calling <c>DbContext.ChangeTracker.DetectChanges()</c>
+    /// or replacing the owned instance). If <paramref name="entity"/> is detached, only the root entity is marked
+    /// <see cref="EntityState.Modified"/> (<c>DbContext.Entry(entity).State = EntityState.Modified</c>); navigation
+    /// properties and separate <c>OwnsOne</c> owned entity entries are not attached or modified. Callers updating
+    /// <c>OwnsOne</c> values should load the entity tracked on a scoped <see cref="DbContext"/>, migrate value objects
+    /// to <c>ComplexProperty</c>, or call <c>DbContext.Set&lt;T&gt;().Update(entity)</c>.
     /// </para>
     /// </summary>
     /// <param name="entity">The entity to update.</param>
@@ -78,10 +81,12 @@ public abstract class RepositoryBase<T> : IRepositoryBase<T> where T : class
     /// Updates the given entities in the database without forcing whole-graph tracking.
     /// <para>
     /// For each entity, if it is already tracked by <see cref="DbContext"/>, its existing change-tracker state is preserved
-    /// so only modified properties are written; if it is detached, only the root entity is marked
-    /// <see cref="EntityState.Modified"/> (<c>DbContext.Entry(entity).State = EntityState.Modified</c>) without attaching
-    /// or modifying navigation properties or separate <c>OwnsOne</c> owned entity entries. Callers updating detached
-    /// <c>OwnsOne</c> values should load entities tracked, migrate value objects to <c>ComplexProperty</c>, or call
+    /// so only modified properties are written (when <c>AutoDetectChangesEnabled</c> is <see langword="false"/>, in-place
+    /// mutations to related or <c>OwnsOne</c> entries require calling <c>DbContext.ChangeTracker.DetectChanges()</c> or
+    /// replacing the owned instance); if it is detached, only the root entity is marked <see cref="EntityState.Modified"/>
+    /// (<c>DbContext.Entry(entity).State = EntityState.Modified</c>) without attaching or modifying navigation properties or
+    /// separate <c>OwnsOne</c> owned entity entries. Callers updating <c>OwnsOne</c> values should load entities tracked on
+    /// a scoped <see cref="DbContext"/>, migrate value objects to <c>ComplexProperty</c>, or call
     /// <c>DbContext.Set&lt;T&gt;().UpdateRange(entities)</c>.
     /// </para>
     /// </summary>
