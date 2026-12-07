@@ -6,7 +6,7 @@ Since #130, `SearchExtension.Like` (public, and behind in-memory `Search` throug
 
 Each ID is a label the driver prints after `PASS` or `FAIL`.
 
-- `like-oracle`: 2,464 pattern/input pairs (56 patterns × 44 inputs: literals, regex metacharacters, `%`, `_`, sets, ranges, negated and reversed ranges, `^` inside sets (`[a^]`, `[^^a]`, `[^a^]`, `[^]`), `[%]`, `[_]`, `[[]`, `]` and `^` outside brackets, `-` at a set's edge, mixed case, accented letters) give the same result in memory as SQL Server's `CASE WHEN @input LIKE @pattern` on spec-sql, and the line names the server's collation.
+- `like-oracle`: 3,468 pattern/input pairs (68 patterns × 51 inputs: literals, regex metacharacters, `%`, `_`, sets, ranges, negated and reversed ranges, mixed-case range endpoints (`[a-C]`, `[A-c]`), a `-` after a range (`[a-b-c]`, `[a-b-]`, `[a-c-x]`), `^` inside sets (`[a^]`, `[^^a]`, `[^a^]`, `[^]`), `[%]`, `[_]`, `[[]`, `]` and `^` outside brackets, `-` at a set's edge, mixed case, accented letters) give the same result in memory as SQL Server's `CASE WHEN @input LIKE @pattern` on spec-sql, and the line names the server's collation.
 - `like-fixed-*`: `'%' LIKE '[%]'`, `'_' LIKE '[_]'` and `'a^b' LIKE 'a^b'`, each printing SQL Server's and the in-memory result (all `True` on the branch; the merge base gives `False`).
 - `like-pathological`: an in-memory `Search(x => x.Name, "%a%a%a%a%a%a%a%a%a%a%b")` over one row of 10,000 `a`s returns 0 rows within 100 ms (the merge base gives no answer within its 10 s cutoff).
 - `like-invalid '<pattern>'`: `[`, `[]` and `ab[cd` throw `InvalidSearchPatternException` (`Invalid search pattern: <pattern>`) from `Like`, a `Search` evaluation and `IsSatisfiedBy`.
@@ -47,7 +47,8 @@ Recipes:
 
 ## Gotchas
 
-- SQL Server compares and orders ranges by collation; the matcher compares ordinally with invariant upper and lower case. So on SQL_Latin1_General_CP1_CI_AS `'é' LIKE '[a-z]'` and `'ss' LIKE 'ß'` are true in SQL and false in memory. The corpus keeps ranges within ASCII letters and digits and leaves out expanding characters.
+- SQL Server compares and orders ranges by collation; the matcher compares upper-cased character codes, which agrees on ranges between ASCII letters or digits (`[a-C]` holds `b`, `[A-c]` doesn't hold `Z`) but not beyond. So on SQL_Latin1_General_CP1_CI_AS `'é' LIKE '[a-z]'`, `'é' LIKE '[A-z]'`, `'é' LIKE '[a-Z]'`, `' ' LIKE '[--a]'` and `'ss' LIKE 'ß'` are true in SQL and false in memory. The corpus keeps range endpoints within ASCII letters and digits (plus the reversed `[a--]`) and leaves out expanding characters.
+- A doubled `-` inside a set follows SQL Server's collation weights, not a rule the matcher can follow: `[a--z]` holds a to z, `[a--]` holds nothing, `[a---]` holds `a` and `-`, and `[a-c--e]` holds only a to c. Only `[a--]` is in the corpus; the rest are a known limit.
 - `[^]` matched nothing through the merge base's regex (it threw `InvalidSearchPatternException`); like SQL Server, it now matches any one character.
 - SQL Server treats an unclosed or empty set (`'a[' LIKE 'a['`, `']' LIKE '[]]'`) as no match; the in-memory matcher throws `InvalidSearchPatternException`, as the regex did, so the corpus has no invalid pattern.
 - The merge base's pathological match keeps a pool thread busy after its cutoff; the driver ends with `Environment.Exit` so the run still finishes.

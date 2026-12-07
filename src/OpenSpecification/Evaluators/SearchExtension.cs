@@ -16,8 +16,9 @@ public static class SearchExtension
     /// a percent sign. Every other character, <c>^</c> and <c>]</c> outside brackets included, matches itself.
     /// </para>
     /// <para>
-    /// Characters compare with invariant upper and lower case, and ranges by character code, not by a database collation:
-    /// <c>'é'</c> is not in <c>[a-z]</c> here, though SQL Server's default collation puts it there. Matching takes at most
+    /// Characters compare with invariant upper and lower case, and ranges by upper-cased character code, not by a database
+    /// collation: <c>[a-C]</c> holds <c>'b'</c> as in SQL Server, but <c>'é'</c> is not in <c>[a-z]</c> here, though SQL Server's
+    /// default collation puts it there. Matching takes at most
     /// time proportional to the input's length times the pattern's, whatever the pattern.
     /// </para>
     /// </remarks>
@@ -140,23 +141,27 @@ public static class SearchExtension
         return membersStart + close;
     }
 
+    // A range compares upper-cased endpoints with the upper-cased character, so '[a-C]' holds 'b' and '[A-z]' holds no
+    // '_', as under SQL Server's case-insensitive collation. A '-' right after a range is skipped, as SQL Server skips it:
+    // '[a-b-c]' holds 'c' but not '-'. A '-' first or last in the set is a member.
     private static bool InSet(ReadOnlySpan<char> set, char c)
     {
         var upper = char.ToUpperInvariant(c);
-        var lower = char.ToLowerInvariant(c);
 
         for (var i = 0; i < set.Length; i++)
         {
             if (i + 2 < set.Length && set[i + 1] == '-')
             {
-                var low = set[i];
-                var high = set[i + 2];
-                if (InRange(c, low, high) || InRange(upper, low, high) || InRange(lower, low, high))
+                if (upper >= char.ToUpperInvariant(set[i]) && upper <= char.ToUpperInvariant(set[i + 2]))
                 {
                     return true;
                 }
 
                 i += 2;
+                if (i + 2 < set.Length && set[i + 1] == '-')
+                {
+                    i++;
+                }
             }
             else if (EqualsIgnoreCase(set[i], c))
             {
@@ -166,8 +171,6 @@ public static class SearchExtension
 
         return false;
     }
-
-    private static bool InRange(char c, char low, char high) => c >= low && c <= high;
 
     private static bool EqualsIgnoreCase(char a, char b)
         => a == b

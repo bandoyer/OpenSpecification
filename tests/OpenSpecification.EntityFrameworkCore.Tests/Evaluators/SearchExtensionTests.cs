@@ -95,6 +95,7 @@ public class SearchExtensionTests(TestFactory factory) : IntegrationTest(factory
             "%", "_", "__", "abc", "ABC", "a%", "%c", "%b%", "a_c", "a%c", "%a%b%c%", "a%%c", "%%",
             "[abc]", "[ABC]%", "[a-c]", "[A-C]_", "[^a-c]", "[^A-C]%", "[0-9]%", "%[0-9]", "[a-]", "[-a]", "[c-a]",
             "[%]", "%[%]%", "[_]", "%[_]%", "[[]%", "%[[]", "]", "%]%", "a^b", "^%", "[^^]", "[a^]", "[^^a]", "[^a^]", "[^]", "[^^^]",
+            "[a-C]", "[A-c]", "[^a-C]", "[a-b-c]", "[a-b-]", "[a-c-x]", "[a--]", "[C-a]", "[0-a]", "[^A-c]", "[a-c-f]", "[a-b-c-d]",
             "a-b", "%.txt", "x.y", "a\\b", "(a)", "a+", "a*", "a?", "$1", "{a}", "a|b",
             "é", "%É%", "ñ%", "[ñÑ]", "%ü",
         ];
@@ -102,7 +103,7 @@ public class SearchExtensionTests(TestFactory factory) : IntegrationTest(factory
         [
             "", " ", "a", "A", "abc", "ABC", "aBc", "ac", "abbc", "b", "-", "1a", "a1", "%", "50%", "_", "a_b", "[", "[x", "]",
             "x]y", "a^b", "^", "a-b", "file.txt", "x.y", "xzy", "a\\b", "(a)", "a+", "aa", "a*", "a?", "$1", "{a}", "a|b",
-            "é", "É", "e", "ñ", "Ñ", "ü", "Ü", "café",
+            "é", "É", "e", "ñ", "Ñ", "ü", "Ü", "café", "Z", ".", "x", "d", "m", "z", "f",
         ];
 
         var connection = DbContext.Database.GetDbConnection();
