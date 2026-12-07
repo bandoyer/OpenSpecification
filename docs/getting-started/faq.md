@@ -21,11 +21,9 @@ As a consumer, you will always install a EF provider package (e.g. `Microsoft.En
 
 To use projections you must inherit from `Specification<T, TResult>` where `TResult` is the type you want to project into. This offers strongly typed experience in the builder and during the evaluation. Please refer to [the projection specification guidance](../usage/create-specifications.md#projection-specification) for more details.
 
-## ISingleResultSpecification is obsolete?
+## What happened to `SingleResultSpecification<T>` and `EnableCache`?
 
-I'm getting a warning or error telling me that `ISingleResultSpecification` is obsolete. What am I supposed to do to fix it?
-
-Please use the generic version `ISingleResultSpecification<T>`. We also do provide a base `SingleResultSpecification<T>` class as a convenience. Please refer to [the single result specification guidance](../usage/create-specifications.md#single-result-specification) for more details.
+Both were removed in v11.0. `SingleOrDefaultAsync` now accepts any `ISpecification<T>` or `ISpecification<T, TResult>` directly, so derive from `Specification<T>` or `Specification<T, TResult>` instead of `SingleResultSpecification<T>`. `EnableCache`/`WithCacheKey` only formatted a key string without performing any caching; manage cache keys and storage explicitly in your repository or application layer (for example with `HybridCache` or `IMemoryCache`), or store custom metadata in `Specification<T>.Items`.
 
 ## How do I use composite specifications?
 
@@ -33,7 +31,7 @@ Please use the generic version `ISingleResultSpecification<T>`. We also do provi
 
 ### Why are composite specifications not supported?
 
-- **Complexity and Ambiguity:** Specifications often include more than just filtering (Where). They may also contain includes, ordering, paging, projections, caching, post-processing and other features. Merging multiple specifications can easily lead to ambiguous or conflicting behavior.
+- **Complexity and Ambiguity:** Specifications often include more than just filtering (Where). They may also contain includes, ordering, paging, projections, post-processing and other features. Merging multiple specifications can easily lead to ambiguous or conflicting behavior.
 - **Not Just Where Clauses:** While most composite use cases aim to combine Where clauses, specifications typically encapsulate much more. Combining two specifications with different includes, ordering, projections, or pagination settings can result in unexpected or invalid behavior.
 - **Readability and Maintainability:** Keeping each specification explicit and self-contained improves clarity. It's easier to understand and maintain a single, focused specification than to decipher logic composed from multiple sources.
 - **Compatibility:** Some specifications may not be compatible for combination, especially if they use different ordering, paging, projections or post-processing logic.

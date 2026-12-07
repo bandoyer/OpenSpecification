@@ -93,7 +93,7 @@ public class Repository_FirstTests(TestFactory factory) : IntegrationTest(factor
         });
 
         var repo = new Repository<Country>(DbContext);
-        var spec = new SingleResultSpecification<Country>();
+        var spec = new Specification<Country>();
         spec.Query
             .Where(x => x.Name == expected.Name);
 
@@ -109,7 +109,7 @@ public class Repository_FirstTests(TestFactory factory) : IntegrationTest(factor
         var expected = new Country { Name = "b" };
 
         var repo = new Repository<Country>(DbContext);
-        var spec = new SingleResultSpecification<Country>();
+        var spec = new Specification<Country>();
         spec.Query
             .Where(x => x.Name == expected.Name);
 
@@ -131,7 +131,7 @@ public class Repository_FirstTests(TestFactory factory) : IntegrationTest(factor
         });
 
         var repo = new Repository<Country>(DbContext);
-        var spec = new SingleResultSpecification<Country>();
+        var spec = new Specification<Country>();
         spec.Query
             .Where(x => x.Name == expected.Name);
 
@@ -152,7 +152,7 @@ public class Repository_FirstTests(TestFactory factory) : IntegrationTest(factor
         });
 
         var repo = new Repository<Country>(DbContext);
-        var spec = new SingleResultSpecification<Country, CountryDto>();
+        var spec = new Specification<Country, CountryDto>();
         spec.Query
             .Where(x => x.Name == expected.Name)
             .Select(x => new CountryDto(x.Name));
@@ -169,7 +169,7 @@ public class Repository_FirstTests(TestFactory factory) : IntegrationTest(factor
         var expected = new CountryDto("b");
 
         var repo = new Repository<Country>(DbContext);
-        var spec = new SingleResultSpecification<Country, CountryDto>();
+        var spec = new Specification<Country, CountryDto>();
         spec.Query
             .Where(x => x.Name == expected.Name)
             .Select(x => new CountryDto(x.Name));
@@ -192,7 +192,7 @@ public class Repository_FirstTests(TestFactory factory) : IntegrationTest(factor
         });
 
         var repo = new Repository<Country>(DbContext);
-        var spec = new SingleResultSpecification<Country, CountryDto>();
+        var spec = new Specification<Country, CountryDto>();
         spec.Query
             .Where(x => x.Name == expected.Name)
             .Select(x => new CountryDto(x.Name));

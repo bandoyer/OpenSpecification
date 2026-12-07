@@ -80,10 +80,10 @@ await foreach (var customer in dbContext.Customers.AsAsyncEnumerable(spec))
 }
 ```
 
-`SingleOrDefaultAsync` takes a specification meant to return a single result.
+`SingleOrDefaultAsync` accepts any `ISpecification<T>` or `ISpecification<T, TResult>` and throws `InvalidOperationException` if more than one row matches.
 
 ```csharp
-public class CustomerByIdSpec : SingleResultSpecification<Customer>
+public class CustomerByIdSpec : Specification<Customer>
 {
     public CustomerByIdSpec(int id)
     {
@@ -99,7 +99,7 @@ Customer? customer = await dbContext.Customers.SingleOrDefaultAsync(new Customer
 | `ToListAsync(spec)` | A `List<>` of the matches, after the specification's `PostProcessingAction`. |
 | `ToEnumerableAsync(spec)` | The matches as an `IEnumerable<>`, after the specification's `PostProcessingAction`. |
 | `FirstOrDefaultAsync(spec)` | The first match, or `null`. |
-| `SingleOrDefaultAsync(spec)` | The only match, or `null`. It throws when more than one row matches, and takes an `ISingleResultSpecification<>`. |
+| `SingleOrDefaultAsync(spec)` | The only match, or `default` (`null` for reference types and nullable value types; project to a nullable type such as `int?` to distinguish no match from `0`). It throws when more than one row matches, and takes an `ISpecification<T>` or `ISpecification<T, TResult>`. |
 | `CountAsync(spec)` | The number of matches. It evaluates the criteria only, so `Skip` and `Take` don't change the count. |
 | `AnyAsync(spec)` | Whether any row matches. It evaluates the criteria only. |
 | `AsAsyncEnumerable(spec)` | The matches as an `IAsyncEnumerable<>`. |
@@ -118,7 +118,7 @@ public class CustomerNameSpec : Specification<Customer, string>
     }
 }
 
-public class CustomerNameByIdSpec : SingleResultSpecification<Customer, string>
+public class CustomerNameByIdSpec : Specification<Customer, string>
 {
     public CustomerNameByIdSpec(int id)
     {

@@ -44,14 +44,13 @@ public class Builder_ChainIsolationTests
     }
 
     [Fact]
-    public void Control_IsChainDiscardedFieldRemainsPublicStaticBool()
+    public void Control_IsChainDiscardedFieldIsRemoved()
     {
-        var field = typeof(Specification<Customer>).GetField("IsChainDiscarded");
+        var field = typeof(Specification<Customer>).GetField(
+            "IsChainDiscarded",
+            System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Instance);
 
-        field.Should().NotBeNull();
-        field!.IsPublic.Should().BeTrue();
-        field.IsStatic.Should().BeTrue();
-        field.FieldType.Should().Be(typeof(bool));
+        field.Should().BeNull();
     }
 
     [Fact]
@@ -86,52 +85,6 @@ public class Builder_ChainIsolationTests
 
         spec.OrderExpressions.Should().BeEmpty();
         specProj.OrderExpressions.Should().BeEmpty();
-    }
-
-    [Fact]
-    public void DoesNotEmitOrphanThenByOrCrashEvaluate_WhenCacheCallFollowsDiscardedOrderBy()
-    {
-        var customers = new[]
-        {
-            new Customer(2, "B", new Address(1, new Contact(1, new Phone(1, "111")), []), []),
-            new Customer(1, "A", new Address(2, new Contact(2, new Phone(2, "222")), []), []),
-        };
-
-        var spec1 = new Specification<Customer>();
-        var orderChain1 = spec1.Query.OrderBy(c => c.Name, condition: false);
-        spec1.Query.EnableCache("customers", condition: true);
-        orderChain1.ThenBy(c => c.Id).ThenBy(c => c.Name);
-
-        var result1 = spec1.Evaluate(customers).ToList();
-
-        var spec2 = new Specification<Customer>();
-        var orderChain2 = spec2.Query.OrderBy(c => c.Name, condition: false);
-        spec2.Query.WithCacheKey("customers-key", condition: true);
-        orderChain2.ThenByDescending(c => c.Id).ThenBy(c => c.Name);
-
-        var result2 = spec2.Evaluate(customers).ToList();
-
-        spec1.OrderExpressions.Should().BeEmpty();
-        result1.Should().HaveCount(2);
-        spec2.OrderExpressions.Should().BeEmpty();
-        result2.Should().HaveCount(2);
-    }
-
-    [Fact]
-    public void DoesNotEmitOrphanThenInclude_WhenCacheCallFollowsDiscardedInclude()
-    {
-        var spec1 = new Specification<Customer>();
-        var inc1 = spec1.Query.Include(c => c.Address, condition: false);
-        spec1.Query.EnableCache("key", condition: true);
-        inc1.ThenInclude(a => a.Contact);
-
-        var spec2 = new Specification<Customer>();
-        var inc2 = spec2.Query.Include(c => c.Address, condition: false);
-        spec2.Query.WithCacheKey("key", condition: true);
-        inc2.ThenInclude(a => a.Contact);
-
-        spec1.IncludeExpressions.Should().BeEmpty();
-        spec2.IncludeExpressions.Should().BeEmpty();
     }
 
     [Fact]
@@ -198,40 +151,6 @@ public class Builder_ChainIsolationTests
 
         spec.OrderExpressions.Select(x => x.OrderType).Should().Equal(OrderTypeEnum.OrderBy, OrderTypeEnum.ThenBy);
         specProj.OrderExpressions.Select(x => x.OrderType).Should().Equal(OrderTypeEnum.OrderByDescending, OrderTypeEnum.ThenByDescending);
-    }
-
-    [Fact]
-    public void DoesNotDropActiveThenInclude_WhenDiscardedCacheCallIntervenes()
-    {
-        var spec1 = new Specification<Customer>();
-        var inc1 = spec1.Query.Include(c => c.Address, condition: true);
-        spec1.Query.EnableCache("key", condition: false);
-        inc1.ThenInclude(a => a.Contact);
-
-        var spec2 = new Specification<Customer>();
-        var inc2 = spec2.Query.Include(c => c.Address, condition: true);
-        spec2.Query.WithCacheKey("key", condition: false);
-        inc2.ThenInclude(a => a.Contact);
-
-        spec1.IncludeExpressions.Select(x => x.Type).Should().Equal(IncludeTypeEnum.Include, IncludeTypeEnum.ThenInclude);
-        spec2.IncludeExpressions.Select(x => x.Type).Should().Equal(IncludeTypeEnum.Include, IncludeTypeEnum.ThenInclude);
-    }
-
-    [Fact]
-    public void DoesNotDropActiveThenBy_WhenDiscardedCacheCallIntervenes()
-    {
-        var spec1 = new Specification<Customer>();
-        var ord1 = spec1.Query.OrderBy(c => c.Name, condition: true);
-        spec1.Query.EnableCache("key", condition: false);
-        ord1.ThenBy(c => c.Id);
-
-        var spec2 = new Specification<Customer>();
-        var ord2 = spec2.Query.OrderBy(c => c.Name, condition: true);
-        spec2.Query.WithCacheKey("key", condition: false);
-        ord2.ThenByDescending(c => c.Id);
-
-        spec1.OrderExpressions.Select(x => x.OrderType).Should().Equal(OrderTypeEnum.OrderBy, OrderTypeEnum.ThenBy);
-        spec2.OrderExpressions.Select(x => x.OrderType).Should().Equal(OrderTypeEnum.OrderBy, OrderTypeEnum.ThenByDescending);
     }
 
     [Fact]

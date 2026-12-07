@@ -9,12 +9,21 @@ static class Reads
     public static Specification<Company, string> CountryOf(string company) =>
         Spec<Company, string>(q => { q.Where(c => c.Name == company); q.Select(c => c.Country.Name); });
 
+#if HAS_SINGLE_RESULT_SPEC
     public static SingleResultSpecification<Company> OnlyCompanyNamed(string name) => Single<Company>(q => q.Where(c => c.Name == name));
 
     public static SingleResultSpecification<Company> OnlyCompanyIn(string country) => Single<Company>(q => q.Where(c => c.Country.Name == country));
 
     public static SingleResultSpecification<Company, string> OnlyCountryOf(string company) =>
         Single<Company, string>(q => { q.Where(c => c.Name == company); q.Select(c => c.Country.Name); });
+#else
+    public static Specification<Company> OnlyCompanyNamed(string name) => Spec<Company>(q => q.Where(c => c.Name == name));
+
+    public static Specification<Company> OnlyCompanyIn(string country) => Spec<Company>(q => q.Where(c => c.Country.Name == country));
+
+    public static Specification<Company, string> OnlyCountryOf(string company) =>
+        Spec<Company, string>(q => { q.Where(c => c.Name == company); q.Select(c => c.Country.Name); });
+#endif
 
     // Four of the six products cost more than 6. The paging would leave two of them.
     public static Specification<Product> PricierThanSixPaged() => Spec<Product>(q => q.Where(p => p.Price > 6).OrderBy(p => p.Name).Skip(1).Take(2));
@@ -46,6 +55,7 @@ static class Reads
         return spec;
     }
 
+#if HAS_SINGLE_RESULT_SPEC
     static SingleResultSpecification<T> Single<T>(Action<ISpecificationBuilder<T>> build)
     {
         var spec = new SingleResultSpecification<T>();
@@ -59,6 +69,7 @@ static class Reads
         build(spec.Query);
         return spec;
     }
+#endif
 
     // The query's result, or the type of the exception it threw, with the parameter's name for an argument exception.
     public static async Task<string> OrException(Func<Task<string>> query)

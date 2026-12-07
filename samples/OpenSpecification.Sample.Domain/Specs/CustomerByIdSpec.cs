@@ -2,7 +2,7 @@
 
 namespace OpenSpecification.Sample.Domain.Specs;
 
-public class CustomerByIdSpec : SingleResultSpecification<Customer>
+public class CustomerByIdSpec : Specification<Customer>
 {
     public CustomerByIdSpec(int id)
     {

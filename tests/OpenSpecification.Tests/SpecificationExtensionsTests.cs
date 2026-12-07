@@ -18,7 +18,6 @@ public class SpecificationExtensionsTests
             .Search(x => x.Name, "test")
             .Take(2)
             .Skip(3)
-            .WithCacheKey("testKey")
             .IgnoreQueryFilters()
             .IgnoreQueryFilters("SoftDelete", "MultiTenant")
             .AsSplitQuery()
@@ -56,7 +55,6 @@ public class SpecificationExtensionsTests
 
         newSpec.Take.Should().Be(spec.Take);
         newSpec.Skip.Should().Be(spec.Skip);
-        newSpec.CacheKey.Should().Be(spec.CacheKey);
         newSpec.IgnoreQueryFilters.Should().Be(spec.IgnoreQueryFilters);
         newSpec.IgnoredQueryFilters.Should().NotBeSameAs(spec.IgnoredQueryFilters);
         newSpec.IgnoredQueryFilters.Should().Equal(spec.IgnoredQueryFilters);

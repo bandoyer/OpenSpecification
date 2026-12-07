@@ -108,7 +108,7 @@ public class Repository_GroupByTests(TestFactory factory) : IntegrationTest(fact
                 Sum = g.Sum(c => c.No),
             });
 
-        var singleSpec = new SingleResultSpecification<Country, CountryAggregate>();
+        var singleSpec = new Specification<Country, CountryAggregate>();
         singleSpec.Query
             .Where(c => c.Name == "Grp-B")
             .GroupBy(c => c.Name)
@@ -208,7 +208,7 @@ public class Repository_GroupByTests(TestFactory factory) : IntegrationTest(fact
         await SeedCountriesAsync();
         var repo = new Repository<Country>(DbContext);
 
-        var spec = new SingleResultSpecification<Country, string?>();
+        var spec = new Specification<Country, string?>();
         spec.Query
             .Where(c => c.Name == "Grp-B")
             .GroupBy(c => c.Name)
@@ -782,7 +782,7 @@ public class Repository_GroupByTests(TestFactory factory) : IntegrationTest(fact
         withSpecList.Should().BeEquivalentTo(expectedSingle, o => o.WithStrictOrdering());
         streamList.OrderBy(x => x.Name, StringComparer.Ordinal).Should().BeEquivalentTo(expectedSingle, o => o.WithStrictOrdering());
 
-        var singleResultSpec = new SingleResultSpecification<Country, string>();
+        var singleResultSpec = new Specification<Country, string>();
         singleResultSpec.Query
             .Where(c => c.Name == "Grp-B")
             .GroupBy(c => c.Name, g => g.Key!)

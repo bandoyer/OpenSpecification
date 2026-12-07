@@ -22,8 +22,13 @@ public sealed class HandImplementedRepository : IRepositoryBase<CompatEntity>
     public Task<CompatEntity?> GetByIdAsync<TId>(TId id, CancellationToken cancellationToken = default) where TId : notnull => Task.FromResult<CompatEntity?>(null);
     public Task<CompatEntity?> FirstOrDefaultAsync(ISpecification<CompatEntity> specification, CancellationToken cancellationToken = default) => Task.FromResult<CompatEntity?>(null);
     public Task<TResult?> FirstOrDefaultAsync<TResult>(ISpecification<CompatEntity, TResult> specification, CancellationToken cancellationToken = default) => Task.FromResult<TResult?>(default);
+#if HAS_SINGLE_RESULT_SPEC
     public Task<CompatEntity?> SingleOrDefaultAsync(ISingleResultSpecification<CompatEntity> specification, CancellationToken cancellationToken = default) => Task.FromResult<CompatEntity?>(null);
     public Task<TResult?> SingleOrDefaultAsync<TResult>(ISingleResultSpecification<CompatEntity, TResult> specification, CancellationToken cancellationToken = default) => Task.FromResult<TResult?>(default);
+#else
+    public Task<CompatEntity?> SingleOrDefaultAsync(ISpecification<CompatEntity> specification, CancellationToken cancellationToken = default) => Task.FromResult<CompatEntity?>(null);
+    public Task<TResult?> SingleOrDefaultAsync<TResult>(ISpecification<CompatEntity, TResult> specification, CancellationToken cancellationToken = default) => Task.FromResult<TResult?>(default);
+#endif
     public Task<List<CompatEntity>> ListAsync(CancellationToken cancellationToken = default) => Task.FromResult(new List<CompatEntity>());
     public Task<List<CompatEntity>> ListAsync(ISpecification<CompatEntity> specification, CancellationToken cancellationToken = default) => Task.FromResult(new List<CompatEntity>());
     public Task<List<TResult>> ListAsync<TResult>(ISpecification<CompatEntity, TResult> specification, CancellationToken cancellationToken = default) => Task.FromResult(new List<TResult>());

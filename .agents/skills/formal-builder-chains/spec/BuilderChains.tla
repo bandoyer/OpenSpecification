@@ -5,11 +5,10 @@
 \*   - src/OpenSpecification/Builders/GroupedSpecificationBuilder.cs (OrderedGroupedSpecificationBuilder immutable IsChainDiscarded)
 \*   - src/OpenSpecification/Builders/Builder_Include.cs (Include / ThenInclude)
 \*   - src/OpenSpecification/Builders/Builder_Order.cs (OrderBy / OrderByDescending / ThenBy / ThenByDescending)
-\*   - src/OpenSpecification/Builders/Builder_Cache.cs (EnableCache / WithCacheKey)
 \*   - src/OpenSpecification/Builders/Builder_GroupBy.cs (GroupBy / Having / Skip / Take / grouped OrderBy / ThenBy)
-\*   - src/OpenSpecification/Specification.cs (Query factory; unused [Obsolete] static IsChainDiscarded)
+\*   - src/OpenSpecification/Specification.cs (Query factory)
 \*
-\* Sync commit: c07df5412dc1c521a47ace12c19778432bbdd0fb
+\* Sync commit: c3aae8086dfe03dab36cebce55a9f53b8fbe2e9a
 \*
 \* Each caller handle (primary Include, branched Include, primary entity OrderBy,
 \* branched entity OrderBy, primary grouped OrderBy, and branched/sibling grouped
@@ -434,15 +433,6 @@ GroupHavingKeepOrdered ==
     /\ ~(grpOrdState = "none" /\ grpOrdBranchState = "none")
     /\ UNCHANGED vars
 
-\* EnableCache / WithCacheKey(..., condition: true | false) — Builder_Cache.cs:76-87, 152-163
-\* and grouped post-Select EnableCache / WithCacheKey — Builder_GroupBy.cs:528-608.
-\* Returns builder without reading or writing any IsChainDiscarded flag.
-EnableCacheTrue ==
-    UNCHANGED vars
-
-EnableCacheFalse ==
-    UNCHANGED vars
-
 \* Async continuation resumes on another thread.
 \* Per-builder IsChainDiscarded lives on each heap builder instance (entity and grouped),
 \* not [ThreadStatic], so thread hops leave every handle's flag unchanged.
@@ -451,7 +441,7 @@ SwitchThread ==
 
 \* Full model: any legal sequence of public builder calls (saved handles, fluent handoffs,
 \* single-call GroupBy stage entry, handle branching, sibling grouped chains, Having/Skip/Take
-\* stage transitions, EnableCache/WithCacheKey, and async thread hops).
+\* stage transitions, and async thread hops).
 Next ==
     \/ IncludeTrue
     \/ IncludeFalse
@@ -489,8 +479,6 @@ Next ==
     \/ GroupHavingFromOrdered
     \/ GroupHavingFromBranch
     \/ GroupHavingKeepOrdered
-    \/ EnableCacheTrue
-    \/ EnableCacheFalse
     \/ SwitchThread
 
 Spec == Init /\ [][Next]_vars

@@ -7,12 +7,12 @@
 \*   - src/OpenSpecification/Builders/GroupedSpecificationBuilder.cs (GroupedResultSpecificationBuilder & OrderedGroupedResultSpecificationBuilder.IsChainDiscarded)
 \*   - src/OpenSpecification/Builders/Builder_GroupBy.cs (1-arg GroupBy -> Select, 2-arg GroupBy, post-select OrderBy / ThenBy, StripOrderedResultBuilder)
 \*   - src/OpenSpecification/Builders/Builder_Where.cs, Builder_Distinct.cs, Builder_Paging.cs,
-\*     Builder_PostProcessing.cs, Builder_Cache.cs (fluent stripping of IOrderedResultSpecificationBuilder)
+\*     Builder_PostProcessing.cs (fluent stripping of IOrderedResultSpecificationBuilder)
 \*   - src/OpenSpecification/Specification.cs (Query factory, _resultOrderSteps)
 \*   - src/OpenSpecification/Internals/ResultOrderPlan.cs (consumer of _resultOrderSteps)
 \*   - src/OpenSpecification/Internals/GroupByPlan.cs (consumer of _resultOrderSteps in grouped Apply)
 \*
-\* Sync commit: dbd07429354aa18081b295e0bb2249f04d7e0d87
+\* Sync commit: c3aae8086dfe03dab36cebce55a9f53b8fbe2e9a
 \*
 \* Models:
 \* 1. Independence between entity SpecificationBuilder.IsChainDiscarded (entState/entFlag) and
@@ -22,7 +22,7 @@
 \*    and 2-arg GroupBy(key, r) shorthand.
 \* 3. Post-select OrderedGroupedResultSpecificationBuilder.IsChainDiscarded (grpResOrd/grpResOrdBranch),
 \*    including branching, sibling chains, and StripOrderedResultBuilder on Distinct, Skip, Take,
-\*    PostProcessingAction, EnableCache, and WithCacheKey.
+\*    and PostProcessingAction.
 \* 4. Async thread hops leaving every immutable per-builder discard flag unchanged.
 
 EXTENDS Naturals
@@ -243,9 +243,9 @@ ContinueResOrdBranchFalse ==
                    orphanEmitted, activeDropped>>
 
 \* Fluent stripping on primary handle: var b = resOrd.Where / Distinct / Skip / Take /
-\* PostProcessingAction / EnableCache / WithCacheKey(...) — returns ISpecificationBuilder /
-\* ICacheSpecificationBuilder (no longer IOrderedResultSpecificationBuilder), retiring primary
-\* fluent handle while leaving saved resOrdBranch and entity handles untouched.
+\* PostProcessingAction(...) — returns ISpecificationBuilder (no longer
+\* IOrderedResultSpecificationBuilder), retiring primary fluent handle while leaving
+\* saved resOrdBranch and entity handles untouched.
 StripResultOrderPrimary ==
     /\ resOrdState \in {"active", "discarded"}
     /\ resOrdState' = "none"
@@ -263,7 +263,7 @@ StripResultOrderBranch ==
                    grpStage, grpResOrdState, grpResOrdFlag, grpResOrdBranchState, grpResOrdBranchFlag,
                    orphanEmitted, activeDropped>>
 
-\* Calling Where/Distinct/Skip/Take/PostProcessingAction/EnableCache/WithCacheKey on a saved
+\* Calling Where/Distinct/Skip/Take/PostProcessingAction on a saved
 \* IOrderedResultSpecificationBuilder without overwriting it leaves its immutable IsResultChainDiscarded untouched.
 StripResultOrderKeepSaved ==
     /\ ~(resOrdState = "none" /\ resOrdBranchState = "none")
@@ -425,7 +425,7 @@ ContinueGrpResOrdBranchFalse ==
                    grpStage, grpResOrdState, grpResOrdFlag, orphanEmitted, activeDropped>>
 
 \* Builder stripping on primary handle: var r = grpResOrd.Distinct / Skip / Take /
-\* PostProcessingAction / EnableCache / WithCacheKey(...) — Builder_GroupBy.cs:457, 627-631, 667, 704, 722, 770, 814.
+\* PostProcessingAction(...) — Builder_GroupBy.cs:457, 627-631, 667, 704, 722.
 \* StripOrderedResultBuilder allocates a fresh GroupedResultSpecificationBuilder, retiring the primary
 \* ordered handle while staying in grpStage = "selected" and leaving saved grpResOrdBranch untouched.
 StripGroupedResultPrimary ==
@@ -443,7 +443,7 @@ StripGroupedResultBranch ==
     /\ UNCHANGED <<entState, entFlag, resOrdState, resOrdFlag, resOrdBranchState, resOrdBranchFlag,
                    grpStage, grpResOrdState, grpResOrdFlag, orphanEmitted, activeDropped>>
 
-\* Calling Distinct/Skip/Take/PostProcessingAction/EnableCache/WithCacheKey on a saved
+\* Calling Distinct/Skip/Take/PostProcessingAction on a saved
 \* IOrderedGroupedResultSpecificationBuilder while keeping the saved handle allocates a new
 \* GroupedResultSpecificationBuilder without mutating any saved handle's immutable IsChainDiscarded.
 StripGroupedResultKeepSaved ==

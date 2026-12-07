@@ -22,7 +22,7 @@ public class Repository_DistinctTests(TestFactory factory) : IntegrationTest(fac
             .Skip(1)
             .Take(2);
 
-        var singleSpec = new SingleResultSpecification<Country>();
+        var singleSpec = new Specification<Country>();
         singleSpec.Query.Where(x => x.Name == "unique").Distinct();
 
         var pageSpec = new Specification<Country>();
@@ -78,7 +78,7 @@ public class Repository_DistinctTests(TestFactory factory) : IntegrationTest(fac
             .PostProcessingAction(items => items.Select(x => $"*{x}"))
             .Select(x => x.Name);
 
-        var singleSpec = new SingleResultSpecification<Country, string?>();
+        var singleSpec = new Specification<Country, string?>();
         singleSpec.Query.Where(x => x.Name == "d1").Distinct().Select(x => x.Name);
 
         var distinctNames = await repo.ListAsync(allDistinct);

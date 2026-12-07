@@ -145,6 +145,7 @@ public sealed class NamesEndingWithIa : Specification<Country>
     public NamesEndingWithIa() => Query.Where(country => country.Name.EndsWith("ia")).OrderBy(country => country.Name);
 }
 
+#if HAS_SINGLE_RESULT_SPEC
 public sealed class OnlyCountry : SingleResultSpecification<Country>
 {
     public OnlyCountry(Expression<Func<Country, bool>> criteria) => Query.Where(criteria);
@@ -158,6 +159,21 @@ public sealed class OnlyCountryName : SingleResultSpecification<Country, string>
         Query.Select(country => country.Name);
     }
 }
+#else
+public sealed class OnlyCountry : Specification<Country>
+{
+    public OnlyCountry(Expression<Func<Country, bool>> criteria) => Query.Where(criteria);
+}
+
+public sealed class OnlyCountryName : Specification<Country, string>
+{
+    public OnlyCountryName(Expression<Func<Country, bool>> criteria)
+    {
+        Query.Where(criteria);
+        Query.Select(country => country.Name);
+    }
+}
+#endif
 
 public sealed class AtlasContext(DbContextOptions<AtlasContext> options) : DbContext(options)
 {

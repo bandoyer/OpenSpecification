@@ -324,6 +324,7 @@ make_consumer() {
     grep -q FirstOrDefaultAsync "$tree/src/$project/Extensions/DbSetExtensions.cs" 2>/dev/null && dbset_reads=1 defines=';DBSET_READS'
     grep -q 'AsAsyncEnumerable<TResult>' "$tree/src/$library/IReadRepositoryBase.cs" 2>/dev/null \
         && defines+=';PROJECTED_ASYNC_ENUMERABLE'
+    [[ -f $tree/src/$library/SingleResultSpecification.cs ]] && defines+=';HAS_SINGLE_RESULT_SPEC'
     dir="$SCRATCH/consumers/$name"
     if [[ -e $dir || -L $dir ]]; then
         old=$(item consumers "$dir")
