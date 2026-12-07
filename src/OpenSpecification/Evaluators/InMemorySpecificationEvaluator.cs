@@ -252,6 +252,72 @@ public class InMemorySpecificationEvaluator : IInMemorySpecificationEvaluator
         return source;
     }
 
+    // The entities a count reads: the criteria-only stage, which skips ordering, Skip and Take, as EF Core's count does.
+    internal IEnumerable<T> EvaluateCriteria<T>(IEnumerable<T> source, ISpecification<T> specification)
+        => EvaluateStage(source, specification, SpecificationEvaluationStage.CriteriaOnly);
+
+    // The in-memory twin of EF Core's PagedQuery.CountAsync: the rows a projection's pages hold, from its criteria only.
+    // One per entity for Select, the flattened rows for SelectMany, distinct projected rows with Distinct(), and the
+    // surviving groups (or their distinct results) for GroupBy, whose own Skip and Take don't change it.
+    internal int CountProjected<T, TResult>(IEnumerable<T> source, ISpecification<T, TResult> specification)
+    {
+        var criteria = EvaluateCriteria(source, specification);
+        var isDistinct = DistinctEvaluator.IsDistinctSpecification(specification);
+
+        if (GroupByHelper.GetPlan(specification) is { } groupByPlan)
+        {
+            GroupByHelper.Validate(specification, groupByPlan);
+            return isDistinct
+                ? groupByPlan.ApplyDistinctCount(criteria.AsQueryable()).Count()
+                : groupByPlan.ApplyCount(criteria.AsQueryable()).Count();
+        }
+
+        ValidateProjection(specification);
+
+        if (isDistinct)
+        {
+            return specification.Selector is not null
+                ? criteria.Select(specification.Selector.Compile()).Distinct().Count()
+                : criteria.SelectMany(specification.SelectorMany!.Compile()).Distinct().Count();
+        }
+
+        // As EF Core's count, a Select counts the entities without running its selector.
+        return specification.SelectorMany is null
+            ? criteria.Count()
+            : criteria.SelectMany(specification.SelectorMany.Compile()).Count();
+    }
+
+    // The in-memory twin of EF Core's PagedQuery.AnyAsync: whether CountProjected would be greater than zero, without
+    // running a Select's selector. Distinct() doesn't change the answer.
+    internal bool AnyProjected<T, TResult>(IEnumerable<T> source, ISpecification<T, TResult> specification)
+    {
+        var criteria = EvaluateCriteria(source, specification);
+
+        if (GroupByHelper.GetPlan(specification) is { } groupByPlan)
+        {
+            GroupByHelper.Validate(specification, groupByPlan);
+            return groupByPlan.ApplyCount(criteria.AsQueryable()).Any();
+        }
+
+        ValidateProjection(specification);
+
+        return specification.SelectorMany is null
+            ? criteria.Any()
+            : criteria.SelectMany(specification.SelectorMany.Compile()).Any();
+    }
+
+    // The checks a non-grouped projection's evaluation runs, so a count fails as a list would.
+    private static void ValidateProjection<T, TResult>(ISpecification<T, TResult> specification)
+    {
+        if (specification.Selector is null && specification.SelectorMany is null) throw new SelectorNotFoundException();
+        if (specification.Selector is not null && specification.SelectorMany is not null) throw new ConcurrentSelectorsException();
+
+        if (DistinctEvaluator.IsDistinctSpecification(specification) || ResultOrderHelper.HasOrdering(specification))
+        {
+            ResultOrderHelper.ValidateNonGroupedProjection(specification);
+        }
+    }
+
     private static PagedResult<TItem> SlicePage<TItem>(IEnumerable<TItem> sequence, IPagingFilter filter, PaginationSettings settings)
     {
         if (sequence is List<TItem> concreteList)

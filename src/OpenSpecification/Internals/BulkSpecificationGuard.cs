@@ -1,4 +1,4 @@
-namespace OpenSpecification.EntityFrameworkCore;
+namespace OpenSpecification;
 
 internal static class BulkSpecificationGuard
 {

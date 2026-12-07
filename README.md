@@ -50,6 +50,8 @@ Specifications should be defined in an easily-discovered location in the applica
 
 We're shipping a built-in repository implementation [RepositoryBase](src/OpenSpecification.EntityFrameworkCore/RepositoryBaseOfT.cs), ready to be consumed in your apps. You can use it as a reference and create your own custom repository implementation.
 
+To unit-test a handler that takes `IRepositoryBase<T>` without a mock, give it an [`InMemoryRepository<T>`](docs/usage/test-handlers-with-inmemoryrepository.md) from the `OpenSpecification.Testing` namespace: it runs the handler's real specifications against entities held in memory.
+
 ## Reference
 
 Please refer to the documentation for [related resources](docs/related-resources/).
