@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Drives the consumers' probes through `verify build`, for the [pr] suite and for features/dbset-read-extensions.md's
-# recipe. It builds each consumer from a tree with #11's DbSet extensions (HEAD) and from one without them (main at
+# Drives the EF Core consumer's probes through `verify build`, for the [pr] suite and for features/dbset-read-extensions.md's
+# recipe. It builds the consumer from a tree with #11's DbSet extensions (HEAD) and from one without them (main at
 # 9fb6d84, before #11), first with the probe files as the templates have them, then with CRLF endings, which
 # .editorconfig asks for. Every probe must get the codes it names, the DbSet probes must appear only with the extensions,
 # and CRLF must change no probe line. Since #47, HEAD's library is OpenSpecification and 9fb6d84's is
@@ -33,7 +33,7 @@ build() {
     fi
 }
 
-for kind in consumer efcore-consumer; do
+for kind in efcore-consumer; do
     for tree in HEAD "$WITHOUT"; do
         if [[ $tree == HEAD ]]; then has=with; else has=without; fi
         case="$kind from $tree, $has the DbSet extensions"

@@ -51,8 +51,8 @@ public virtual async Task<List<T>> ListAsync(
 
 Only the methods that return a list apply `PostProcessingAction`. Each one passes the rows the query returns to the delegate.
 
-- `ListAsync` on `RepositoryBase<T>` in both providers, and on the EF Core provider's `ContextFactoryRepositoryBase<TEntity, TContext>`.
-- `ToListAsync` and `ToEnumerableAsync` on a `DbSet<T>`, from each provider's `DbSetExtensions`.
+- `ListAsync` on `RepositoryBase<T>` and `ContextFactoryRepositoryBaseOfT<TEntity, TContext>`.
+- `ToListAsync` and `ToEnumerableAsync` on a `DbSet<T>`, from `DbSetExtensions`.
 - `InMemorySpecificationEvaluator.Evaluate`, which `Specification<T>.Evaluate` calls.
 
 These methods ignore it, on the repositories and on a `DbSet<T>`:
@@ -61,7 +61,7 @@ These methods ignore it, on the repositories and on a `DbSet<T>`:
 - `AnyAsync`
 - `FirstOrDefaultAsync`
 - `SingleOrDefaultAsync`
-- `AsAsyncEnumerable`, which only the EF Core provider implements. The EF6 provider's `RepositoryBase<T>` throws `NotImplementedException` from it.
+- `AsAsyncEnumerable`
 - `PagedListAsync` on the repositories, `ToPagedListAsync` on a `DbSet<T>`, and `EvaluatePaged` on `Specification<T>`, `Specification<T, TResult>`, and `InMemorySpecificationEvaluator`, so the page agrees with its count across in-memory and database providers. See [How to get a page of results](../usage/use-paged-results.md).
 - `DeleteRangeAsync(ISpecification<T>)` on the repositories, and EF Core's bulk `ExecuteDeleteAsync` and `ExecuteUpdateAsync` on `RepositoryBase<T>`, `ContextFactoryRepositoryBaseOfT<TEntity, TContext>`, and `DbSetExtensions`, because set-based bulk commands run directly in SQL without materializing entities.
 

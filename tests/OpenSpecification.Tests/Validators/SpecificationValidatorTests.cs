@@ -74,7 +74,6 @@ public class SpecificationValidatorTests
         result.Should().BeFalse();
     }
 
-#if NET8_0_OR_GREATER
     [Fact]
     public void Constructor_SetsProvidedValidators()
     {
@@ -116,6 +115,4 @@ public class SpecificationValidatorTests
 
     [System.Runtime.CompilerServices.UnsafeAccessor(System.Runtime.CompilerServices.UnsafeAccessorKind.Field, Name = "<Validators>k__BackingField")]
     public static extern ref List<IValidator> ValidatorsOf(SpecificationValidator @this);
-
-#endif
 }

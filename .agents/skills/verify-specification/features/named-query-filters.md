@@ -1,6 +1,6 @@
 # Named query filters
 
-Since #72, `Query.IgnoreQueryFilters(params string[] filterKeys)` and `Query.IgnoreQueryFilters(bool condition, params string[] filterKeys)` selectively disable named EF Core 10 global query filters on `Specification<T>` and `Specification<T, TResult>` via `IIgnoredQueryFiltersSpecification` and `Specification<T>.IgnoredQueryFilters` without modifying `ISpecification<T>` or `ISpecification<T, TResult>`.
+Since #72, `Query.IgnoreQueryFilters(params string[] filterKeys)` and `Query.IgnoreQueryFilters(bool condition, params string[] filterKeys)` selectively disable named EF Core 10+ global query filters on `Specification<T>` and `Specification<T, TResult>` via `IIgnoredQueryFiltersSpecification` and `Specification<T>.IgnoredQueryFilters` without modifying `ISpecification<T>` or `ISpecification<T, TResult>`.
 
 ## Sub-features
 
@@ -9,12 +9,11 @@ Since #72, `Query.IgnoreQueryFilters(params string[] filterKeys)` and `Query.Ign
 - `efcore-repos-dbset-projections`: named filter bypassing works across `RepositoryBase<T>`, `ContextFactoryRepositoryBaseOfT`, `DbSetExtensions`, multi-page `PagedListAsync`/`ToPagedListAsync`, `Select`/`SelectMany`/`GroupBy`/`Distinct` projections, and `Clone`/`WithProjectionOf` isolation.
 - `efcore-precedence-unnamed-unknown-custom`: parameterless `IgnoreQueryFilters()` takes precedence over named keys in either call order; unnamed entity query filters stay active under named ignores; unknown and wrong-case keys leave filters active without throwing; custom `IIgnoredQueryFiltersSpecification` bypasses its named keys.
 - `builder-validation-failures`: null `filterKeys` throws `ArgumentNullException`; null or whitespace elements throw `ArgumentException` atomically; empty array and `condition: false` are no-ops; custom `IIgnoredQueryFiltersSpecification` with null or whitespace keys throws `ArgumentException` in `IgnoreQueryFiltersEvaluator.GetQuery` with 0 SQL commands sent.
-- `legacy-named-refused` / `legacy-allowed-paths`: `net9.0` and `net8.0` consumers compile named `IgnoreQueryFilters` calls cleanly; on `net9.0` at runtime, non-empty `IgnoredQueryFilters` with `IgnoreQueryFilters == false` throws `NotSupportedException` mentioning EF Core 10 with 0 SQL commands sent, while parameterless `IgnoreQueryFilters()` (alone or combined), empty arrays, and `condition: false` succeed.
-- `ef6-noop` / `inmemory-noop`: EF6 and In-Memory evaluation treat named `IgnoreQueryFilters` as documented no-ops without throwing.
+- `inmemory-noop`: In-Memory evaluation treats named `IgnoreQueryFilters` as a documented no-op without throwing.
 
 ## How to get to it (user POV)
 
-- Call `Query.IgnoreQueryFilters("SoftDelete")` or `Query.IgnoreQueryFilters(condition, "SoftDelete", "MultiTenant")` on a `Specification<T>` or `Specification<T, TResult>`, and run it through EF Core 10 repositories, `DbSet` extensions, or `WithSpecification`.
+- Call `Query.IgnoreQueryFilters("SoftDelete")` or `Query.IgnoreQueryFilters(condition, "SoftDelete", "MultiTenant")` on a `Specification<T>` or `Specification<T, TResult>`, and run it through EF Core 10 or 11 repositories, `DbSet` extensions, or `WithSpecification`.
 
 ## Driving it with verify
 
@@ -23,13 +22,15 @@ Preconditions:
 - `verify doctor` passes.
 - `T` is a tree from `verify tree <commit>` of a commit with #72, `B` is a tree of `$(git merge-base origin/HEAD HEAD)`, and `S` is `.agents/skills/verify-specification/named-query-filters`.
 
-- **EF Core 10 driver (`net10.0`).** Build and run against SQL Server:
+- **EF Core driver (`net10.0` and `net11.0`).** Build and run against SQL Server:
 
   ```bash
-  C=$(verify efcore-consumer "$T" "$(basename "$T")-named-filters-efcore10")
-  rm "$C"/*.cs && cp "$S"/efcore/*.cs "$C/"
-  verify build "$C" 2>&1
-  verify run "$C"
+  for fw in net10.0 net11.0; do
+    C=$(verify efcore-consumer --framework "$fw" "$T" "$(basename "$T")-named-filters-$fw")
+    rm "$C"/*.cs && cp "$S"/efcore/*.cs "$C/"
+    verify build "$C" 2>&1
+    verify run "$C"
+  done
   ```
 
   Expected lines:
@@ -43,41 +44,9 @@ Preconditions:
   | `builder-validation-failures` | `null=True; condNull=True; atomicNull=True; atomicEmpty=True; atomicWs=True; emptyArrOk=True; falseCondOk=True; customNull=True; customWs=True; customSql=0` |
   | `inmemory-noop` | `count=2` |
 
-- **Older EF Core TFM drivers (`net9.0` build + run; `net8.0` build).**
-
-  ```bash
-  C9=$(verify efcore-consumer --framework net9.0 "$T" "$(basename "$T")-named-filters-efcore9")
-  rm "$C9"/*.cs && cp "$S"/efcore-legacy/*.cs "$C9/"
-  verify build "$C9" 2>&1
-  verify run "$C9"
-
-  C8=$(verify efcore-consumer --framework net8.0 "$T" "$(basename "$T")-named-filters-efcore8")
-  rm "$C8"/*.cs && cp "$S"/efcore-legacy/*.cs "$C8/"
-  verify build "$C8" 2>&1
-  ```
-
-  Expected `net9.0` lines (and `build: exit 0` with `warnings: 0` on both `net9.0` and `net8.0`):
-
-  | Label | Expected result |
-  |---|---|
-  | `legacy-named-refused` | `specThrows=True; msgMentionsEf10=True; customThrows=True; sqlCommands=0` |
-  | `legacy-allowed-paths` | `all=3; combined=3; empty=2; falseCond=2` |
-
-- **EF6 driver (`net10.0`).**
-
-  ```bash
-  C6=$(verify consumer "$T" "$(basename "$T")-named-filters-ef6")
-  rm "$C6"/*.cs && cp "$S"/ef6/*.cs "$C6/"
-  verify build "$C6" 2>&1
-  verify run "$C6"
-  ```
-
-  Expected line: `ef6-noop: repo=2; dbSet=2; mem=2; keys=[SoftDelete,MultiTenant]`.
-
-- **Existing queries.** Drive the default EF Core and EF6 consumers on `$B` and `$T` and `diff` each pair of `verify run` outputs, checking both hold rows.
+- **Existing queries.** Drive the default EF Core consumer on `$B` and `$T` and `diff` their `verify run` outputs, checking both hold rows.
 
 ## Gotchas
 
 - Remove the template's `.cs` files before copying a driver so only one top-level statements file exists (avoids CS8802).
-- Each driver creates and drops its own SQL Server database (`VerifySpecificationNamedFiltersEFCore`, `VerifySpecificationNamedFiltersLegacy`, or `VerifySpecificationNamedFiltersEF6`).
-- On a machine without the .NET 8 runtime, the `net8.0` consumer stops after `verify build`; the `net9.0` consumer drives the pre-EF-Core-10 runtime `NotSupportedException` path.
+- The driver creates and drops its own SQL Server database (`VerifySpecificationNamedFiltersEFCore`).

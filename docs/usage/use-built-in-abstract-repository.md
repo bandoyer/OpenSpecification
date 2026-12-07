@@ -108,7 +108,7 @@ var customers = await customerRepo.ListAsync(spec, cancellationToken);
 
 ### Deferring `SaveChangesAsync` (Unit of Work)
 
-By default, every write method on `RepositoryBase<T>` (`AddAsync`, `AddRangeAsync`, `UpdateAsync`, `UpdateRangeAsync`, `DeleteAsync`, and both `DeleteRangeAsync` overloads) calls `SaveChangesAsync` immediately. To batch multiple writes across one or more repositories sharing a scoped `DbContext` into a single atomic Unit of Work, override `AutoSaveChanges` to return `false` in your repository subclass (in either the EF Core or EF6 provider):
+By default, every write method on `RepositoryBase<T>` (`AddAsync`, `AddRangeAsync`, `UpdateAsync`, `UpdateRangeAsync`, `DeleteAsync`, and both `DeleteRangeAsync` overloads) calls `SaveChangesAsync` immediately. To batch multiple writes across one or more repositories sharing a scoped `DbContext` into a single atomic Unit of Work, override `AutoSaveChanges` to return `false` in your repository subclass:
 
 ```csharp
 public class Repository<T> : RepositoryBase<T>, IRepository<T> where T : class
@@ -134,7 +134,7 @@ await orderRepo.SaveChangesAsync(cancellationToken);
 
 `ContextFactoryRepositoryBaseOfT<TEntity, TContext>` does not have `AutoSaveChanges`, because each of its write methods creates and disposes its own `DbContext`.
 
-### Bulk operations (EF Core only)
+### Bulk operations
 
 `RepositoryBase<T>.DeleteRangeAsync(ISpecification<T>)` loads every matching entity into memory before removing them. In `OpenSpecification.EntityFrameworkCore`, both `RepositoryBase<T>` and `ContextFactoryRepositoryBaseOfT<TEntity, TContext>` also expose set-based `ExecuteDeleteAsync` and `ExecuteUpdateAsync` methods that run directly in the database without loading entities into the change tracker (without modifying `IRepositoryBase<T>`):
 
@@ -143,7 +143,7 @@ var expiredSpec = new ExpiredSessionsSpec(cutoffUtc);
 
 int deleted = await sessionRepo.ExecuteDeleteAsync(expiredSpec, cancellationToken);
 
-// On net10.0+ (EF Core 10): regular lambda taking Action<UpdateSettersBuilder<T>>.
+// Action<UpdateSettersBuilder<T>> across net10.0 (EF Core 10) and net11.0 (EF Core 11).
 int updated = await sessionRepo.ExecuteUpdateAsync(
     expiredSpec,
     setters =>
@@ -155,16 +155,9 @@ int updated = await sessionRepo.ExecuteUpdateAsync(
         }
     },
     cancellationToken);
-
-// On net8.0 and net9.0 (EF Core 8/9): expression tree taking
-// Expression<Func<SetPropertyCalls<T>, SetPropertyCalls<T>>>.
-// int updated = await sessionRepo.ExecuteUpdateAsync(
-//     expiredSpec,
-//     setters => setters.SetProperty(s => s.IsArchived, true),
-//     cancellationToken);
 ```
 
-- **Specification semantics**: Both methods require an entity specification (`ISpecification<T>`); passing a projection specification (`ISpecification<T, TResult>`, such as one using `Select`, `SelectMany`, `GroupBy`/`Having`, or `OrderByResult`) throws `NotSupportedException` before executing SQL or creating a `DbContext` so projection stages are never silently dropped. They evaluate the full specification (`evaluateCriteriaOnly: false`, matching `DeleteRangeAsync(ISpecification<T>)`) so `Where`, `Search`, `OrderBy`, `Skip`, `Take` (for batched bulk writes), `IgnoreQueryFilters`, `TagWith`, and custom `ApplySpecification` overrides or evaluators apply in SQL, while `PostProcessingAction` is ignored because no entities are materialized. `Include` does not throw, but EF Core can still emit an `INNER JOIN` on `ExecuteDeleteAsync` for an included required navigation whose target entity has a global query filter (narrowing the deleted row set compared to `ExecuteUpdateAsync`); omit `Include` from bulk specifications unless you intend that join. Note that EF Core 10.0.x drops `TagWith` comments on `ExecuteUpdateAsync` SQL upstream (`dotnet/efcore#36908`), while emitting them on `ExecuteDeleteAsync` (and EF Core 9 emits them on both).
+- **Specification semantics**: Both methods require an entity specification (`ISpecification<T>`); passing a projection specification (`ISpecification<T, TResult>`, such as one using `Select`, `SelectMany`, `GroupBy`/`Having`, or `OrderByResult`) throws `NotSupportedException` before executing SQL or creating a `DbContext` so projection stages are never silently dropped. They evaluate the full specification (`evaluateCriteriaOnly: false`, matching `DeleteRangeAsync(ISpecification<T>)`) so `Where`, `Search`, `OrderBy`, `Skip`, `Take` (for batched bulk writes), `IgnoreQueryFilters`, `TagWith`, and custom `ApplySpecification` overrides or evaluators apply in SQL, while `PostProcessingAction` is ignored because no entities are materialized. `Include` does not throw, but EF Core can still emit an `INNER JOIN` on `ExecuteDeleteAsync` for an included required navigation whose target entity has a global query filter (narrowing the deleted row set compared to `ExecuteUpdateAsync`); omit `Include` from bulk specifications unless you intend that join. Note that EF Core 10.0.x drops `TagWith` comments on `ExecuteUpdateAsync` SQL upstream (`dotnet/efcore#36908`), while emitting them on `ExecuteDeleteAsync`.
 - **`AutoSaveChanges` and transactions**: Because EF Core's `ExecuteDeleteAsync` and `ExecuteUpdateAsync` execute SQL immediately and bypass the change tracker, `RepositoryBase<T>` executes them immediately even when `AutoSaveChanges` is overridden to `false`, and never calls `SaveChangesAsync`. They still enlist in any active `DbContext.Database.BeginTransactionAsync()` transaction, so rolling back the transaction rolls back the bulk writes.
 - **Validation**: Passing `null` for `specification` or `setPropertyCalls` throws `ArgumentNullException` eagerly before executing SQL or calling `IDbContextFactory<TContext>.CreateDbContext()`.
 

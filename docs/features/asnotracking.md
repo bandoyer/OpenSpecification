@@ -9,11 +9,10 @@ grand_parent: Features
 
 # AsNoTracking
 
-The `AsNoTracking` feature applies this method to the query executed by [EF6](https://docs.microsoft.com/en-us/dotnet/api/system.data.entity.dbextensions.asnotracking) or [EF Core](https://docs.microsoft.com/en-us/ef/core/querying/tracking#no-tracking-queries).
+The `AsNoTracking` feature applies this method to the query executed by [EF Core](https://docs.microsoft.com/en-us/ef/core/querying/tracking#no-tracking-queries).
 
 Compatible with the following providers:
 - [EF Core](https://docs.microsoft.com/en-us/ef/core/querying/tracking#no-tracking-queries)
-- [EF6](https://docs.microsoft.com/en-us/dotnet/api/system.data.entity.dbextensions.asnotracking)
 
 No-tracking queries are useful when the results are used in a read-only scenario. They're quicker to execute because there's no need to set up the change tracking information. If you don't need to update the entities retrieved from the database, then a no-tracking query should be used.
 

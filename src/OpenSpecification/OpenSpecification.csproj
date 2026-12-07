@@ -1,7 +1,7 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFrameworks>net8.0;net9.0;net10.0;netstandard2.0</TargetFrameworks>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
     <Nullable>enable</Nullable>
     
     <AssemblyName>OpenSpecification</AssemblyName>
@@ -18,14 +18,8 @@
     </PackageReleaseNotes>    
   </PropertyGroup>
 
-  <ItemGroup Condition=" '$(TargetFramework)' == 'netstandard2.0' ">
-    <PackageReference Include="System.Buffers" />
-    <PackageReference Include="System.Memory" />
-  </ItemGroup>
-
   <ItemGroup>
     <InternalsVisibleTo Include="OpenSpecification.EntityFrameworkCore" />
-    <InternalsVisibleTo Include="OpenSpecification.EntityFramework6" />
     <InternalsVisibleTo Include="OpenSpecification.Tests" />
     <InternalsVisibleTo Include="OpenSpecification.EntityFrameworkCore.Tests" />
   </ItemGroup>

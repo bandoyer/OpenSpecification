@@ -64,10 +64,6 @@ refuses "cleanup of a path that climbs out with .." cleanup "$SCRATCH/trees/../.
 refuses "cleanup of a link out of the scratch root" cleanup @LINK@
 refuses "cleanup of a folder inside a scratch item" cleanup "$TREE/src"
 [[ -d $TREE/src ]] || fail "cleanup removed $TREE/src"
-refuses "consumer from a decoy tree" consumer @DECOY@ decoy
-refuses "consumer from a folder inside a tree" consumer "$TREE/src" inside
-refuses "consumer with a name that climbs out" consumer "$TREE" "../../$(basename "$ESCAPE")"
-[[ ! -e $ESCAPE ]] || fail "consumer wrote $ESCAPE"
 refuses "efcore-consumer from a decoy tree" efcore-consumer @DECOY@ decoy
 refuses "efcore-consumer from a folder inside a tree" efcore-consumer "$TREE/src" inside
 refuses "efcore-consumer with a name that climbs out" efcore-consumer "$TREE" "../../$(basename "$ESCAPE")"
@@ -88,32 +84,33 @@ fi
 [[ -z $PACKAGES ]] || "$V" cleanup "$PACKAGES" >/dev/null
 refuses "efcore-consumer --package with a name that climbs out" efcore-consumer --package "$TREE" "../../$(basename "$ESCAPE")"
 [[ ! -e $ESCAPE ]] || fail "efcore-consumer --package wrote $ESCAPE"
-refuses "consumer --package from a decoy tree" consumer --package @DECOY@ decoy
-refuses "consumer --framework with a path for a framework" consumer --framework "../../@DECOYNAME@" "$TREE" decoy-framework
+refuses "efcore-consumer --package from a decoy tree" efcore-consumer --package @DECOY@ decoy
+refuses "efcore-consumer --framework with a path for a framework" efcore-consumer --framework "../../@DECOYNAME@" "$TREE" decoy-framework
 # --package names the provider package at its project's <Version>, and --framework sets the framework and the SQL Server
 # provider's version, which is the EF Core version Directory.Packages.props gives that framework.
 L=$("$V" library "$TREE")
+DEFAULT_FRAMEWORK=$(sed -n 's/^DEFAULT_FRAMEWORK=//p' "$V")
 PROVIDER_VERSION=$(sed -nE 's/.*<Version>([^<]+)<\/Version>.*/\1/p' "$TREE/src/$L.EntityFrameworkCore/$L.EntityFrameworkCore.csproj" | head -1)
-NET9_EFCORE=$(sed -n "/== 'net9.0'/,/<\/ItemGroup>/p" "$TREE/Directory.Packages.props" \
+NET10_EFCORE=$(sed -n "/== 'net10.0'/,/<\/ItemGroup>/p" "$TREE/Directory.Packages.props" \
     | sed -nE 's/.*Include="Microsoft\.EntityFrameworkCore" Version="([^"]+)".*/\1/p' | head -1)
-OPTIONS=$("$V" efcore-consumer --package --framework net9.0 "$TREE" guards-options)
-if [[ -n $OPTIONS && -n $PROVIDER_VERSION && -n $NET9_EFCORE ]] \
-    && grep -qF "<TargetFramework>net9.0</TargetFramework>" "$OPTIONS/Consumer.csproj" \
+OPTIONS=$("$V" efcore-consumer --package --framework net10.0 "$TREE" guards-options)
+if [[ -n $OPTIONS && -n $PROVIDER_VERSION && -n $NET10_EFCORE ]] \
+    && grep -qF "<TargetFramework>net10.0</TargetFramework>" "$OPTIONS/Consumer.csproj" \
     && grep -qF "<PackageReference Include=\"$L.EntityFrameworkCore\" Version=\"$PROVIDER_VERSION\" />" "$OPTIONS/Consumer.csproj" \
-    && grep -qF "Include=\"Microsoft.EntityFrameworkCore.SqlServer\" Version=\"$NET9_EFCORE\"" "$OPTIONS/Consumer.csproj" \
+    && grep -qF "Include=\"Microsoft.EntityFrameworkCore.SqlServer\" Version=\"$NET10_EFCORE\"" "$OPTIONS/Consumer.csproj" \
     && ! grep -q '<ProjectReference\|@[A-Z]*@' "$OPTIONS/Consumer.csproj" \
     && grep -qF "value=\"$TREE/feed\"" "$OPTIONS/NuGet.config"; then
-    pass "efcore-consumer --package --framework net9.0 references $L.EntityFrameworkCore $PROVIDER_VERSION from the feed, with SQL Server provider $NET9_EFCORE"
+    pass "efcore-consumer --package --framework net10.0 references $L.EntityFrameworkCore $PROVIDER_VERSION from the feed, with SQL Server provider $NET10_EFCORE"
 else
-    fail "efcore-consumer --package --framework net9.0 made '$OPTIONS', whose project is: $(tr '\n' ' ' < "$OPTIONS/Consumer.csproj" 2>/dev/null)"
+    fail "efcore-consumer --package --framework net10.0 made '$OPTIONS', whose project is: $(tr '\n' ' ' < "$OPTIONS/Consumer.csproj" 2>/dev/null)"
 fi
 [[ -z $OPTIONS ]] || "$V" cleanup "$OPTIONS" >/dev/null
 rmdir "$TREE/feed"
-out=$("$V" consumer --package "$TREE" guards-no-feed 2>&1) && status=0 || status=$?
+out=$("$V" efcore-consumer --package "$TREE" guards-no-feed 2>&1) && status=0 || status=$?
 if [[ $status -ne 0 && $out == *"has no feed"* && ! -e $SCRATCH/consumers/guards-no-feed ]]; then
-    pass "consumer --package from a tree without a feed stops before it writes"
+    pass "efcore-consumer --package from a tree without a feed stops before it writes"
 else
-    fail "consumer --package without a feed: exit $status, output: ${out//$'\n'/ | }"
+    fail "efcore-consumer --package without a feed: exit $status, output: ${out//$'\n'/ | }"
 fi
 # A commit can hold a log's path as a link, and git archive keeps it in the tree. pack and warnings must unlink it rather
 # than write through it. A stand-in dotnet prints one line and succeeds, so no real build runs.
@@ -121,7 +118,7 @@ STANDIN=$(mktemp -d /tmp/verify-specification-standin.XXXXXX)
 DECOYS+=("$STANDIN")
 printf '#!/usr/bin/env bash\necho "stand-in dotnet $1"\n' > "$STANDIN/dotnet"
 chmod +x "$STANDIN/dotnet"
-WARNINGS_PROJECT=$(cd "$TREE" && ls src/*.EntityFramework6/*.csproj | head -1)
+WARNINGS_PROJECT=$(cd "$TREE" && ls src/*.EntityFrameworkCore/*.csproj | head -1)
 WARNINGS_LOG=$TREE/warnings-$(basename "$WARNINGS_PROJECT" .csproj).log
 for planted in "pack:$TREE/pack.log" "warnings:$WARNINGS_LOG"; do
     command=${planted%%:*} link=${planted#*:}
@@ -150,24 +147,21 @@ refuses "benchmark of a decoy tree" benchmark @DECOY@ "$SCRATCH" IncludeStep
 refuses "compare with a decoy base tree" benchmark compare @DECOY@ "$TREE" "$SCRATCH" IncludeStep
 refuses "compare with a decoy branch tree" benchmark compare "$TREE" @DECOY@ "$SCRATCH" IncludeStep
 
-CONSUMER=$("$V" consumer "$TREE" guards)
-if [[ -n $CONSUMER && -f $CONSUMER/Consumer.csproj ]]; then pass "consumer makes $CONSUMER"; else fail "consumer made no project from $TREE"; fi
-if [[ -n $CONSUMER ]] && "$V" cleanup "$CONSUMER" >/dev/null && [[ ! -e $CONSUMER ]]; then
-    pass "cleanup removes the consumer it made"
-else
-    fail "cleanup didn't remove the consumer '$CONSUMER'"
-fi
 EFCORE=$("$V" efcore-consumer "$TREE" guards-efcore)
 if [[ -n $EFCORE && -f $EFCORE/Consumer.csproj ]] && ! grep -q '@[A-Z]*@' "$EFCORE/Consumer.csproj" \
     && grep -q 'Include="Microsoft.EntityFrameworkCore.SqlServer" Version="[0-9]' "$EFCORE/Consumer.csproj" \
-    && grep -qF '<TargetFramework>net10.0</TargetFramework>' "$EFCORE/Consumer.csproj" \
+    && grep -qF "<TargetFramework>$DEFAULT_FRAMEWORK</TargetFramework>" "$EFCORE/Consumer.csproj" \
     && grep -q '<ProjectReference Include="[^"]*EntityFrameworkCore.csproj" />' "$EFCORE/Consumer.csproj" \
     && [[ ! -e $EFCORE/NuGet.config ]]; then
-    pass "efcore-consumer makes $EFCORE for net10.0, referencing the provider project, with the tree's SQL Server provider version"
+    pass "efcore-consumer makes $EFCORE for $DEFAULT_FRAMEWORK, referencing the provider project, with the tree's SQL Server provider version"
 else
     fail "efcore-consumer made no project from $TREE, or left a placeholder in '$EFCORE/Consumer.csproj'"
 fi
-[[ -z $EFCORE ]] || "$V" cleanup "$EFCORE" >/dev/null
+if [[ -n $EFCORE ]] && "$V" cleanup "$EFCORE" >/dev/null && [[ ! -e $EFCORE ]]; then
+    pass "cleanup removes the consumer it made"
+else
+    fail "cleanup didn't remove the consumer '$EFCORE'"
+fi
 
 new_decoy
 ln -s "${DECOYS[-1]}" "$SCRATCH/consumers/link"
@@ -183,11 +177,11 @@ fi
 # pointing at nothing.
 TREE=$("$V" tree HEAD)
 touch -d '2 days ago' "$TREE/.verify-made"
-out=$("$V" consumer "$TREE" aged 2>&1) && status=0 || status=$?
+out=$("$V" efcore-consumer "$TREE" aged 2>&1) && status=0 || status=$?
 if [[ $status -ne 0 && $out == *refused* && ! -e $TREE && ! -e $SCRATCH/consumers/aged ]]; then
-    pass "consumer from a tree the day-old cleanup removed"
+    pass "efcore-consumer from a tree the day-old cleanup removed"
 else
-    fail "consumer from a day-old tree: exit $status, consumer made: $([[ -e $SCRATCH/consumers/aged ]] && echo yes || echo no), output: ${out//$'\n'/ | }"
+    fail "efcore-consumer from a day-old tree: exit $status, consumer made: $([[ -e $SCRATCH/consumers/aged ]] && echo yes || echo no), output: ${out//$'\n'/ | }"
 fi
 
 # Two separate checkouts must default to distinct scratch roots so bare `verify cleanup` in one
@@ -203,7 +197,7 @@ cp "$V" "$CLONE_B/.agents/skills/verify-specification/bin/verify"
 VA="$CLONE_A/.agents/skills/verify-specification/bin/verify"
 VB="$CLONE_B/.agents/skills/verify-specification/bin/verify"
 TREE_A=$(env -u VERIFY_SPECIFICATION_SCRATCH "$VA" tree HEAD)
-CONSUMER_A=$(env -u VERIFY_SPECIFICATION_SCRATCH "$VA" consumer "$TREE_A" iso-a)
+CONSUMER_A=$(env -u VERIFY_SPECIFICATION_SCRATCH "$VA" efcore-consumer "$TREE_A" iso-a)
 TREE_B=$(env -u VERIFY_SPECIFICATION_SCRATCH "$VB" tree HEAD)
 ROOT_A=$(dirname "$(dirname "$TREE_A")")
 ROOT_B=$(dirname "$(dirname "$TREE_B")")

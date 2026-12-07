@@ -1,6 +1,6 @@
 // Self-checking driver for #73's EF Core bulk operations (ExecuteDeleteAsync and ExecuteUpdateAsync) through
 // RepositoryBase<T>, ContextFactoryRepositoryBaseOfT<TEntity, TContext>, and DbSetExtensions across net10.0
-// (UpdateSettersBuilder<T>) and net8.0/net9.0 (SetPropertyCalls<T>). Covers entity criteria/paging/query filters/tags,
+// and net11.0 (UpdateSettersBuilder<T>). Covers entity criteria/paging/query filters/tags,
 // projection rejection (ISpecification<T, TResult>), cross-entity specification acceptance, required-navigation Include
 // join behavior, AutoSaveChanges bypass + transaction rollback, eager null guards, and IRepositoryBase<T> compatibility.
 // Prints deterministic "label: result" lines and exits non-zero on any assertion mismatch.
@@ -197,21 +197,14 @@ static class BulkDriver
                 .TagWith("bulk-upd-tag")
                 .PostProcessingAction(items => { postCalled = true; return items; });
 
-            // QueryTagEvaluator attaches the tag to the specification query. EF Core 9 emits it in executed UPDATE SQL;
-            // EF Core 10.0.x drops tags during UpdateExpression SQL generation (dotnet/efcore#36908), while ExecuteDelete emits them on both.
+            // QueryTagEvaluator attaches the tag to the specification query. EF Core 10.0.x drops tags during
+            // UpdateExpression SQL generation (dotnet/efcore#36908), while ExecuteDelete emits them.
             var tagInQuery = db.Items.WithSpecification(spec).ToQueryString().Contains("bulk-upd-tag", StringComparison.Ordinal);
             sqlCapture.Clear();
             var updated = await repo.ExecuteUpdateAsync(spec, s => s.SetProperty(x => x.Price, x => x.Price + 5));
-#if NET10_0_OR_GREATER
             Check("repo-update-where-tag-post",
                 $"count={updated}; tracked={db.ChangeTracker.Entries().Count()}; saveCalls={repo.SaveCalls}; tagInQuery={tagInQuery}; postCalled={postCalled}; db={await ReadAllAsync(options)}",
                 "count=1; tracked=0; saveCalls=0; tagInQuery=True; postCalled=False; db=[Alpha:15:act, Archive:5:del, Beta:20:act, Delta:40:act, Gamma:30:act]");
-#else
-            var tagInSql = sqlCapture.Commands.Any(c => c.Contains("bulk-upd-tag", StringComparison.Ordinal));
-            Check("repo-update-where-tag-post",
-                $"count={updated}; tracked={db.ChangeTracker.Entries().Count()}; saveCalls={repo.SaveCalls}; tagInQuery={tagInQuery}; tagInSql={tagInSql}; postCalled={postCalled}; db={await ReadAllAsync(options)}",
-                "count=1; tracked=0; saveCalls=0; tagInQuery=True; tagInSql=True; postCalled=False; db=[Alpha:15:act, Archive:5:del, Beta:20:act, Delta:40:act, Gamma:30:act]");
-#endif
         }
 
         await ResetAndSeedAsync(options);
@@ -268,7 +261,6 @@ static class BulkDriver
             var repo = new TrackingBulkRepository(db);
             var spec = new Specification<BulkItem>();
             spec.Query.Where(x => x.Name == "Alpha");
-#if NET10_0_OR_GREATER
             var bumpCategory = true;
             Action<UpdateSettersBuilder<BulkItem>> setters = s =>
             {
@@ -283,15 +275,6 @@ static class BulkDriver
             Check("repo-update-tfm-setter",
                 $"tfm=net10+; count={updated}; category={cat}; db={await ReadAllAsync(options)}",
                 "tfm=net10+; count=1; category=Featured; db=[Alpha:77:act, Archive:5:del, Beta:20:act, Delta:40:act, Gamma:30:act]");
-#else
-            Expression<Func<SetPropertyCalls<BulkItem>, SetPropertyCalls<BulkItem>>> setters =
-                s => s.SetProperty(x => x.Price, 77).SetProperty(x => x.Category, "Featured");
-            var updated = await repo.ExecuteUpdateAsync(spec, setters);
-            var cat = await db.Items.Where(x => x.Name == "Alpha").Select(x => x.Category).SingleAsync();
-            Check("repo-update-tfm-setter",
-                $"tfm=net8-9; count={updated}; category={cat}; db={await ReadAllAsync(options)}",
-                "tfm=net8-9; count=1; category=Featured; db=[Alpha:77:act, Archive:5:del, Beta:20:act, Delta:40:act, Gamma:30:act]");
-#endif
         }
     }
 
@@ -509,9 +492,8 @@ static class BulkDriver
     {
         // BulkTag.BulkItem is a required navigation whose target BulkItem has HasQueryFilter(x => !x.IsDeleted).
         // Seed has 3 tags: t1 (Alpha, active), t2 (Beta, active), t3 (Archive, soft-deleted).
-        // On EF Core 10, ExecuteUpdateAsync emits no join (updates all 3) while ExecuteDeleteAsync emits an INNER JOIN
-        // on filtered BulkItems (deletes only the 2 active tags, leaving t3!). On EF Core 9, both emit the INNER JOIN
-        // (updating 2 and deleting 2, leaving t3).
+        // On EF Core 10+, ExecuteUpdateAsync emits no join (updates all 3) while ExecuteDeleteAsync emits an INNER JOIN
+        // on filtered BulkItems (deletes only the 2 active tags, leaving t3!).
         await ResetAndSeedAsync(options);
         await using (var db = new BulkContext(options))
         {
@@ -523,15 +505,9 @@ static class BulkDriver
             var deleted = await tagRepo.ExecuteDeleteAsync(includeSpec);
             var remaining = await db.Tags.OrderBy(x => x.Label).Select(x => x.Label).ToListAsync();
 
-#if NET10_0_OR_GREATER
             Check("required-nav-include-join",
                 $"upd={updated}; del={deleted}; remaining=[{string.Join(", ", remaining)}]",
                 "upd=3; del=2; remaining=[t3!]");
-#else
-            Check("required-nav-include-join",
-                $"upd={updated}; del={deleted}; remaining=[{string.Join(", ", remaining)}]",
-                "upd=2; del=2; remaining=[t3]");
-#endif
         }
     }
 

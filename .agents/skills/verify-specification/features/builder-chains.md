@@ -14,7 +14,7 @@ Since #78, each `Include`/`ThenInclude` and `OrderBy`/`ThenBy` builder handle ca
 
 ## How to get to it (user POV)
 
-- Build a `Specification<T>` where `Include`/`OrderBy` handles are saved and continued after other builder calls (`OrderBy`, `Include`, `EnableCache`, `WithCacheKey`) or across an `await` thread hop, then execute it through EF Core or EF6 `RepositoryBase<T>`.
+- Build a `Specification<T>` where `Include`/`OrderBy` handles are saved and continued after other builder calls (`OrderBy`, `Include`, `EnableCache`, `WithCacheKey`) or across an `await` thread hop, then execute it through EF Core `RepositoryBase<T>`.
 
 ## Driving it with verify
 
@@ -32,16 +32,7 @@ Preconditions:
   verify run "$C"
   ```
 
-- **EF6 driver.** Same with `verify consumer` and `"$S"/ef6/*.cs`:
-
-  ```bash
-  C=$(verify consumer "$T" "$(basename "$T")-chains-ef6")
-  rm "$C"/*.cs && cp "$S"/ef6/*.cs "$C/"
-  verify build "$C" 2>&1
-  verify run "$C"
-  ```
-
-  Both drivers print identical labels and results:
+  The driver prints:
 
   | Label | Expected result |
   |---|---|
@@ -53,10 +44,9 @@ Preconditions:
   | `thread-hop-active-include` | `includes=2; rows=[Alpha:2/4, Beta:2/4]` |
   | `compat-field` | `present=True; public=True; static=True; type=Boolean; obsolete=True` |
 
-- **Existing queries.** Drive the default EF Core and EF6 consumers on `$B` and `$T` and `diff` each pair of `verify run` outputs, checking both hold rows.
+- **Existing queries.** Drive the default EF Core consumer on `$B` and `$T` and `diff` their `verify run` outputs, checking both hold rows.
 
 ## Gotchas
 
-- Remove the template's `.cs` files before copying `efcore/BuilderChains.cs` or `ef6/BuilderChains.cs` so there is only one top-level statements file (avoids CS8802).
-- Each driver uses its own database (`VerifySpecificationBuilderChainsEFCore` or `VerifySpecificationBuilderChainsEF6`) and drops it in `finally`.
-- EF6 disables lazy loading and proxies on `ChainContext` so unloaded navigations stay empty instead of lazy-loading during formatting.
+- Remove the template's `.cs` files before copying `efcore/BuilderChains.cs` so there is only one top-level statements file (avoids CS8802).
+- The driver uses its own database (`VerifySpecificationBuilderChainsEFCore`) and drops it in `finally`.

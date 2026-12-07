@@ -13,7 +13,6 @@ The `Include` feature is used to indicate to the ORM that a related navigation p
 
 Compatible with the following providers:
 - [EF Core](https://docs.microsoft.com/en-us/ef/core/querying/related-data/eager)
-- [EF6](https://www.nuget.org/packages/OpenSpecification.EntityFramework6/)
 
 **Note**: *Lazy-loading* is not recommended in web-based .NET applications.
 
@@ -36,7 +35,6 @@ The `ThenInclude` feature is used to indicate to the ORM that a related property
 
 Compatible with the following providers:
 - [EF Core](https://docs.microsoft.com/en-us/ef/core/querying/related-data/eager)
-- [EF6](https://www.nuget.org/packages/OpenSpecification.EntityFramework6/)
 
 Below is a specification that loads a Company entity along with its collection of Stores, *then* each Store's collection of Products.
 

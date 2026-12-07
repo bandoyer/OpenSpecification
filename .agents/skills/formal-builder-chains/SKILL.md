@@ -13,7 +13,7 @@ Verifies the immutable per-builder chain-discarding state machines across two TL
 ## Properties verified
 
 1. **`NoOrphanContinuation`:** A `ThenInclude`, entity `ThenBy`/`ThenByDescending`, pre-select grouped `ThenBy`/`ThenByDescending`, `ThenByResult`/`ThenByResultDescending`, or post-select grouped `ThenBy`/`ThenByDescending` is never added to a specification after its own chain's root (`Include`, `OrderBy`, or `OrderByResult`) or an earlier step was discarded (`condition: false`).
-   - *Harm when broken:* Downstream evaluators receive an orphan continuation—`OrderEvaluator.Evaluate` throws `ArgumentNullException` (with two `ThenBy`s) or silently ignores a lone `ThenBy`, `GroupingStagePlan.Apply` and `ResultOrderHelper.Apply` silently ignore an orphan `ThenBy`/`ThenByResult` (or attach it to a sibling primary chain), EF Core `IncludeEvaluator` fails on invalid `IIncludableQueryable` conversion, and EF6 `IncludeEvaluator` throws `ArgumentException`.
+   - *Harm when broken:* Downstream evaluators receive an orphan continuation—`OrderEvaluator.Evaluate` throws `ArgumentNullException` (with two `ThenBy`s) or silently ignores a lone `ThenBy`, `GroupingStagePlan.Apply` and `ResultOrderHelper.Apply` silently ignore an orphan `ThenBy`/`ThenByResult` (or attach it to a sibling primary chain), and EF Core `IncludeEvaluator` fails on invalid `IIncludableQueryable` conversion.
 2. **`NoSilentDrop`:** Calling `ThenInclude(..., true)`, `ThenBy(..., true)` (entity, pre-select grouped, or post-select grouped), or `ThenByResult(..., true)` on an active chain always emits that continuation—never silently drops it because of another chain, entity ↔ result handoff, handle branching, sibling chains, `Having`/`Skip`/`Take`/`Distinct`/`PostProcessingAction`/`EnableCache`/`WithCacheKey` stripping, or a thread switch.
    - *Harm when broken:* Queries silently omit requested `ThenInclude` navigations or secondary `ThenBy`/`ThenByResult` sorting with no error.
 
@@ -39,7 +39,6 @@ Move the sync commit forward only after confirming that `spec/BuilderChains.tla`
 | `src/OpenSpecification/Internals/GroupByPlan.cs` | `GroupingStagePlan<T, TKey, TResult>.Apply` consumer of `_orderSteps` and `_resultOrderSteps` sequence invariants |
 | `src/OpenSpecification/Internals/ResultOrderPlan.cs` | `ResultOrderHelper.Apply` consumer of `_resultOrderSteps` sequence invariant |
 | `src/OpenSpecification.EntityFrameworkCore/Evaluators/IncludeEvaluator.cs` | Consumer of `IncludeExpressions` sequence invariant |
-| `src/OpenSpecification.EntityFramework6/Evaluators/IncludeEvaluator.cs` | Consumer of `IncludeExpressions` sequence invariant |
 
 Before running, check whether covered code moved or changed since the sync commit:
 
@@ -61,8 +60,7 @@ git diff dbd07429354aa18081b295e0bb2249f04d7e0d87..HEAD -- \
   src/OpenSpecification/Evaluators/OrderEvaluator.cs \
   src/OpenSpecification/Internals/GroupByPlan.cs \
   src/OpenSpecification/Internals/ResultOrderPlan.cs \
-  src/OpenSpecification.EntityFrameworkCore/Evaluators/IncludeEvaluator.cs \
-  src/OpenSpecification.EntityFramework6/Evaluators/IncludeEvaluator.cs
+  src/OpenSpecification.EntityFrameworkCore/Evaluators/IncludeEvaluator.cs
 ```
 
 ## Run the check
@@ -101,4 +99,4 @@ Keep all four invariants intact when updating either model; fix any violation in
 ## Scope and limits
 
 - **Verified:** All reachable sequences across entity `Include`/`ThenInclude`, entity `OrderBy`/`ThenBy`, 1-arg `GroupBy` stage entry, pre-select grouped `OrderBy`/`ThenBy`, `Having`/`Skip`/`Take` stage transitions (`BuilderChains.tla`: 490 distinct states, 15,134 transitions), entity ↔ `OrderByResult`/`ThenByResult` flag independence and fluent stripping, 1-arg `GroupBy -> Select` and 2-arg `GroupBy(key, resultSelector)` stage entry, post-select grouped `OrderBy`/`ThenBy` and `StripOrderedResultBuilder` stripping on `Distinct`/`Skip`/`Take`/`PostProcessingAction`/`EnableCache`/`WithCacheKey` (`ResultOrderChains.tla`: 297 distinct states, 8,652 transitions), branching, sibling chains, and async thread hops—both exact finite-state models within `/statechart`'s 500-state budget, with no step-depth bound needed. Independent handles on one specification also represent separate `Specification<T>` / `Specification<T, TResult>` instances because no discard state is stored statically.
-- **Not covered:** `Include(string)` overloads (they do not touch `IsChainDiscarded`), `DuplicateOrderChainException` (entity, grouped, or result) for two active primary `OrderBy`/`OrderByResult` calls, `DuplicateGroupByException` thrown on a second `GroupBy` call on one specification, `GroupByHelper.Validate` and `ResultOrderHelper.ValidateNonGroupedProjection` checks (combining entity/group ordering with `Distinct` or post-projection ordering, or entity `Skip`/`Take` before `GroupBy`), `Specification<T>.Clone()`, expression-tree validation, and EF Core/EF6 SQL translation (covered by `verify-specification`).
+- **Not covered:** `Include(string)` overloads (they do not touch `IsChainDiscarded`), `DuplicateOrderChainException` (entity, grouped, or result) for two active primary `OrderBy`/`OrderByResult` calls, `DuplicateGroupByException` thrown on a second `GroupBy` call on one specification, `GroupByHelper.Validate` and `ResultOrderHelper.ValidateNonGroupedProjection` checks (combining entity/group ordering with `Distinct` or post-projection ordering, or entity `Skip`/`Take` before `GroupBy`), `Specification<T>.Clone()`, expression-tree validation, and EF Core SQL translation (covered by `verify-specification`).

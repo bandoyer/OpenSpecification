@@ -40,11 +40,7 @@ public class IgnoreQueryFiltersEvaluator : IEvaluator
                     }
                 }
 
-#if NET10_0_OR_GREATER
                 return query.IgnoreQueryFilters(collection);
-#else
-                throw CreateNamedQueryFiltersNotSupportedException();
-#endif
             }
 
             List<string>? collected = null;
@@ -64,18 +60,9 @@ public class IgnoreQueryFiltersEvaluator : IEvaluator
                 return query;
             }
 
-#if NET10_0_OR_GREATER
             return query.IgnoreQueryFilters(collected);
-#else
-            throw CreateNamedQueryFiltersNotSupportedException();
-#endif
         }
 
         return query;
     }
-
-#if !NET10_0_OR_GREATER
-    private static NotSupportedException CreateNamedQueryFiltersNotSupportedException()
-        => new("Named query filters (IgnoredQueryFilters) require Entity Framework Core 10 (net10.0 or later).");
-#endif
 }

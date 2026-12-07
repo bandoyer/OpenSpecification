@@ -296,21 +296,12 @@ public static class DbSetExtensions
     /// </returns>
     /// <exception cref="ArgumentNullException">If <paramref name="source" />, <paramref name="specification" />, or <paramref name="setPropertyCalls" /> is <see langword="null" />.</exception>
     /// <exception cref="NotSupportedException">If <paramref name="specification" /> is a projection specification (<see cref="ISpecification{T, TResult}" />).</exception>
-#if NET10_0_OR_GREATER
     public static async Task<int> ExecuteUpdateAsync<TSource>(
       this DbSet<TSource> source,
       ISpecification<TSource> specification,
       Action<UpdateSettersBuilder<TSource>> setPropertyCalls,
       CancellationToken cancellationToken = default)
       where TSource : class
-#else
-    public static async Task<int> ExecuteUpdateAsync<TSource>(
-      this DbSet<TSource> source,
-      ISpecification<TSource> specification,
-      Expression<Func<SetPropertyCalls<TSource>, SetPropertyCalls<TSource>>> setPropertyCalls,
-      CancellationToken cancellationToken = default)
-      where TSource : class
-#endif
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(specification);

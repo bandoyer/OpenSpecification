@@ -1,6 +1,4 @@
-﻿#if NET8_0_OR_GREATER
-
-using ManagedObjectSize;
+﻿using ManagedObjectSize;
 using System.Runtime.CompilerServices;
 using Xunit.Abstractions;
 
@@ -36,5 +34,3 @@ public class SpecificationSizeTests
         _output.WriteLine($"Exclusive: {ObjectSize.GetObjectExclusiveSize(obj):N0}");
     }
 }
-
-#endif

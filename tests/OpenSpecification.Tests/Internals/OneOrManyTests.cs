@@ -1,6 +1,4 @@
-﻿#if NET8_0_OR_GREATER
-
-namespace Tests.Internals;
+﻿namespace Tests.Internals;
 
 public class OneOrManyTests
 {
@@ -343,5 +341,3 @@ public class OneOrManyTests
         public static extern ref object? ValueOf(ref OneOrMany<string> @this);
     }
 }
-
-#endif

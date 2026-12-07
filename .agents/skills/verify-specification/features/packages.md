@@ -1,6 +1,6 @@
 # Packages
 
-A developer installs the library from NuGet: `OpenSpecification`, `OpenSpecification.EntityFrameworkCore` and `OpenSpecification.EntityFramework6`, each at the version its project file names. Each package holds its assembly and XML docs for each target framework, and its nuspec names the author, copyright, license, project and repository URLs, readme and release notes. #47 renamed the packages from `Ardalis.Specification*`, so a project moving from 9.x swaps its package references and its using directives, and an app can load Ardalis.Specification 9.3.1 and OpenSpecification side by side.
+A developer installs the library from NuGet: `OpenSpecification` and `OpenSpecification.EntityFrameworkCore`, each at the version its project file names (`OpenSpecification.EntityFramework6` is frozen on the 10.x line). Each package holds its assembly and XML docs for each target framework (`net10.0` and `net11.0`), and its nuspec names the author, copyright, license, project and repository URLs, readme and release notes. #47 renamed the packages from `Ardalis.Specification*`, so a project moving from 9.x swaps its package references and its using directives, and an app can load Ardalis.Specification 9.3.1 and OpenSpecification side by side.
 
 ## Sub-features
 
@@ -10,7 +10,7 @@ A developer installs the library from NuGet: `OpenSpecification`, `OpenSpecifica
 
 ## How to get to it (user POV)
 
-- Run `dotnet add package OpenSpecification.EntityFrameworkCore`, or `OpenSpecification.EntityFramework6`, which brings `OpenSpecification` with it, then import `OpenSpecification` and the provider's namespace.
+- Run `dotnet add package OpenSpecification.EntityFrameworkCore`, which brings `OpenSpecification` with it, then import `OpenSpecification` and `OpenSpecification.EntityFrameworkCore`.
 - From 9.x, replace the `Ardalis.Specification*` package reference with the `OpenSpecification*` one of the same provider, then replace `Ardalis.Specification` with `OpenSpecification` in the using directives.
 
 ## Driving it with verify
@@ -38,7 +38,7 @@ Preconditions:
   It prints `rows: Albania, Austria` and `library: Ardalis.Specification 9.3.1.0`. Then do only the first migration step, and build:
 
   ```bash
-  sed -i 's/Include="Ardalis.Specification.EntityFrameworkCore" Version="9.3.1"/Include="OpenSpecification.EntityFrameworkCore" Version="10.0.0"/' "$C/Consumer.csproj"
+  sed -i 's/Include="Ardalis.Specification.EntityFrameworkCore" Version="9.3.1"/Include="OpenSpecification.EntityFrameworkCore" Version="10.3.0"/' "$C/Consumer.csproj"
   verify build "$C" 2>&1
   ```
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# verify: builds and runs a consumer of the EF6 or EF Core provider, the way a project that references the package does.
+# verify: builds and runs a consumer of the EF Core provider, the way a project that references the package does.
 # `verify help` lists the commands. Everything it makes lives under one scratch root on /tmp.
 set -euo pipefail
 
@@ -15,7 +15,7 @@ DIAGNOSTICS_MARKER=.verify-diagnostics
 LOCK="$HOME/.cache/specification-spec-sql.lock"
 # The framework every project this helper writes targets, the consumers' unless --framework names another, and the
 # benchmark's. tests/benchmark.sh reads it from this line.
-DEFAULT_FRAMEWORK=net10.0
+DEFAULT_FRAMEWORK=net11.0
 # CONTRIBUTING.md's spec-sql container, used when SPECIFICATION_TEST_SQL_SERVER is unset.
 DEFAULT_SQL='Server=localhost,1433;User Id=sa;Password=P@ssW0rd!;TrustServerCertificate=True'
 
@@ -29,12 +29,10 @@ usage() {
 verify doctor                    check the SDK, the SQL Server port, the lock, and the scratch items
 verify tree <git ref>            export that commit of this repository into the scratch root; prints its folder
 verify library <tree>            print the tree's library name: OpenSpecification, or Ardalis.Specification before #47
-verify consumer [--framework <tfm>] [--package] <tree> [<name>]
-                                 make a consumer project that references the tree's EF6 provider; prints its folder.
+verify efcore-consumer [--framework <tfm>] [--package] <tree> [<name>]
+                                 make a consumer project that references the tree's EF Core provider; prints its folder.
                                  It targets $DEFAULT_FRAMEWORK unless --framework names another. With --package it references
                                  the provider package in the tree's feed, from verify pack, in place of the project
-verify efcore-consumer [--framework <tfm>] [--package] <tree> [<name>]
-                                 the same, for the tree's EF Core provider
 verify pack <tree>               pack the tree's packages in Release into <tree>/feed; prints the feed, then each package
 verify package-consumer <tree> <template> [<name>]
                                  make a consumer from package-consumer-templates/<template>/, whose NuGet.config restores
@@ -44,7 +42,7 @@ verify run <consumer>            run the consumer against SQL Server under the s
 verify warnings <tree>/<path>.csproj [-p:Nullable=<value>]
                                  build a project inside a tree; prints each distinct warning with its frameworks
 verify benchmark <tree> <folder> <method>...
-                                 run <folder>/Program.cs, a BenchmarkDotNet workload, against the tree's EF6 provider;
+                                 run <folder>/Program.cs, a BenchmarkDotNet workload, against the tree's EF Core provider;
                                  keeps its logs in <folder>/results-<sha>/, and fails unless each method has allocations
 verify benchmark compare <base tree> <branch tree> <folder> <workload>...
                                  run it with the files <folder>/base-files lists compiled in from the base, as MergeBase;
@@ -168,11 +166,11 @@ report_probes() {
 
 cmd_doctor() {
     local failed=0 conn server host port entry
-    # The consumers and the benchmark target DEFAULT_FRAMEWORK, net10.0.
-    if dotnet --list-sdks 2>/dev/null | grep -qE '^[1-9][0-9]\.'; then
-        echo "ok: a .NET SDK 10 or later"
+    # The consumers and the benchmark target DEFAULT_FRAMEWORK, net11.0.
+    if dotnet --list-sdks 2>/dev/null | grep -qE '^(1[1-9]|[2-9][0-9])\.'; then
+        echo "ok: a .NET SDK 11 or later"
     else
-        echo "fail: no .NET SDK 10 or later on PATH"; failed=1
+        echo "fail: no .NET SDK 11 or later on PATH"; failed=1
     fi
     echo "ok: repository $REPO_ROOT at $(git -C "$REPO_ROOT" rev-parse --short=12 HEAD)"
     conn=${SPECIFICATION_TEST_SQL_SERVER:-$DEFAULT_SQL}
@@ -234,10 +232,6 @@ library_name() {
 cmd_library() {
     [[ $# -eq 1 ]] || die "usage: verify library <tree>"
     library_name "$(item trees "$1")"
-}
-
-cmd_consumer() {
-    make_consumer consumer consumer-template EntityFramework6 EF6 "$@"
 }
 
 cmd_efcore_consumer() {
@@ -563,8 +557,8 @@ prepare_benchmark() {
     local tree=$1 folder=$2 name=$3 results=$4 provider version old library
     [[ -f $folder/Program.cs ]] || die "$folder has no Program.cs, the workload to run"
     library=$(library_name "$tree")
-    provider="$tree/src/$library.EntityFramework6/$library.EntityFramework6.csproj"
-    [[ -f $provider ]] || die "$tree has no EF6 provider project"
+    provider="$tree/src/$library.EntityFrameworkCore/$library.EntityFrameworkCore.csproj"
+    [[ -f $provider ]] || die "$tree has no EF Core provider project"
     version=$(sed -nE 's/.*<PackageVersion Include="BenchmarkDotNet" Version="([^"]+)".*/\1/p' "$tree/Directory.Packages.props" 2>/dev/null | head -1) || true
     [[ -n $version ]] || die "$tree's Directory.Packages.props names no BenchmarkDotNet version"
     BENCH_OUT="$folder/$results"
@@ -616,7 +610,7 @@ cmd_benchmark() {
 }
 
 # Times the merge base's code against the branch's in one process, so both see the same JIT and machine load. The
-# files <folder>/base-files lists, as paths in the EF6 provider such as Evaluators/IncludeEvaluator.cs, come from the
+# files <folder>/base-files lists, as paths in the EF Core provider such as Evaluators/AsNoTrackingEvaluator.cs, come from the
 # base tree, in the namespace MergeBase. The provider the workload references is the branch tree's, so a base from before
 # #47 has its library's name, Ardalis.Specification, replaced with the branch's in each copy.
 cmd_compare() {
@@ -635,23 +629,23 @@ cmd_compare() {
     while IFS= read -r file; do
         [[ -n $file ]] || continue
         [[ $file =~ ^[A-Za-z0-9_][A-Za-z0-9_/.-]*\.cs$ && $file != *..* ]] || die "refused: $file in base-files is not a .cs path inside the provider"
-        [[ -f $base/src/$base_library.EntityFramework6/$file ]] || die "$base has no src/$base_library.EntityFramework6/$file"
+        [[ -f $base/src/$base_library.EntityFrameworkCore/$file ]] || die "$base has no src/$base_library.EntityFrameworkCore/$file"
         files+=("$file")
     done < "$folder/base-files"
     [[ ${#files[@]} -gt 0 ]] || die "$folder/base-files lists no file"
     name="compare-$(basename "$base")-$(basename "$branch")"
     prepare_benchmark "$branch" "$folder" "$name" "$name"
     for file in "${files[@]}"; do
-        source="$base/src/$base_library.EntityFramework6/$file"
+        source="$base/src/$base_library.EntityFrameworkCore/$file"
         copy="$BENCH_DIR/MergeBase/$file"
         mkdir -p "$(dirname "$copy")"
         # The provider's global usings, and its parent namespace, which the provider reaches from inside it.
         {
-            sed -n 's/^\xEF\xBB\xBF//; s/^global using /using /p' "$base/src/$base_library.EntityFramework6/GlobalUsings.cs"
+            sed -n 's/^\xEF\xBB\xBF//; s/^global using /using /p' "$base/src/$base_library.EntityFrameworkCore/GlobalUsings.cs"
             echo "using $base_library;"
-            sed "s/^\xEF\xBB\xBF//; s/\r$//; s/^namespace $base_pattern\.EntityFramework6;$/namespace MergeBase;/" "$source"
+            sed "s/^\xEF\xBB\xBF//; s/\r$//; s/^namespace $base_pattern\.EntityFrameworkCore;$/namespace MergeBase;/" "$source"
         } | sed "s/\b$base_pattern\b/$branch_library/g" > "$copy"
-        grep -q '^namespace MergeBase;$' "$copy" || die "$file has no line namespace $base_library.EntityFramework6;"
+        grep -q '^namespace MergeBase;$' "$copy" || die "$file has no line namespace $base_library.EntityFrameworkCore;"
     done
     run_benchmark || status=$?
     report_comparison "$BENCH_OUT" "$@" || failed=1
@@ -682,7 +676,6 @@ case $command in
     doctor) cmd_doctor "$@" ;;
     tree) cmd_tree "$@" ;;
     library) cmd_library "$@" ;;
-    consumer) cmd_consumer "$@" ;;
     efcore-consumer) cmd_efcore_consumer "$@" ;;
     pack) cmd_pack "$@" ;;
     package-consumer) cmd_package_consumer "$@" ;;

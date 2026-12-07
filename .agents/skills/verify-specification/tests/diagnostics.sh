@@ -58,9 +58,9 @@ EOF
 chmod +x "$STANDIN/dotnet"
 
 TREE=$("$V" tree HEAD) || { echo "FAIL: verify tree HEAD"; exit 1; }
-CONSUMER=$("$V" consumer "$TREE" diag-consumer) || { echo "FAIL: verify consumer"; exit 1; }
+CONSUMER=$("$V" efcore-consumer "$TREE" diag-consumer) || { echo "FAIL: verify efcore-consumer"; exit 1; }
 L=$("$V" library "$TREE") || { echo "FAIL: verify library"; exit 1; }
-WARNINGS_PROJECT="$TREE/src/$L.EntityFramework6/$L.EntityFramework6.csproj"
+WARNINGS_PROJECT="$TREE/src/$L.EntityFrameworkCore/$L.EntityFrameworkCore.csproj"
 
 # 1. Passing builds must set MSBUILDDEBUGPATH (enforced by stand-in) and retain nothing in DIAG_ROOT.
 for case_name in build warnings pack; do
@@ -113,7 +113,7 @@ check_retained_failure() {
 RETAINED_PATHS=()
 check_retained_failure "failing build" "build.log" "$V" build "$CONSUMER"
 check_retained_failure "failing run build phase" "run-build.log" "$V" run "$CONSUMER"
-check_retained_failure "failing warnings" "warnings-$L.EntityFramework6.log" "$V" warnings "$WARNINGS_PROJECT"
+check_retained_failure "failing warnings" "warnings-$L.EntityFrameworkCore.log" "$V" warnings "$WARNINGS_PROJECT"
 check_retained_failure "failing pack" "pack.log" "$V" pack "$TREE"
 
 # 2. Verify all retained diagnostics survive full scratch cleanup (simulating verify cleanup and probes.sh EXIT trap).
@@ -135,7 +135,7 @@ fi
 SCRATCH=$(mktemp -d /tmp/verify-specification-diag-scratch2.XXXXXX)
 export VERIFY_SPECIFICATION_SCRATCH=$SCRATCH
 TREE2=$("$V" tree HEAD)
-CONSUMER2=$("$V" consumer "$TREE2" diag-symlink)
+CONSUMER2=$("$V" efcore-consumer "$TREE2" diag-symlink)
 out=$(PATH=$STANDIN:$PATH STANDIN_FAIL=1 VERIFY_SPECIFICATION_DIAGNOSTICS=$LINK_ROOT "$V" build "$CONSUMER2" 2>&1) && status=0 || status=$?
 decoy_entries=$(find "$DECOY" -mindepth 1 -maxdepth 1)
 if [[ $status -eq 1 && -z $decoy_entries && $out == *"cannot retain build diagnostics"* ]]; then

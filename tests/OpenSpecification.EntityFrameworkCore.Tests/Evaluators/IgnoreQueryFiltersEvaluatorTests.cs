@@ -72,7 +72,7 @@ public class IgnoreQueryFiltersEvaluatorTests(TestFactory factory) : Integration
             .ToString();
 
         var expected = namedContext.Entities
-            .IgnoreQueryFilters(["SoftDelete"])
+            .IgnoreQueryFilters(new[] { "SoftDelete" })
             .Expression
             .ToString();
 

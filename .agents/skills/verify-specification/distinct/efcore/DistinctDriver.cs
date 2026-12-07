@@ -417,10 +417,20 @@ static class DistinctDriver
         return spec;
     }
 
+    private static bool UntranslatablePredicate(string? value) => value?.Length > 0;
+
     private static async Task RunPagedDistinctPositionalFailures(DbContextOptions<DistinctContext> options, SqlCaptureInterceptor sqlLog)
     {
+        var isEfCore11OrGreater = typeof(DbContext).Assembly.GetName().Version!.Major >= 11;
+
         var entityInPosSpec = new Specification<Product, RegionWithCompanyRecord>();
         entityInPosSpec.Query.Distinct().Select(p => new RegionWithCompanyRecord(p.Region, p.Company));
+
+        var untranslatablePosSpec = new Specification<Product, RegionCompanyRecord>();
+        untranslatablePosSpec.Query
+            .Where(p => UntranslatablePredicate(p.Region))
+            .Distinct()
+            .Select(p => new RegionCompanyRecord(p.Region, p.CompanyId));
 
         var posSpec = new Specification<Product, RegionCompanyRecord>();
         posSpec.Query.Distinct().Select(p => new RegionCompanyRecord(p.Region, p.CompanyId));
@@ -432,17 +442,38 @@ static class DistinctDriver
         var repo = new ProductRepository(db);
 
         sqlLog.Clear();
-        var entityInPosOriginal = false;
+        var entityInPosOk = false;
+        if (isEfCore11OrGreater)
+        {
+            var page = await repo.PagedListAsync(entityInPosSpec, new PagingFilter { Page = 1, PageSize = 2 });
+            entityInPosOk = page.Pagination.TotalItems == 7 && page.Items.Count == 2;
+        }
+        else
+        {
+            try
+            {
+                await repo.PagedListAsync(entityInPosSpec, new PagingFilter { Page = 1, PageSize = 2 });
+            }
+            catch (InvalidOperationException ex) when (ex.GetType() == typeof(InvalidOperationException))
+            {
+                entityInPosOk = !ex.Message.Contains("GroupBy", StringComparison.OrdinalIgnoreCase)
+                    && !ex.Message.Contains("grouping key", StringComparison.OrdinalIgnoreCase)
+                    && sqlLog.Commands.Count == 0;
+            }
+        }
+
+        sqlLog.Clear();
+        var untranslatableOriginal = false;
         try
         {
-            await repo.PagedListAsync(entityInPosSpec, new PagingFilter { Page = 1, PageSize = 2 });
+            await repo.PagedListAsync(untranslatablePosSpec, new PagingFilter { Page = 1, PageSize = 2 });
         }
         catch (InvalidOperationException ex) when (ex.GetType() == typeof(InvalidOperationException))
         {
-            entityInPosOriginal = !ex.Message.Contains("GroupBy", StringComparison.OrdinalIgnoreCase)
+            untranslatableOriginal = !ex.Message.Contains("GroupBy", StringComparison.OrdinalIgnoreCase)
                 && !ex.Message.Contains("grouping key", StringComparison.OrdinalIgnoreCase);
         }
-        var entityInPosSql = sqlLog.Commands.Count;
+        var untranslatableSql = sqlLog.Commands.Count;
 
         var disposedDb = new DistinctContext(options);
         var disposedRepo = new ProductRepository(disposedDb);
@@ -463,7 +494,7 @@ static class DistinctDriver
         var skipRejected = await ThrowsArgumentExceptionAsync(() => repo.PagedListAsync(skipPosSpec, new PagingFilter { Page = 1, PageSize = 2 }));
         var skipSql = sqlLog.Commands.Count;
 
-        Console.WriteLine($"paged-distinct-positional-failures: entityInPosOriginal={entityInPosOriginal}; entityInPosSql={entityInPosSql}; disposed={disposedThrew}; disposedSql={disposedSql}; skipRejected={skipRejected}; skipSql={skipSql}");
+        Console.WriteLine($"paged-distinct-positional-failures: entityInPosOk={entityInPosOk}; untranslatableOriginal={untranslatableOriginal}; untranslatableSql={untranslatableSql}; disposed={disposedThrew}; disposedSql={disposedSql}; skipRejected={skipRejected}; skipSql={skipSql}");
     }
 
     private static bool ThrowsNotSupported(Action action)

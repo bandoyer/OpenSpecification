@@ -9,7 +9,7 @@ grand_parent: Features
 
 # Distinct
 
-The `Distinct` feature deduplicates query results, mirroring LINQ's `Distinct()` operator. It works across the in-memory evaluator, `OpenSpecification.EntityFrameworkCore`, and `OpenSpecification.EntityFramework6`, for both entity specifications (`Specification<T>`) and projection specifications (`Specification<T, TResult>`).
+The `Distinct` feature deduplicates query results, mirroring LINQ's `Distinct()` operator. It works across the in-memory evaluator and `OpenSpecification.EntityFrameworkCore`, for both entity specifications (`Specification<T>`) and projection specifications (`Specification<T, TResult>`).
 
 ## Entity `Distinct()`
 
@@ -27,7 +27,7 @@ public class DistinctActiveCustomersSpec : Specification<Customer>
 }
 ```
 
-Because `Distinct()` runs before `OrderBy`, `Skip`, and `Take`, ordering and paging operate deterministically on the deduplicated entity set across EF Core, EF6, and In-Memory instead of SQL dropping `ORDER BY` before `DISTINCT`.
+Because `Distinct()` runs before `OrderBy`, `Skip`, and `Take`, ordering and paging operate deterministically on the deduplicated entity set across EF Core and In-Memory instead of SQL dropping `ORDER BY` before `DISTINCT`.
 
 ## Projection `Distinct()`
 
@@ -93,7 +93,7 @@ public class CustomerCitiesSpec : Specification<Customer, string>
 
 ## `CountAsync`, `AnyAsync`, and Paging
 
-- **Entity specifications (`ISpecification<T>`)**: `CountAsync(spec)` and `AnyAsync(spec)` respect entity-level `Distinct()`, because `DistinctEvaluator` is a criteria evaluator for entity specifications. Both EF Core and EF6 support `PagedListAsync` and `ToPagedListAsync` on entity `Distinct()` specifications (with `OrderBy` for EF6).
+- **Entity specifications (`ISpecification<T>`)**: `CountAsync(spec)` and `AnyAsync(spec)` respect entity-level `Distinct()`, because `DistinctEvaluator` is a criteria evaluator for entity specifications. `PagedListAsync` and `ToPagedListAsync` support entity `Distinct()` specifications.
 - **Projection specifications (`Specification<T, TResult>`)**: in 10.x, `CountAsync` and `AnyAsync` on repositories and `DbSet` only accept `ISpecification<T>`. Passing a `Specification<T, TResult>` upcasts it to `ISpecification<T>`, which evaluates **entity criteria only** — it counts matching entities before projection, not distinct projected values.
   - To count distinct projected values, use `WithSpecification(spec).CountAsync()` (on a specification without `Skip` or `Take`), or use `PagedListAsync` / `ToPagedListAsync` on EF Core (where `Pagination.TotalItems` counts the distinct projected results):
 
@@ -109,7 +109,7 @@ var page = await repository.PagedListAsync(
     new PagingFilter { Page = 1, PageSize = 20 });
 ```
 
-See [How to get a page of results](../usage/use-paged-results.md#projections-distinct-and-groupby) for full paging details and EF6 restrictions.
+See [How to get a page of results](../usage/use-paged-results.md#projections-distinct-and-groupby) for full paging details.
 
 ## Composition with `WithProjectionOf`
 
@@ -125,15 +125,11 @@ To avoid silent SQL ordering drops or cross-provider divergence, invalid combina
 |---|---|---|
 | Entity `OrderBy` / `OrderByDescending` + projection `Distinct()` (`Select` or `SelectMany`) | `NotSupportedException` | SQL cannot reliably preserve pre-projection entity ordering across `SELECT DISTINCT` of projected columns. Use post-projection `OrderByResult` / `ThenByResult` instead, or an inactive `OrderBy(..., false)`. |
 | `PagedListAsync` / `ToPagedListAsync` on a spec that also sets `Skip > 0` or `Take >= 0` | `ArgumentException` | The paging filter controls `Skip` and `Take`. |
-| EF6 `PagedListAsync` / `ToPagedListAsync` on an unordered `Distinct` projection (`Select` or `SelectMany`, including `OrderByResult(..., false)`) | `NotSupportedException` | EF6 requires ordering before `Skip`. Add active `OrderByResult` / `OrderByResultDescending` to page distinct projections in EF6; unordered distinct projections fail fast on every page, including page 1. |
 
-## Provider Caveats (10.x)
+## Provider Caveats
 
-- **EF Core 8–10 positional-record `Distinct().CountAsync()` / `Distinct().OrderBy(...)` caveats**: EF Core 8, 9, and 10 (through 10.0.15) throw `InvalidOperationException` when translating `.Distinct().CountAsync()` over a parameterized-constructor projection such as a positional record (`new CityRecord(x.City, x.Country)`). `OpenSpecification.EntityFrameworkCore`'s `PagedListAsync` / `ToPagedListAsync` automatically works around this on EF Core 8–10 by falling back to `GroupBy(x => x).CountAsync()` when `.Distinct().CountAsync()` throws `InvalidOperationException` on a parameterized-constructor projection (covering `Select`, `SelectMany`, and `GroupBy` + `Distinct()`, while leaving unaffected projections on `.Distinct().CountAsync()`). Calling `WithSpecification(spec).CountAsync()` directly, paging a positional record that embeds a navigation entity or lives inside a conditional expression on EF Core 8–10, or applying `OrderByResult` to a positional record (including in EF Core 11.0.0) still fails EF Core translation — project into scalars, anonymous types, or member-initialized records/DTOs (`new CityDto { City = x.City, Country = x.Country }`) for those cases. EF Core 11.0.0 fixes `.Distinct().CountAsync()` upstream. See [issue #94](https://github.com/bandoyer/OpenSpecification/issues/94).
-- **EF6 parameterless constructors**: EF6 LINQ-to-Entities requires projected DTOs to have a parameterless constructor and use object/member initializers (`new CityDto { City = x.City }`), or use anonymous types or scalars. Parameterized constructors fail in EF6 query translation.
-- **EF6 paging of distinct projections**: EF6 supports `Skip(n > 0)` and `PagedListAsync`/`ToPagedListAsync` on `Distinct()` projections when active `OrderByResult`/`OrderByResultDescending` is configured, and fails fast with `NotSupportedException` on every page when unordered.
+- **EF Core 10 positional-record `Distinct().CountAsync()` / `Distinct().OrderBy(...)` caveats**: EF Core 10 throws `InvalidOperationException` when translating `.Distinct().CountAsync()` over a parameterized-constructor projection such as a positional record (`new CityRecord(x.City, x.Country)`). `OpenSpecification.EntityFrameworkCore`'s `PagedListAsync` / `ToPagedListAsync` automatically works around this on EF Core 10 by falling back to `GroupBy(x => x).CountAsync()` when `.Distinct().CountAsync()` throws `InvalidOperationException` on a parameterized-constructor projection (covering `Select`, `SelectMany`, and `GroupBy` + `Distinct()`, while leaving unaffected projections on `.Distinct().CountAsync()`). EF Core 11 fixes `.Distinct().CountAsync()` upstream (including positional records embedding navigation entities or inside conditional expressions). Calling `WithSpecification(spec).CountAsync()` directly on EF Core 10 or applying `OrderByResult` to a positional record (including in EF Core 11) still fails EF Core translation — project into scalars, anonymous types, or member-initialized records/DTOs (`new CityDto { City = x.City, Country = x.Country }`) for those cases. See [issue #94](https://github.com/bandoyer/OpenSpecification/issues/94).
 - **In-Memory vs SQL Server equality**: `InMemorySpecificationEvaluator` uses `EqualityComparer<T>.Default`, which compares strings with ordinal case-sensitive equality and compares plain classes by reference equality unless they override `Equals` and `GetHashCode`. SQL Server deduplicates by column values using the column or database collation (commonly case-insensitive). Project to scalars, records (value equality), anonymous types, or DTOs that override `Equals`/`GetHashCode` so in-memory evaluation matches SQL semantics.
-- **10.x `Select` / `SelectMany` return type**: `Select` and `SelectMany` return `void` in 10.x, so call `Query.Distinct()` before `Query.Select(...)` / `Query.SelectMany(...)`.
 
 ---
 

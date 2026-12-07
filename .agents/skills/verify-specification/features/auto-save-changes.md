@@ -1,6 +1,6 @@
 # Optional SaveChangesAsync (AutoSaveChanges)
 
-Since #74, a `RepositoryBase<T>` subclass in either provider can override `protected virtual bool AutoSaveChanges => true;` to `false` so write methods stage changes on the shared `DbContext` without calling `SaveChangesAsync`. The caller commits one or more repositories' staged changes atomically by calling `SaveChangesAsync`. A tree from before #74 has no `AutoSaveChanges` property, so the runtime drivers below build only against a tree that has it.
+Since #74, a `RepositoryBase<T>` subclass in `OpenSpecification.EntityFrameworkCore` can override `protected virtual bool AutoSaveChanges => true;` to `false` so write methods stage changes on the shared `DbContext` without calling `SaveChangesAsync`. The caller commits one or more repositories' staged changes atomically by calling `SaveChangesAsync`. A tree from before #74 has no `AutoSaveChanges` property, so the runtime driver below builds only against a tree that has it.
 
 ## Sub-features
 
@@ -31,16 +31,7 @@ Preconditions:
   verify run "$C"
   ```
 
-- **EF6 driver.** Same with `verify consumer` and `"$S"/ef6/*.cs`:
-
-  ```bash
-  C=$(verify consumer "$T" "$(basename "$T")-autosave-ef6")
-  rm "$C"/*.cs && cp "$S"/ef6/*.cs "$C/"
-  verify build "$C" 2>&1
-  verify run "$C"
-  ```
-
-  Both drivers print identical labels and results:
+  The driver prints:
 
   | Label | Expected result |
   |---|---|
@@ -64,23 +55,20 @@ Preconditions:
   | `failure-rollback` | `exception=DbUpdateException; countries=[<none>]; cities=[<none>]` |
   | `uncommitted-dispose` | `countries=[<none>]` |
 
-- **Non-breaking contract and overrides.** Copy `compat/Compat.cs` and the provider's override file into consumers from `$B` and `$T`, then build both and compare `build: exit 0` and warnings:
+- **Non-breaking contract and overrides.** Copy `compat/Compat.cs` and `compat/EfCoreOverride.cs` into consumers from `$B` and `$T`, then build both and compare `build: exit 0` and warnings:
 
   ```bash
   for tree in "$B" "$T"; do
     C=$(verify efcore-consumer "$tree" "$(basename "$tree")-compat-efcore")
     cp "$S/compat/Compat.cs" "$S/compat/EfCoreOverride.cs" "$C/"
     verify build "$C" 2>&1
-    C6=$(verify consumer "$tree" "$(basename "$tree")-compat-ef6")
-    cp "$S/compat/Compat.cs" "$S/compat/Ef6Override.cs" "$C6/"
-    verify build "$C6" 2>&1
   done
   ```
 
-- **Existing queries.** Drive the default EF Core and EF6 consumers on `$B` and `$T` and `diff` each pair of `verify run` outputs, checking both hold rows.
+- **Existing queries.** Drive the default EF Core consumer on `$B` and `$T` and `diff` their `verify run` outputs, checking both hold rows.
 
 ## Gotchas
 
-- Remove the template's `.cs` files before copying `efcore/AutoSave.cs` or `ef6/AutoSave.cs` so there is only one top-level statements file (avoids CS8802).
-- Each driver uses its own database (`VerifySpecificationAutoSaveEFCore` or `VerifySpecificationAutoSaveEF6`) and drops it in `finally`.
+- Remove the template's `.cs` files before copying `efcore/AutoSave.cs` so there is only one top-level statements file (avoids CS8802).
+- The driver uses its own database (`VerifySpecificationAutoSaveEFCore`) and drops it in `finally`.
 - `verify build` writes compiler errors to stderr and warnings/summary to stdout, so redirect `2>&1`.

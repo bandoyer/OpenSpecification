@@ -41,7 +41,7 @@ var custom = spec.EvaluatePaged(customers, filter, new PaginationSettings(5, 25)
 var fromEvaluator = InMemorySpecificationEvaluator.Default.EvaluatePaged(customers, spec, filter);
 ```
 
-`EvaluatePaged` follows the same rules as `PagedListAsync` and `ToPagedListAsync`: it rejects specifications with `Skip > 0` or `Take >= 0` (including group-level `Skip`/`Take`), clamps out-of-range page and page size values, and ignores `PostProcessingAction` so counts and pages match EF Core and EF6. See [How to get a page of results](./use-paged-results.md) for all supported shapes.
+`EvaluatePaged` follows the same rules as `PagedListAsync` and `ToPagedListAsync`: it rejects specifications with `Skip > 0` or `Take >= 0` (including group-level `Skip`/`Take`), clamps out-of-range page and page size values, and ignores `PostProcessingAction` so counts and pages match EF Core. See [How to get a page of results](./use-paged-results.md) for all supported shapes.
 
 <strong>Note</strong>
 

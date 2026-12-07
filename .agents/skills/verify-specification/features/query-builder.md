@@ -23,11 +23,11 @@ Preconditions:
 - `verify doctor` passes.
 - `T` is a tree from `verify tree <commit>`, and `S` is `.agents/skills/verify-specification/consumer-snippets`.
 
-- **Classes.** Run `C=$(verify consumer "$T")`, then `verify build "$C"`. It ends `build: exit 0`, since `Program.cs` reads `Query` through each of the four classes. [EF6 repository queries](./ef6-repository-queries.md) runs the queries those specs build.
+- **Classes.** Run `C=$(verify efcore-consumer "$T")`, then `verify build "$C"`. It ends `build: exit 0`.
 - **Snippets.** For each file in `$S`, make a consumer of its own and copy the file in, then build it with its errors:
 
   ```bash
-  C=$(verify consumer "$T" "$(basename "$T")-interface")
+  C=$(verify efcore-consumer "$T" "$(basename "$T")-interface")
   sed "s/\bOpenSpecification\b/$(verify library "$T")/g" "$S/QueryThroughInterface.cs" > "$C/QueryThroughInterface.cs"
   verify build "$C" 2>&1
   ```
@@ -44,7 +44,7 @@ Preconditions:
 
   ```bash
   L=$(verify library "$T")
-  sed -n "/name=\"P:$L.Specification\`[12].Query\"/,/<\/member>/p" "$C/bin/Debug/net10.0/$L.xml"
+  sed -n "/name=\"P:$L.Specification\`[12].Query\"/,/<\/member>/p" "$C/bin/Debug/net11.0/$L.xml"
   ```
 
   Since #8, each of the two entries holds a `<summary>`. Before #8, each holds only `<inheritdoc/>`, which has no interface member left to inherit from once `Query` leaves the interfaces.

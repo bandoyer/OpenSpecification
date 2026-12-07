@@ -21,7 +21,6 @@ public class SearchExpressionInfoTests
         sut.Should().Throw<ArgumentException>().WithMessage("The search term can not be null or empty.");
     }
 
-#if NET8_0_OR_GREATER
     [Fact]
     public void Constructor_GivenValidValues()
     {
@@ -43,5 +42,4 @@ public class SearchExpressionInfoTests
         [System.Runtime.CompilerServices.UnsafeAccessor(System.Runtime.CompilerServices.UnsafeAccessorKind.Field, Name = "_selectorFunc")]
         public static extern ref Func<T, string>? FuncFieldOf(SearchExpressionInfo<T> @this);
     }
-#endif
 }

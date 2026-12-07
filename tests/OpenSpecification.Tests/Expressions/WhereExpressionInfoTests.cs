@@ -12,7 +12,6 @@ public class WhereExpressionInfoTests
         sut.Should().Throw<ArgumentNullException>().WithParameterName("filter");
     }
 
-#if NET8_0_OR_GREATER
     [Fact]
     public void Constructor_GivenValidValues()
     {
@@ -32,5 +31,4 @@ public class WhereExpressionInfoTests
         [System.Runtime.CompilerServices.UnsafeAccessor(System.Runtime.CompilerServices.UnsafeAccessorKind.Field, Name = "_filterFunc")]
         public static extern ref Func<T, bool>? FuncFieldOf(WhereExpressionInfo<T> @this);
     }
-#endif
 }

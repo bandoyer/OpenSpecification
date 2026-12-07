@@ -84,8 +84,8 @@ else
     fail "a results folder the helper didn't make: exit $status, output: ${out//$'\n'/ | }"
 fi
 
-# Compare mode, with the tree's OrderEvaluator.cs as the base's file to compile in.
-echo "Evaluators/OrderEvaluator.cs" > "$WORKLOAD/base-files"
+# Compare mode, with the tree's AsNoTrackingEvaluator.cs as the base's file to compile in.
+echo "Evaluators/AsNoTrackingEvaluator.cs" > "$WORKLOAD/base-files"
 COMPARED=$WORKLOAD/compare-$(basename "$TREE")-$(basename "$TREE")
 SAME_PROCESS=$SAVED/order-evaluator-same-process-report-github.md
 compare() {
@@ -105,19 +105,18 @@ REPORT=$SAME_PROCESS LOG= \
     compare "#7's same-process report passes" 0 "compare OneKey: allocated 1616 B, then 1488 B; Ratio 1.00, RatioSD 0.02" \
     NoOrder OneKey TwoKeys FourKeys
 # The stand-in builds nothing, so this checks what the copy holds for the real build: each of the provider's global
-# usings as a plain using, the branch's library namespace, no byte order mark (the tree's GlobalUsings.cs and
-# OrderEvaluator.cs each start with one), the namespace MergeBase, and no other name for the library. The second case
-# takes the base's file from main before #47 (3e2e749), whose library is Ardalis.Specification, so the copy must name
-# the branch's library in its place.
+# usings as a plain using, the branch's library namespace, no byte order mark, the namespace MergeBase, and no other
+# name for the library. The second case takes the base's file from main before #47 (3e2e749), whose library is
+# Ardalis.Specification, so the copy must name the branch's library in its place.
 BRANCH_LIBRARY=$("$V" library "$TREE")
 # check_copy <case> <base tree>
 check_copy() {
     local case=$1 base=$2 base_library copy problems= names name
     base_library=$("$V" library "$base")
-    copy=$SCRATCH/consumers/compare-$(basename "$base")-$(basename "$TREE")/MergeBase/Evaluators/OrderEvaluator.cs
+    copy=$SCRATCH/consumers/compare-$(basename "$base")-$(basename "$TREE")/MergeBase/Evaluators/AsNoTrackingEvaluator.cs
     grep -q $'\xEF\xBB\xBF' "$copy" && problems+=" a byte order mark;"
     grep -q '^global using ' "$copy" && problems+=" a global using;"
-    names=$(grep -o 'global using [A-Za-z0-9_.]*;' "$base/src/$base_library.EntityFramework6/GlobalUsings.cs" | sed 's/^global using //; s/;$//')
+    names=$(grep -o 'global using [A-Za-z0-9_.]*;' "$base/src/$base_library.EntityFrameworkCore/GlobalUsings.cs" | sed 's/^global using //; s/;$//')
     [[ -n $names ]] || problems+=" no global using in the base's GlobalUsings.cs to check;"
     for name in $names; do
         grep -qx "using ${name//$base_library/$BRANCH_LIBRARY};" "$copy" || problems+=" no using ${name//$base_library/$BRANCH_LIBRARY};"
@@ -128,7 +127,7 @@ check_copy() {
     if [[ -z $problems ]]; then
         pass "$case"
     else
-        fail "$case: the copy of the base's OrderEvaluator.cs has$problems"
+        fail "$case: the copy of the base's AsNoTrackingEvaluator.cs has$problems"
     fi
 }
 check_copy "compare copies the base's file in with the provider's usings, in the namespace MergeBase" "$TREE"

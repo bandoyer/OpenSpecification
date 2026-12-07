@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!-- `verify benchmark` writes this as Benchmark.csproj beside the caller's Program.cs. It points the ProjectReference
-       at a tree's EF6 provider, takes BenchmarkDotNet's version from the tree's Directory.Packages.props, and targets
+       at a tree's EF Core provider, takes BenchmarkDotNet's version from the tree's Directory.Packages.props, and targets
        the helper's DEFAULT_FRAMEWORK, as the consumers do. -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>

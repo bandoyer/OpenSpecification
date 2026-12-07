@@ -211,30 +211,68 @@ public class Repository_DistinctPositionalRecordPagingTests(TestFactory factory)
         await using var loggedDb = new TestDbContext(loggedOptions);
         var repo = new Repository<Store>(loggedDb);
 
-        // 1. Positional record embedding a navigation entity fails both Distinct().CountAsync() and GroupBy(x => x).CountAsync();
-        // PagedQuery must rethrow the original Distinct().CountAsync() InvalidOperationException with 0 SQL commands sent.
+        var isEfCore11OrGreater = typeof(DbContext).Assembly.GetName().Version!.Major >= 11;
+
+        // 1. Positional record embedding a navigation entity fails both Distinct().CountAsync() and GroupBy(x => x).CountAsync()
+        // on EF Core 10 (where PagedQuery must rethrow the original Distinct().CountAsync() InvalidOperationException with 0 SQL);
+        // EF Core 11 translates it natively.
         var entityInPosSpec = new Specification<Store, CityWithCompanyRecord>();
         entityInPosSpec.Query.Distinct().Select(s => new CityWithCompanyRecord(s.City, s.Company));
 
         sqlLog.Clear();
-        var entityInPosAct = () => repo.PagedListAsync(entityInPosSpec, new PagingFilter { Page = 1, PageSize = 2 });
-        var entityInPosEx = (await entityInPosAct.Should().ThrowAsync<InvalidOperationException>()).Which;
-        entityInPosEx.GetType().Should().Be(typeof(InvalidOperationException));
-        entityInPosEx.Message.Should().NotContainEquivalentOf("GroupBy");
-        entityInPosEx.Message.Should().NotContainEquivalentOf("grouping key");
-        sqlLog.Commands.Should().BeEmpty();
+        if (isEfCore11OrGreater)
+        {
+            var entityInPosPage = await repo.PagedListAsync(entityInPosSpec, new PagingFilter { Page = 1, PageSize = 2 });
+            entityInPosPage.Pagination.TotalItems.Should().Be(5);
+            entityInPosPage.Items.Should().HaveCount(2);
+        }
+        else
+        {
+            var entityInPosAct = () => repo.PagedListAsync(entityInPosSpec, new PagingFilter { Page = 1, PageSize = 2 });
+            var entityInPosEx = (await entityInPosAct.Should().ThrowAsync<InvalidOperationException>()).Which;
+            entityInPosEx.GetType().Should().Be(typeof(InvalidOperationException));
+            entityInPosEx.Message.Should().NotContainEquivalentOf("GroupBy");
+            entityInPosEx.Message.Should().NotContainEquivalentOf("grouping key");
+            sqlLog.Commands.Should().BeEmpty();
+        }
 
-        // 2. Conditional returning a positional record likewise preserves the original InvalidOperationException with 0 SQL.
+        // 2. Conditional returning a positional record fails on EF Core 10 and translates natively on EF Core 11.
         var conditionalPosSpec = new Specification<Store, CityCompanyRecord>();
         conditionalPosSpec.Query.Distinct().Select(s => s.City != null
             ? new CityCompanyRecord(s.City, s.CompanyId)
             : new CityCompanyRecord("NONE", s.CompanyId));
 
         sqlLog.Clear();
-        var conditionalAct = () => repo.PagedListAsync(conditionalPosSpec, new PagingFilter { Page = 1, PageSize = 2 });
-        var conditionalEx = (await conditionalAct.Should().ThrowAsync<InvalidOperationException>()).Which;
-        conditionalEx.GetType().Should().Be(typeof(InvalidOperationException));
-        conditionalEx.Message.Should().NotContainEquivalentOf("GroupBy");
+        if (isEfCore11OrGreater)
+        {
+            var conditionalPage = await repo.PagedListAsync(conditionalPosSpec, new PagingFilter { Page = 1, PageSize = 2 });
+            conditionalPage.Pagination.TotalItems.Should().Be(5);
+            conditionalPage.Items.Should().HaveCount(2);
+        }
+        else
+        {
+            var conditionalAct = () => repo.PagedListAsync(conditionalPosSpec, new PagingFilter { Page = 1, PageSize = 2 });
+            var conditionalEx = (await conditionalAct.Should().ThrowAsync<InvalidOperationException>()).Which;
+            conditionalEx.GetType().Should().Be(typeof(InvalidOperationException));
+            conditionalEx.Message.Should().NotContainEquivalentOf("GroupBy");
+            sqlLog.Commands.Should().BeEmpty();
+        }
+
+        // 2b. An untranslatable predicate combined with a positional-record Distinct() projection triggers
+        // PagedQuery's parameterized-constructor catch path on both EF Core 10 and EF Core 11; both Distinct().CountAsync()
+        // and GroupBy(x => x).CountAsync() fail translation, so PagedQuery must rethrow the original InvalidOperationException with 0 SQL.
+        var untranslatablePosSpec = new Specification<Store, CityCompanyRecord>();
+        untranslatablePosSpec.Query
+            .Where(s => UntranslatablePredicate(s.City))
+            .Distinct()
+            .Select(s => new CityCompanyRecord(s.City, s.CompanyId));
+
+        sqlLog.Clear();
+        var untranslatableAct = () => repo.PagedListAsync(untranslatablePosSpec, new PagingFilter { Page = 1, PageSize = 2 });
+        var untranslatableEx = (await untranslatableAct.Should().ThrowAsync<InvalidOperationException>()).Which;
+        untranslatableEx.GetType().Should().Be(typeof(InvalidOperationException));
+        untranslatableEx.Message.Should().NotContainEquivalentOf("GroupBy");
+        untranslatableEx.Message.Should().NotContainEquivalentOf("grouping key");
         sqlLog.Commands.Should().BeEmpty();
 
         // 3. Disposed DbContext throws ObjectDisposedException (subclass of InvalidOperationException) without invoking fallback.
@@ -259,6 +297,8 @@ public class Repository_DistinctPositionalRecordPagingTests(TestFactory factory)
         await skipAct.Should().ThrowAsync<ArgumentException>().WithParameterName("specification");
         sqlLog.Commands.Should().BeEmpty();
     }
+
+    private static bool UntranslatablePredicate(string? value) => value?.Length > 0;
 
     private static Specification<Store, TResult> CreateDistinctSpec<TResult>(Expression<Func<Store, TResult>> selector)
     {
