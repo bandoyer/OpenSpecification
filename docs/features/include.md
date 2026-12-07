@@ -49,3 +49,7 @@ public class CompanySpec : Specification<Company>
     }
 }
 ```
+
+String-based navigation paths (`Query.Include("Stores.Products")`) are also supported alongside typed `Include`/`ThenInclude` chains.
+
+Typed `Include` and `ThenInclude` clauses are stored as strongly typed `IncludeExpressionInfo<T>` steps so `OpenSpecification.EntityFrameworkCore`'s `IncludeEvaluator` invokes EF Core's `Include` and `ThenInclude` directly without `MakeGenericMethod` reflection or runtime `Expression.Compile()`. Custom `ISpecification<T>` implementations can construct steps via `IncludeExpressionInfo<T>.Include(...)`, `IncludeExpressionInfo<T>.ThenInclude(...)`, and `IncludeExpressionInfo<T>.ThenIncludeAfterEnumerable(...)`.

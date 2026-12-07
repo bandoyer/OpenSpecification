@@ -8,7 +8,11 @@ class SpecificationWithoutQuery : ISpecification<Company>
     public Dictionary<string, object> Items => throw new NotImplementedException();
     public IEnumerable<WhereExpressionInfo<Company>> WhereExpressions => throw new NotImplementedException();
     public IEnumerable<OrderExpressionInfo<Company>> OrderExpressions => throw new NotImplementedException();
+#if TYPED_INCLUDE_EXPRESSIONS
+    public IEnumerable<IncludeExpressionInfo<Company>> IncludeExpressions => throw new NotImplementedException();
+#else
     public IEnumerable<IncludeExpressionInfo> IncludeExpressions => throw new NotImplementedException();
+#endif
     public IEnumerable<string> IncludeStrings => throw new NotImplementedException();
     public IEnumerable<SearchExpressionInfo<Company>> SearchCriterias => throw new NotImplementedException();
     public int Take => throw new NotImplementedException();
