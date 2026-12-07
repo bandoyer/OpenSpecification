@@ -32,14 +32,14 @@ static class OrderResultCompileChecks
         public string Category { get; set; } = "";
     }
 
-    static void InvalidLegacyCalls(IOrderedResultSpecificationBuilder<Item, ItemDto> legacy) // LEGACY_IFACE
+    static void InvalidLegacyCalls()
     {
+        _ = typeof(IOrderedResultSpecificationBuilder<Item, ItemDto>); // LEGACY_IFACE
         var projSpec = new Specification<Item, ItemDto>();
         _ = projSpec.Query.OrderByResult(r => r.Name); // LEGACY_ORDERBYRESULT
         _ = projSpec.Query.OrderByResultDescending(r => r.Name); // LEGACY_ORDERBYRESULTDESC
         _ = projSpec.Query.ThenByResult(r => r.Name); // LEGACY_THENBYRESULT
         _ = projSpec.Query.ThenByResultDescending(r => r.Name); // LEGACY_THENBYRESULTDESC
-        _ = legacy;
     }
 
     static void InvalidStagedProjectionCalls()
