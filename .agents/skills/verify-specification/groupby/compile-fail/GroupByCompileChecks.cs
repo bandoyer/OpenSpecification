@@ -1,4 +1,5 @@
 // Negative compile-time checks for #99, #100, #101, and #96's isolated grouped builder stages. Every marked line must fail to compile:
+// ACCEPT-CODES: CS0411, CS1061
 // - GROUPBY_ON_ENTITY / GROUPBY2_ON_ENTITY: Query.GroupBy(...) (1-arg and 2-arg) are unavailable on ISpecificationBuilder<T>.
 // - WHERE_AFTER_GROUPBY / INCLUDE_AFTER_GROUPBY / ORDERBY_ENTITY_AFTER_GROUPBY / SELECT_ENTITY_AFTER_GROUPBY:
 //   entity-stage clauses are unreachable on IGroupedSpecificationBuilder<T, TKey, TResult>.

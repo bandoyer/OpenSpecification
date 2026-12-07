@@ -1,5 +1,6 @@
 // Negative compile-time checks for #127: every marked line references a removed v11 public API
 // and must fail to compile against OpenSpecification v11+.
+// ACCEPT-CODES: CS0117, CS0246, CS1061
 using OpenSpecification;
 
 static class RemovedApiChecks
