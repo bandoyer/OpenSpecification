@@ -44,15 +44,13 @@ Preconditions:
 
   `AotIncludeDriver.cs` asserts every check internally and exits `0` only when all eight checks pass (`typed-api-surface`, `custom-ispecification`, `include-shapes-core`, `filtered-include-hydration`, `collection-variance-parity`, `mixed-string-projection-clone`, `conditional-chains`, `failure-paths`).
 
-- **Legacy v10 compile-failure checks.** Overlay `"$S"/compile-fail/LegacyIncludeChecks.cs` into a dedicated consumer:
+- **Legacy v10 compile-failure checks.** Run `tests/compile-fail.sh` for this feature:
 
   ```bash
-  CF=$(verify efcore-consumer "$T" "$(basename "$T")-aot-include-compile-fail")
-  cp "$S"/compile-fail/LegacyIncludeChecks.cs "$CF/"
-  verify build "$CF" 2>&1
+  .agents/skills/verify-specification/tests/compile-fail.sh --ref <commit> --fixture aot-include-evaluator
   ```
 
-  Expect `build: exit 1` with compiler errors on all four marked lines (`LEGACY_NONGENERIC_TYPE`, `LEGACY_INCLUDE_CTOR`, `LEGACY_THENINCLUDE_CTOR`, `LEGACY_GENERIC_CTOR`).
+  Expect exit `0` with `ok: aot-include-evaluator/compile-fail/LegacyIncludeChecks.cs (4/4 marked lines rejected: ...)`. The marked lines and accepted diagnostic codes (`// ACCEPT-CODES:`) live in `aot-include-evaluator/compile-fail/LegacyIncludeChecks.cs`.
 
 - **Multi-TFM warnings and packed `net10.0` / `net11.0` consumers.**
 
@@ -75,7 +73,6 @@ Preconditions:
 ## Gotchas
 
 - Remove the template's `.cs` files before copying `efcore/AotIncludeDriver.cs` so there is only one top-level statements file (avoids CS8802).
-- Put `LegacyIncludeChecks.cs` in its own consumer so its expected compile errors do not block the runnable driver.
 - `AotIncludeDriver.cs` uses its own database (`VerifySpecificationAotIncludeEFCore`) and drops it in `finally`.
 - Run `verify pack "$T"` before `--package` consumers.
 - Standalone `net10.0` consumers restoring `Microsoft.EntityFrameworkCore.SqlServer 10.0.14` may emit transitive `NU1902`/`NU1903` advisories for `System.Security.Cryptography.Pkcs 9.0.11`; library builds (`verify warnings`) still report 0 warnings.

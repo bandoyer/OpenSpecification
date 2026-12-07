@@ -1,5 +1,6 @@
 // Declaration-level compile-failure checks proving removed v10 ApplySpecification(..., bool) overrides and
 // IEvaluator/IInMemoryEvaluator implementations without AppliesTo fail to compile on v11 (#126).
+// ACCEPT-CODES: CS0115, CS0535
 using Microsoft.EntityFrameworkCore;
 using OpenSpecification;
 using OpenSpecification.EntityFrameworkCore;

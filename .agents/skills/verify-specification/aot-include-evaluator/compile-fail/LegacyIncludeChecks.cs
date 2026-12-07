@@ -1,3 +1,4 @@
+// ACCEPT-CODES: CS0144, CS0305
 using System.Linq.Expressions;
 using OpenSpecification;
 

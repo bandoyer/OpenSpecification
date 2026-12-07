@@ -47,15 +47,13 @@ Preconditions:
   | `composition-and-custom-evaluator` | `composed=[Cat-1,Cat-2]; noLeak=True; composedConflicts=True; customEf=[Cat-1,Cat-2]; customMem=[Cat-1,Cat-2]; upcast=4/True/hasGroupBy=False; isSatisfiedBy=True` |
   | `groupby-shorthand` | `single=[Cat-1:3/90/10/50/30,Cat-2:4/200/20/80/50]; surfacesMatch=True; first=Cat-1:50; singleRes=Cat-1:50; paged=True; composite=[Alpha/Cat-1:2/40,Alpha/Cat-2:2/60,Beta/Cat-1:1/50,Beta/Cat-2:2/140]; compositeMatch=True; postChain=True; composed=True; nullAtomic=True; dup=True; conflicts=True/sql=0; includeIgnored=True` |
 
-- **Compile-time isolation snippet.** Copy `"$S"/compile-fail/GroupByCompileChecks.cs` into a dedicated consumer and build it:
+- **Compile-time isolation checks.** Run `tests/compile-fail.sh` for this feature:
 
   ```bash
-  C=$(verify efcore-consumer "$T" "$(basename "$T")-groupby-compile-fail")
-  cp "$S"/compile-fail/GroupByCompileChecks.cs "$C/"
-  verify build "$C" 2>&1
+  .agents/skills/verify-specification/tests/compile-fail.sh --ref <commit> --fixture groupby
   ```
 
-  Expect `build: exit 1` and a compiler error on all twenty-three marked lines (`GROUPBY_ON_ENTITY`, `GROUPBY2_ON_ENTITY`, `WHERE_AFTER_GROUPBY`, `INCLUDE_AFTER_GROUPBY`, `ORDERBY_ENTITY_AFTER_GROUPBY`, `SELECT_ENTITY_AFTER_GROUPBY`, `THENBY_WITHOUT_ORDERBY`, `THENBYDESC_WITHOUT_ORDERBY`, `DISTINCT_ON_GROUPED_BUILDER`, `WHERE_AFTER_ORDERED_GROUPBY`, `INCLUDE_AFTER_ORDERED_GROUPBY`, `SELECT_ENTITY_AFTER_ORDERED_GROUPBY`, `DISTINCT_ON_ORDERED_GROUPED_BUILDER`, `THENBY_AFTER_HAVING`, `THENBYDESC_AFTER_HAVING`, `THENBY_AFTER_GROUP_SKIP`, `THENBYDESC_AFTER_GROUP_SKIP`, `THENBY_AFTER_GROUP_TAKE`, `THENBYDESC_AFTER_GROUP_TAKE`, `SECOND_SELECT_AFTER_RESULT`, `HAVING_AFTER_GROUPBY2`, `ORDERBY_AFTER_GROUPBY2`, `SECOND_SELECT_AFTER_GROUPBY2`).
+  Expect exit `0` with `ok: groupby/compile-fail/GroupByCompileChecks.cs (23/23 marked lines rejected: ...)`. The marked lines and accepted diagnostic codes (`// ACCEPT-CODES:`) live in `groupby/compile-fail/GroupByCompileChecks.cs`.
 
 - **Existing queries.** Drive the default EF Core consumer on `$B` and `$T` and `diff` their `verify run` outputs, checking both hold rows.
 
@@ -63,4 +61,3 @@ Preconditions:
 
 - Remove the template's `.cs` files before copying `efcore/GroupByDriver.cs` so there is only one top-level statements file (avoids CS8802).
 - The driver creates and drops its own SQL Server database (`VerifySpecificationGroupByEFCore`).
-- Put `GroupByCompileChecks.cs` in its own consumer so its expected compile errors do not block the runnable driver.

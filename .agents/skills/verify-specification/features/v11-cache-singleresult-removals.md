@@ -33,20 +33,17 @@ Preconditions:
 
   `verify build` prints `probe efcore-dbset-single-default (SingleOrDefaultProbes.cs:10): got CS8625; an annotated provider gives CS8625`, `probe efcore-dbset-single-null (SingleOrDefaultProbes.cs:11): got CS8625; an annotated provider gives CS8625`, and ends `build: exit 0`. `verify run` prints `PASS` on every check, ends `v11-removals: ALL PASS`, and exits 0.
 
-- **Compile-failure checks for removed APIs.** Copy `"$S"/compile-fail/RemovedApiChecks.cs` into a dedicated consumer and build it:
+- **Compile-failure checks for removed APIs.** Run `tests/compile-fail.sh` for this feature:
 
   ```bash
-  C=$(verify efcore-consumer "$T" "$(basename "$T")-v11-removals-compile-fail")
-  cp "$S"/compile-fail/RemovedApiChecks.cs "$C/"
-  verify build "$C" 2>&1
+  .agents/skills/verify-specification/tests/compile-fail.sh --ref <commit> --fixture v11-removals
   ```
 
-  Expect `build: exit 1` and a compiler error on all 16 marked lines (`ENABLECACHE_ENTITY`, `ENABLECACHE_PROJ`, `ENABLECACHE_GROUPED`, `WITHCACHEKEY_ENTITY`, `WITHCACHEKEY_PROJ`, `WITHCACHEKEY_GROUPED`, `CACHEKEY_PROP`, `CACHEENABLED_PROP`, `ICACHEBUILDER_ENTITY`, `ICACHEBUILDER_PROJ`, `SINGLERESULT_CLASS_ENTITY`, `SINGLERESULT_CLASS_PROJ`, `ISINGLERESULT_NONGENERIC`, `ISINGLERESULT_ENTITY`, `ISINGLERESULT_PROJ`, `ISCHAINDISCARDED_FIELD`).
+  Expect exit `0` with `ok: v11-removals/compile-fail/RemovedApiChecks.cs (16/16 marked lines rejected: ...)`. The marked lines and accepted diagnostic codes (`// ACCEPT-CODES:`) live in `v11-removals/compile-fail/RemovedApiChecks.cs`.
 
 - **Default consumer diff and historical probes.** Run `verify run` on default EF Core consumers for `$B` and `$T` and `diff` their outputs (confirming both hold all expected query rows), and run `.agents/skills/verify-specification/tests/probes.sh` (which builds both `HEAD` and pre-#11 `9fb6d84` on LF and CRLF probe files).
 
 ## Gotchas
 
 - Remove the template's `.cs` files before copying `efcore/V11RemovalsDriver.cs` so there is only one top-level statements file (avoids `CS8802`).
-- Put `RemovedApiChecks.cs` in its own consumer so its expected compiler errors do not block the runnable driver.
 - `bin/verify` defines `HAS_SINGLE_RESULT_SPEC` when a tree still has `src/<library>/SingleResultSpecification.cs`, so the default consumer and `tests/probes.sh` continue building historical trees alongside v11 trees.

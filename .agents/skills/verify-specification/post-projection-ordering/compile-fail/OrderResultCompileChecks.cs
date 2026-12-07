@@ -1,4 +1,5 @@
 // Negative compile-time checks for #95's v11 staged projection builders and removal of legacy OrderByResult APIs.
+// ACCEPT-CODES: CS0246, CS0411, CS1061, CS1929
 // Every marked line must fail to compile:
 // - LEGACY_ORDERBYRESULT / LEGACY_ORDERBYRESULTDESC / LEGACY_THENBYRESULT / LEGACY_THENBYRESULTDESC / LEGACY_IFACE:
 //   OrderByResult/ThenByResult and IOrderedResultSpecificationBuilder<T, TResult> are removed in v11.

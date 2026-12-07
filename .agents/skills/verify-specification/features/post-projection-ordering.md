@@ -43,15 +43,13 @@ Preconditions:
   | `grouped-post-select-order` | `stagedMatch=True; distinctPagedMatch=True; shorthandPagedMatch=True` |
   | `validation-and-conflicts` | `nullAtomic=True; discard=True; dupSlice=True; dup=True; entityConflict=True; groupConflict=True; conflictSql=0; inactiveOk=True` |
 
-- **Compile-time isolation snippet.** Copy `"$S"/compile-fail/OrderResultCompileChecks.cs` into a dedicated consumer and build it:
+- **Compile-time isolation checks.** Run `tests/compile-fail.sh` for this feature:
 
   ```bash
-  C=$(verify efcore-consumer "$T" "$(basename "$T")-order-result-compile-fail")
-  cp "$S"/compile-fail/OrderResultCompileChecks.cs "$C/"
-  verify build "$C" 2>&1
+  .agents/skills/verify-specification/tests/compile-fail.sh --ref <commit> --fixture post-projection-ordering
   ```
 
-  Expect `build: exit 1` and a compiler error (`CS0246`, `CS1061`, `CS0411`, or `CS1929`) on all thirty-five marked lines (`LEGACY_IFACE`, `LEGACY_ORDERBYRESULT`, `LEGACY_ORDERBYRESULTDESC`, `LEGACY_THENBYRESULT`, `LEGACY_THENBYRESULTDESC`, `WHERE_AFTER_SELECT`, `SEARCH_AFTER_SELECT`, `INCLUDE_AFTER_SELECT`, `SELECT_AFTER_SELECT`, `SELECTMANY_AFTER_SELECT`, `GROUPBY_AFTER_SELECT`, `ENTITY_ORDERBY_AFTER_SELECT`, `ASNOTRACKING_AFTER_SELECT`, `TAGWITH_AFTER_SELECT`, `THENBY_WITHOUT_PROJ_ORDERBY`, `THENBYDESC_WITHOUT_PROJ_ORDERBY`, `WHERE_AFTER_ORDERED_SELECT`, `THENBY_AFTER_PROJ_DISTINCT`, `THENBYDESC_AFTER_PROJ_DISTINCT`, `THENBY_AFTER_PROJ_SKIP`, `THENBYDESC_AFTER_PROJ_SKIP`, `THENBY_AFTER_PROJ_TAKE`, `THENBYDESC_AFTER_PROJ_TAKE`, `THENBY_AFTER_PROJ_POSTPROCESSING`, `THENBYDESC_AFTER_PROJ_POSTPROCESSING`, `THENBY_WITHOUT_GROUPRESULT_ORDERBY`, `THENBYDESC_WITHOUT_GROUPRESULT_ORDERBY`, `THENBY_AFTER_GROUPRESULT_DISTINCT`, `THENBYDESC_AFTER_GROUPRESULT_DISTINCT`, `THENBY_AFTER_GROUPRESULT_SKIP`, `THENBYDESC_AFTER_GROUPRESULT_SKIP`, `THENBY_AFTER_GROUPRESULT_TAKE`, `THENBYDESC_AFTER_GROUPRESULT_TAKE`, `THENBY_AFTER_GROUPRESULT_POSTPROCESSING`, `THENBYDESC_AFTER_GROUPRESULT_POSTPROCESSING`).
+  Expect exit `0` with `ok: post-projection-ordering/compile-fail/OrderResultCompileChecks.cs (35/35 marked lines rejected: ...)`. The marked lines and accepted diagnostic codes (`// ACCEPT-CODES:`) live in `post-projection-ordering/compile-fail/OrderResultCompileChecks.cs`.
 
 - **Existing queries.** Drive the default EF Core consumer on `$B` and `$T` and `diff` their `verify run` outputs, checking both hold rows.
 
@@ -59,5 +57,5 @@ Preconditions:
 
 - Remove the template's `.cs` files before copying `efcore/OrderResultDriver.cs` so there is only one top-level statements file (avoids CS8802).
 - The driver creates and drops its own SQL Server database (`VerifySpecificationOrderResultEFCore`).
-- Put `OrderResultCompileChecks.cs` in its own consumer so its expected compile errors do not block the runnable driver.
+- Keep removed-type checks (such as `typeof(IOrderedResultSpecificationBuilder<...>)`) inside method bodies rather than method signatures so Roslyn does not suppress body-phase errors; `tests/compile-fail.sh` catches suppressed lines automatically.
 - Check `flatSlice` carefully: in `OrderResultDriver.cs`, the 10 tags ordered by `Priority ASC, Label DESC` are `[1:Tag-D, 1:Tag-A, 1:Tag-A, 1:Tag-A, 2:Tag-C, 2:Tag-C, 2:Tag-B, 2:Tag-B, 3:Tag-E, 3:Tag-E]`, so `Skip(2).Take(3)` yields `[1:Tag-A, 1:Tag-A, 2:Tag-C]`.
