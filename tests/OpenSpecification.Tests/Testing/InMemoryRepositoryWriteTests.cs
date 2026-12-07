@@ -240,6 +240,42 @@ public class InMemoryRepositoryWriteTests
     }
 
     [Fact]
+    public async Task UpdateAndDeleteAsync_DontMatchAnotherEntitysNullKey()
+    {
+        var repository = new InMemoryRepository<Draft>([new Draft { Name = "stored" }]);
+
+        await FluentActions.Awaiting(() => repository.UpdateAsync(new Draft { Name = "new" })).Should().ThrowAsync<InvalidOperationException>();
+        await FluentActions.Awaiting(() => repository.DeleteAsync(new Draft { Name = "new" })).Should().ThrowAsync<InvalidOperationException>();
+
+        (await repository.ListAsync()).Should().ContainSingle().Which.Name.Should().Be("stored");
+    }
+
+    [Fact]
+    public async Task RangeWritesAndTheSeed_RejectNullElements_AndChangeNothing()
+    {
+        var repository = new InMemoryRepository<City>(Cities()) { AutoSaveChanges = false };
+        var oslo = (await repository.GetByIdAsync(1))!;
+
+        FluentActions.Invoking(() => new InMemoryRepository<City>([oslo, null!])).Should().Throw<ArgumentNullException>();
+        await FluentActions.Awaiting(() => repository.AddRangeAsync([NewCity(6, "Bodo"), null!])).Should().ThrowAsync<ArgumentNullException>();
+        await FluentActions.Awaiting(() => repository.UpdateRangeAsync([oslo, null!])).Should().ThrowAsync<ArgumentNullException>();
+        await FluentActions.Awaiting(() => repository.DeleteRangeAsync([oslo, null!])).Should().ThrowAsync<ArgumentNullException>();
+
+        (await repository.SaveChangesAsync()).Should().Be(0);
+        (await repository.CountAsync()).Should().Be(5);
+    }
+
+    [Fact]
+    public async Task GetByIdAsync_UsesTheMostDerivedReadableId()
+    {
+        var hidden = new InMemoryRepository<HiddenId>([new HiddenId { Id = 42 }]);
+        var writeOnly = new InMemoryRepository<WriteOnlyId>([new WriteOnlyId { WriteOnlyIdId = "k1" }]);
+
+        (await hidden.GetByIdAsync(42)).Should().NotBeNull();
+        (await writeOnly.GetByIdAsync("k1")).Should().NotBeNull();
+    }
+
+    [Fact]
     public void InMemoryRepository_IsARepositoryAndAUnitOfWork()
     {
         var repository = new InMemoryRepository<City>();
@@ -256,6 +292,28 @@ public class InMemoryRepositoryWriteTests
     public sealed class Tag
     {
         public required string Code { get; set; }
+    }
+
+    public sealed class Draft
+    {
+        public string? Id { get; set; }
+        public required string Name { get; set; }
+    }
+
+    public class EntityBase
+    {
+        public object? Id { get; set; }
+    }
+
+    public sealed class HiddenId : EntityBase
+    {
+        public new int Id { get; set; }
+    }
+
+    public sealed class WriteOnlyId
+    {
+        public int Id { set { } }
+        public required string WriteOnlyIdId { get; set; }
     }
 
     private sealed class PostProcessedCities : Specification<City>

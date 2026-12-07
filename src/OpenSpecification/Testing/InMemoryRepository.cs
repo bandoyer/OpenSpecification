@@ -45,7 +45,7 @@ public class InMemoryRepository<[DynamicallyAccessedMembers(DynamicallyAccessedM
     /// <param name="evaluator">The evaluator that runs specifications. Defaults to <see cref="InMemorySpecificationEvaluator.Default"/>.</param>
     public InMemoryRepository(IEnumerable<T>? seed = null, Func<T, object?>? keySelector = null, InMemorySpecificationEvaluator? evaluator = null)
     {
-        _entities = seed is null ? [] : [.. seed];
+        _entities = seed is null ? [] : ToListOrThrow(seed);
         _keySelector = keySelector ?? ConventionKeySelector;
         _evaluator = evaluator ?? InMemorySpecificationEvaluator.Default;
     }
@@ -321,8 +321,11 @@ public class InMemoryRepository<[DynamicallyAccessedMembers(DynamicallyAccessedM
         var index = saved.FindIndex(stored => ReferenceEquals(stored, entity));
         if (index < 0 && _keySelector is { } keySelector)
         {
-            var key = keySelector(entity);
-            index = saved.FindIndex(stored => Equals(keySelector(stored), key));
+            // A null key identifies nothing, so it never matches another entity's null key.
+            if (keySelector(entity) is { } key)
+            {
+                index = saved.FindIndex(stored => Equals(keySelector(stored), key));
+            }
         }
 
         return index >= 0
@@ -335,16 +338,33 @@ public class InMemoryRepository<[DynamicallyAccessedMembers(DynamicallyAccessedM
     private static List<T> ToListOrThrow(IEnumerable<T> entities)
     {
         ArgumentNullException.ThrowIfNull(entities);
-        return entities.ToList();
+        var list = entities.ToList();
+        if (list.Contains(null!))
+        {
+            throw new ArgumentNullException(nameof(entities), "The entities can't contain null.");
+        }
+        return list;
     }
 
     private static readonly Func<T, object?>? ConventionKeySelector = FindConventionKey();
 
     private static Func<T, object?>? FindConventionKey()
     {
-        var property = typeof(T).GetProperty("Id", BindingFlags.Public | BindingFlags.Instance)
-            ?? typeof(T).GetProperty(typeof(T).Name + "Id", BindingFlags.Public | BindingFlags.Instance);
+        var property = Readable("Id") ?? Readable(typeof(T).Name + "Id");
+        return property is null ? null : entity => property.GetValue(entity);
 
-        return property is { CanRead: true } ? entity => property.GetValue(entity) : null;
+        // The most derived readable, non-indexed property with that name, so a property that hides an inherited one wins.
+        // GetProperties on T keeps to the members [DynamicallyAccessedMembers] preserves.
+        static PropertyInfo? Readable(string name) => typeof(T).GetProperties(BindingFlags.Public | BindingFlags.Instance)
+            .Where(p => p.Name == name && p.CanRead && p.GetIndexParameters().Length == 0)
+            .OrderBy(p => Depth(p.DeclaringType))
+            .FirstOrDefault();
+
+        static int Depth(Type? declaringType)
+        {
+            var depth = 0;
+            for (var type = typeof(T); type is not null && type != declaringType; type = type.BaseType) depth++;
+            return depth;
+        }
     }
 }
