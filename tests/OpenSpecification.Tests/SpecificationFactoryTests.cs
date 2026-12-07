@@ -132,6 +132,28 @@ public class SpecificationFactoryTests
     }
 
     [Fact]
+    public void Clone_CopiesAnInlineSpecification()
+    {
+        var inline = Specification.For<Customer>(q => q.Where(x => x.Age >= 18).OrderBy(x => x.Name).Take(2));
+
+        var clone = inline.Clone();
+
+        clone.Should().NotBeSameAs(inline).And.BeOfType<Specification<Customer>>();
+        clone.Evaluate(_customers).Should().Equal(inline.Evaluate(_customers)).And.HaveCount(2);
+    }
+
+    [Fact]
+    public void WithProjectionOf_CombinesInlineCriteriaWithAnInlineProjection()
+    {
+        var criteria = Specification.For<Customer>(q => q.Where(x => x.Age >= 18).OrderBy(x => x.Name));
+        var projection = Specification.For<Customer, string>(q => q.Select(x => x.Name));
+
+        var combined = criteria.WithProjectionOf(projection);
+
+        combined.Evaluate(_customers).Should().Equal("Ann", "Cid", "Dee", "Eve");
+    }
+
+    [Fact]
     public void For_ThrowsArgumentNullException_GivenNullConfigure()
     {
         FluentActions.Invoking(() => Specification.For<Customer>(null!))

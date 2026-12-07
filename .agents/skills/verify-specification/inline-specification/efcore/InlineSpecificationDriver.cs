@@ -67,7 +67,7 @@ void Check(string label, string actual, string expected)
 void Pair(string label, string named, string inline)
 {
     pairTotal++;
-    var equal = named == inline && named.Length > 0 && named != "[]" && !named.StartsWith("[] ");
+    var equal = named == inline && named.Length > 0 && named != "null" && named != "[]" && !named.StartsWith("[] ");
     if (equal) pairEqual++;
     Console.WriteLine($"{label}: named={named} inline={inline}{(equal ? "" : "  <-- DIFFERENT OR EMPTY")}");
 }
