@@ -52,5 +52,5 @@ Preconditions:
 ## Gotchas
 
 - Remove the template's `.cs` files before copying `efcore/UnitOfWorkSplitDriver.cs`, so there is only one top-level statements file (avoids `CS8802`).
-- A tree before #128 doesn't build the driver: `IUnitOfWork` doesn't exist there, and the protected hook overrides fail with `CS0507`. Its default consumer and the compile-fail fixture are the comparison: on such a tree the fixture's marked lines compile.
+- A tree before #128 builds neither the driver nor the compile-fail fixture: `IUnitOfWork` doesn't exist there (`CS0246` on unmarked lines too), and the `protected` hook overrides fail with `CS0507`. To compare with such a tree, diff the default EF Core consumers' `verify run` output, which neither side's `SaveChangesAsync` shape changes.
 - The reflection checks read methods declared on `ContextFactoryRepositoryBaseOfT<,>` only (`BindingFlags.DeclaredOnly`), so `Object.GetType()` isn't counted.
