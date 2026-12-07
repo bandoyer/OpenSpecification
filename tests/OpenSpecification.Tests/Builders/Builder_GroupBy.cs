@@ -32,8 +32,7 @@ public class Builder_GroupBy
             .Distinct()
             .Skip(0)
             .Take(2)
-            .PostProcessingAction(postAction)
-            .EnableCache("GroupedShorthand", "US", 1);
+            .PostProcessingAction(postAction);
 
         result.Specification.Should().BeSameAs(spec);
         result.Should().BeAssignableTo<IGroupedResultSpecificationBuilder<Customer, int>>();
@@ -41,8 +40,6 @@ public class Builder_GroupBy
         result.Should().NotBeAssignableTo<IGroupedSpecificationBuilder<Customer, string, int>>();
         spec.IsDistinct.Should().BeTrue();
         spec.PostProcessingAction.Should().BeSameAs(postAction);
-        spec.CacheEnabled.Should().BeTrue();
-        spec.CacheKey.Should().Be("GroupedShorthand-US-1");
 
         var evaluated = spec.Evaluate([
             new(1, "Austin", 10),
@@ -125,19 +122,17 @@ public class Builder_GroupBy
     }
 
     [Fact]
-    public void GroupByShorthand_WithCacheKeyAndDiscardedEntityOrder_WorkIndependently()
+    public void GroupByShorthand_AndDiscardedEntityOrder_WorkIndependently()
     {
         var spec = new Specification<Customer, string>();
         var discardedOrder = spec.Query.OrderBy(c => c.Spend, false);
         discardedOrder
             .GroupBy(c => c.City, g => g.Key)
-            .WithCacheKey("ignored", false)
-            .WithCacheKey("shorthand-key");
+            .Distinct();
 
         // Discarded entity order stays discarded (no active OrderBy added) and shorthand evaluates cleanly.
         discardedOrder.ThenBy(c => c.Id);
-        spec.CacheEnabled.Should().BeTrue();
-        spec.CacheKey.Should().Be("shorthand-key");
+        spec.IsDistinct.Should().BeTrue();
         spec.Evaluate([new(1, "Austin", 10), new(2, "Austin", 20)]).Should().Equal("Austin");
     }
 
@@ -189,88 +184,6 @@ public class Builder_GroupBy
 
         result.Specification.Should().BeSameAs(spec);
         spec.PostProcessingAction.Should().BeSameAs(action);
-    }
-
-    [Fact]
-    public void EnableCache_SetsCacheKeyIdenticallyToStandardBuilder()
-    {
-        var spec = new Specification<Customer, int>();
-
-        spec.Query
-            .GroupBy(c => c.City)
-            .Select(g => g.Count())
-            .EnableCache("GroupedCustomers", "US", 42);
-
-        spec.CacheEnabled.Should().BeTrue();
-        spec.CacheKey.Should().Be("GroupedCustomers-US-42");
-    }
-
-    [Fact]
-    public void EnableCache_WithFalseCondition_DoesNotSetCacheKey()
-    {
-        var spec = new Specification<Customer, int>();
-
-        spec.Query
-            .GroupBy(c => c.City)
-            .Select(g => g.Count())
-            .EnableCache("GroupedCustomers", false, "US");
-
-        spec.CacheEnabled.Should().BeFalse();
-        spec.CacheKey.Should().BeNull();
-    }
-
-    [Fact]
-    public void EnableCache_WithNullOrEmptyNameWhenActive_ThrowsArgumentException()
-    {
-        var spec = new Specification<Customer, int>();
-        var result = spec.Query.GroupBy(c => c.City).Select(g => g.Count());
-
-        Action emptyCall = () => result.EnableCache("");
-        Action nullCall = () => result.EnableCache(null!);
-
-        emptyCall.Should().Throw<ArgumentException>();
-        nullCall.Should().Throw<ArgumentException>();
-    }
-
-    [Fact]
-    public void WithCacheKey_SetsCacheKeyIdenticallyToStandardBuilder()
-    {
-        var spec = new Specification<Customer, int>();
-
-        spec.Query
-            .GroupBy(c => c.City)
-            .Select(g => g.Count())
-            .WithCacheKey("custom-grouped-key");
-
-        spec.CacheEnabled.Should().BeTrue();
-        spec.CacheKey.Should().Be("custom-grouped-key");
-    }
-
-    [Fact]
-    public void WithCacheKey_WithFalseCondition_DoesNotSetCacheKey()
-    {
-        var spec = new Specification<Customer, int>();
-
-        spec.Query
-            .GroupBy(c => c.City)
-            .Select(g => g.Count())
-            .WithCacheKey("custom-grouped-key", false);
-
-        spec.CacheEnabled.Should().BeFalse();
-        spec.CacheKey.Should().BeNull();
-    }
-
-    [Fact]
-    public void WithCacheKey_WithNullOrEmptyKeyWhenActive_ThrowsArgumentException()
-    {
-        var spec = new Specification<Customer, int>();
-        var result = spec.Query.GroupBy(c => c.City).Select(g => g.Count());
-
-        Action emptyCall = () => result.WithCacheKey("");
-        Action nullCall = () => result.WithCacheKey(null!);
-
-        emptyCall.Should().Throw<ArgumentException>();
-        nullCall.Should().Throw<ArgumentException>();
     }
 
     [Fact]
@@ -596,8 +509,6 @@ public class Builder_GroupBy
         stripOrdered.Skip(1).Should().NotBeAssignableTo<IOrderedGroupedResultSpecificationBuilder<Customer, string>>();
         stripOrdered.Take(2).Should().NotBeAssignableTo<IOrderedGroupedResultSpecificationBuilder<Customer, string>>();
         stripOrdered.PostProcessingAction(x => x).Should().NotBeAssignableTo<IOrderedGroupedResultSpecificationBuilder<Customer, string>>();
-        stripOrdered.EnableCache("key").Should().NotBeAssignableTo<IOrderedGroupedResultSpecificationBuilder<Customer, string>>();
-        stripOrdered.WithCacheKey("key2").Should().NotBeAssignableTo<IOrderedGroupedResultSpecificationBuilder<Customer, string>>();
     }
 
     private static Task RunOnFreshThreadAsync(Action action)

@@ -65,7 +65,7 @@ public class DistinctOrderTagsSpec : Specification<Order, string>
 
 Because projection `Distinct()` runs after `Select` / `SelectMany` and before `OrderByResult` and `Skip` / `Take`, `Take(20)` above returns the first 20 unique tag names in deterministic order rather than deduplicating an already-sliced window.
 
-For post-group `Distinct()` and post-select ordering after `GroupBy(...).Select(...)`, see [GroupBy](./groupby.md#post-group-distinct-skip-take-postprocessingaction-and-caching).
+For post-group `Distinct()` and post-select ordering after `GroupBy(...).Select(...)`, see [GroupBy](./groupby.md#post-group-distinct-skip-take-and-postprocessingaction).
 
 ## Conditional Overloads
 

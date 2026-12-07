@@ -35,7 +35,7 @@ public class Extensions_SingleOrDefault(TestFactory factory) : IntegrationTest(f
             new Country { Name = "c", No = 3 },
         });
 
-        var spec = new SingleResultSpecification<Country>();
+        var spec = new Specification<Country>();
         spec.Query
             .Where(x => x.Name == "b");
 
@@ -50,7 +50,7 @@ public class Extensions_SingleOrDefault(TestFactory factory) : IntegrationTest(f
     {
         await SeedRangeAsync(new[] { new Country { Name = "a" } });
 
-        var spec = new SingleResultSpecification<Country>();
+        var spec = new Specification<Country>();
         spec.Query
             .Where(x => x.Name == "b");
 
@@ -68,7 +68,7 @@ public class Extensions_SingleOrDefault(TestFactory factory) : IntegrationTest(f
             new Country { Name = "b", No = 2 },
         });
 
-        var spec = new SingleResultSpecification<Country>();
+        var spec = new Specification<Country>();
         spec.Query
             .Where(x => x.Name == "b");
 
@@ -86,7 +86,7 @@ public class Extensions_SingleOrDefault(TestFactory factory) : IntegrationTest(f
             new Country { Name = "b", No = 2 },
         });
 
-        var spec = new SingleResultSpecification<Country, string?>();
+        var spec = new Specification<Country, string?>();
         spec.Query
             .Where(x => x.No == 2)
             .Select(x => x.Name);
@@ -101,13 +101,32 @@ public class Extensions_SingleOrDefault(TestFactory factory) : IntegrationTest(f
     {
         await SeedRangeAsync(new[] { new Country { Name = "a", No = 1 } });
 
-        var spec = new SingleResultSpecification<Country, string?>();
-        spec.Query
+        ISpecification<Country, string?> spec = new Specification<Country, string?>();
+        ((Specification<Country, string?>)spec).Query
             .Where(x => x.No == 2)
             .Select(x => x.Name);
 
         var result = await DbContext.Countries.SingleOrDefaultAsync(spec);
 
         result.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task SingleOrDefaultAsync_ThrowsInvalidOperationException_GivenProjectionSpecAndTwoMatches()
+    {
+        await SeedRangeAsync(new[]
+        {
+            new Country { Name = "b", No = 1 },
+            new Country { Name = "b", No = 2 },
+        });
+
+        var spec = new Specification<Country, string?>();
+        spec.Query
+            .Where(x => x.Name == "b")
+            .Select(x => x.Name);
+
+        Func<Task> sut = () => DbContext.Countries.SingleOrDefaultAsync((ISpecification<Country, string?>)spec);
+
+        await sut.Should().ThrowAsync<InvalidOperationException>();
     }
 }

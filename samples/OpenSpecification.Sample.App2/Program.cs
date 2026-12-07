@@ -9,7 +9,6 @@ using Microsoft.EntityFrameworkCore;
 // In this sample we demonstrate various features of specifications.
 // - We're utilizing the provided built-in repositories (as in Sample.App1), but we're also have defined a separate ReadRepository.
 // - Sample how to add a custom evaluator.
-// - Demonstrated the use of SingleResultSpecification
 // - Sample of utilizing specifications without repositories (directly with dbContext)
 // - Sample of specification with selector (primitive type)
 // - Sample of specification with selector (DTO)
@@ -46,7 +45,6 @@ app.MapGet("/customers/{id}", async (IReadRepository<Customer> repo,
                                      CancellationToken cancellationToken) =>
 {
     var spec = new CustomerByIdSpec(id);
-    // If you want to use the SingleOrDefault methods, the specification must inherit from SingleResultSpecification
     var customer = await repo.SingleOrDefaultAsync(spec, cancellationToken);
     if (customer is null) return Results.NotFound();
     var customerDto = mapper.Map<CustomerDto>(customer);

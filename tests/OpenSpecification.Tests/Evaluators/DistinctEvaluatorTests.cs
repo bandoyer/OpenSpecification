@@ -108,8 +108,6 @@ public class DistinctEvaluatorTests
         public int Skip => -1;
         public Func<IEnumerable<Customer>, IEnumerable<Customer>>? PostProcessingAction => null;
         public IEnumerable<string> QueryTags => [];
-        public bool CacheEnabled => false;
-        public string? CacheKey => null;
         public bool AsTracking => false;
         public bool AsNoTracking => false;
         public bool AsSplitQuery => false;

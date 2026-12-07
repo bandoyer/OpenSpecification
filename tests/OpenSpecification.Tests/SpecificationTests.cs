@@ -32,7 +32,6 @@ public class SpecificationTests
             .Search(x => x.Name, "test")
             .Take(2)
             .Skip(3)
-            .WithCacheKey("testKey")
             .IgnoreQueryFilters()
             .IgnoreQueryFilters("SoftDelete", "MultiTenant")
             .AsSplitQuery()
@@ -68,7 +67,6 @@ public class SpecificationTests
 
         newSpec.Take.Should().Be(spec.Take);
         newSpec.Skip.Should().Be(spec.Skip);
-        newSpec.CacheKey.Should().Be(spec.CacheKey);
         newSpec.IgnoreQueryFilters.Should().Be(spec.IgnoreQueryFilters);
         newSpec.IgnoredQueryFilters.Should().NotBeSameAs(spec.IgnoredQueryFilters);
         newSpec.IgnoredQueryFilters.Should().Equal(spec.IgnoredQueryFilters);
@@ -93,7 +91,6 @@ public class SpecificationTests
             .Search(x => x.Name, "test")
             .Take(2)
             .Skip(3)
-            .WithCacheKey("testKey")
             .IgnoreQueryFilters()
             .IgnoreQueryFilters("SoftDelete", "MultiTenant")
             .AsSplitQuery()
@@ -129,7 +126,6 @@ public class SpecificationTests
 
         newSpec.Take.Should().Be(spec.Take);
         newSpec.Skip.Should().Be(spec.Skip);
-        newSpec.CacheKey.Should().Be(spec.CacheKey);
         newSpec.IgnoreQueryFilters.Should().Be(spec.IgnoreQueryFilters);
         newSpec.IgnoredQueryFilters.Should().NotBeSameAs(spec.IgnoredQueryFilters);
         newSpec.IgnoredQueryFilters.Should().Equal(spec.IgnoredQueryFilters);
@@ -160,6 +156,37 @@ public class SpecificationTests
     {
         typeof(ISpecification<Customer>).GetProperty(nameof(Specification<Customer>.IgnoredQueryFilters)).Should().BeNull();
         typeof(ISpecification<Customer, string>).GetProperty(nameof(Specification<Customer, string>.IgnoredQueryFilters)).Should().BeNull();
+    }
+
+    [Fact]
+    public void RemovedV11TypesAndMembers_DoNotExist()
+    {
+        var assembly = typeof(Specification<>).Assembly;
+
+        assembly.GetType("OpenSpecification.SingleResultSpecification`1").Should().BeNull();
+        assembly.GetType("OpenSpecification.SingleResultSpecification`2").Should().BeNull();
+        assembly.GetType("OpenSpecification.ISingleResultSpecification").Should().BeNull();
+        assembly.GetType("OpenSpecification.ISingleResultSpecification`1").Should().BeNull();
+        assembly.GetType("OpenSpecification.ISingleResultSpecification`2").Should().BeNull();
+        assembly.GetType("OpenSpecification.ICacheSpecificationBuilder`1").Should().BeNull();
+        assembly.GetType("OpenSpecification.ICacheSpecificationBuilder`2").Should().BeNull();
+
+        typeof(ISpecification<Customer>).GetProperty("CacheKey").Should().BeNull();
+        typeof(ISpecification<Customer>).GetProperty("CacheEnabled").Should().BeNull();
+        typeof(Specification<Customer>).GetProperty("CacheKey").Should().BeNull();
+        typeof(Specification<Customer>).GetProperty("CacheEnabled").Should().BeNull();
+
+        var builderMethods = typeof(SpecificationBuilderExtensions)
+            .GetMethods(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static);
+        builderMethods.Where(m => m.Name is "EnableCache" or "WithCacheKey").Should().BeEmpty();
+
+        var singleMethods = typeof(IReadRepositoryBase<Customer>)
+            .GetMethods(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance)
+            .Where(m => m.Name == nameof(IReadRepositoryBase<Customer>.SingleOrDefaultAsync))
+            .ToList();
+        singleMethods.Should().HaveCount(2);
+        singleMethods.Single(m => !m.IsGenericMethod).GetParameters()[0].ParameterType.Should().Be(typeof(ISpecification<Customer>));
+        singleMethods.Single(m => m.IsGenericMethod).GetParameters()[0].ParameterType.GetGenericTypeDefinition().Should().Be(typeof(ISpecification<,>));
     }
 
     [Fact]

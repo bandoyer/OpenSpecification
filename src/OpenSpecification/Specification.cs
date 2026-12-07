@@ -1,5 +1,4 @@
-﻿using System.ComponentModel;
-using OpenSpecification.Paging;
+﻿using OpenSpecification.Paging;
 
 namespace OpenSpecification;
 
@@ -113,12 +112,6 @@ public class Specification<T, TResult> : Specification<T>, ISpecification<T, TRe
 /// <inheritdoc cref="ISpecification{T}"/>
 public class Specification<T> : ISpecification<T>, IDistinctSpecification, IIgnoredQueryFiltersSpecification
 {
-    // Retained unused for 10.x binary compatibility; chain-discarding state is tracked per builder instance.
-    [ThreadStatic]
-    [EditorBrowsable(EditorBrowsableState.Never)]
-    [Obsolete("Chain-discarding state is tracked per builder instance; this field is unused and retained only for 10.x binary compatibility.")]
-    public static bool IsChainDiscarded;
-
     // The state is null initially, but we're spending 8 bytes per reference (on x64).
     // This will be reconsidered for version 10 where we may store the whole state as a single array of structs.
     private OneOrMany<WhereExpressionInfo<T>> _whereExpressions = new();
@@ -127,7 +120,7 @@ public class Specification<T> : ISpecification<T>, IDistinctSpecification, IIgno
     private OneOrMany<IncludeExpressionInfo> _includeExpressions = new();
     private OneOrMany<string> _includeStrings = new();
     // Stores OneOrMany<string>.RawValue for QueryTags directly (null, string, or List<string>),
-    // or a QueryMetadata box once IgnoredQueryFilters is populated, keeping empty Specification<T> at 104 bytes.
+    // or a QueryMetadata box once IgnoredQueryFilters is populated, avoiding an extra reference field on empty Specification<T>.
     private object? _queryMetadata;
     private Dictionary<string, object>? _items;
 
@@ -206,12 +199,6 @@ public class Specification<T> : ISpecification<T>, IDistinctSpecification, IIgno
 
     /// <inheritdoc/>
     public Func<IEnumerable<T>, IEnumerable<T>>? PostProcessingAction { get; internal set; }
-
-    /// <inheritdoc/>
-    public string? CacheKey { get; internal set; }
-
-    /// <inheritdoc/>
-    public bool CacheEnabled => CacheKey is not null;
 
     /// <inheritdoc/>
     public int Take { get; internal set; } = -1;
@@ -359,7 +346,6 @@ public class Specification<T> : ISpecification<T>, IDistinctSpecification, IIgno
     private static void CopyState(Specification<T> source, Specification<T> target)
     {
         target.PostProcessingAction = source.PostProcessingAction;
-        target.CacheKey = source.CacheKey;
         target.Take = source.Take;
         target.Skip = source.Skip;
         target.IgnoreAutoIncludes = source.IgnoreAutoIncludes;

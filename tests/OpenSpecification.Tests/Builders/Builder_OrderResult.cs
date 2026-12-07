@@ -90,27 +90,6 @@ public class Builder_OrderResult
     }
 
     [Fact]
-    public void EnableCacheAndWithCacheKey_WorkAfterOrderByResult()
-    {
-        var spec = new Specification<Item, ItemDto>();
-        spec.Query
-            .OrderByResult(r => r.Name)
-            .EnableCache("ItemsByName", 1)
-            .Select(x => new ItemDto(x.Category, x.Name, x.Price));
-
-        spec.CacheEnabled.Should().BeTrue();
-        spec.CacheKey.Should().Be("ItemsByName-1");
-
-        var spec2 = new Specification<Item, ItemDto>();
-        spec2.Query
-            .OrderByResultDescending(r => r.Price, false)
-            .WithCacheKey("CustomKey")
-            .Select(x => new ItemDto(x.Category, x.Name, x.Price));
-
-        spec2.CacheKey.Should().Be("CustomKey");
-    }
-
-    [Fact]
     public void EntityOrderDiscard_DoesNotPoisonSubsequentOrderByResultChain()
     {
         var items = new[]

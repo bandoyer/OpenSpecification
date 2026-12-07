@@ -77,7 +77,7 @@ public static class DbSetExtensions
 
     public static async Task<TSource?> SingleOrDefaultAsync<TSource>(
       this DbSet<TSource> source,
-      ISingleResultSpecification<TSource> specification,
+      ISpecification<TSource> specification,
       CancellationToken cancellationToken = default)
       where TSource : class
     {
@@ -86,7 +86,7 @@ public static class DbSetExtensions
 
     public static async Task<TResult?> SingleOrDefaultAsync<TSource, TResult>(
       this DbSet<TSource> source,
-      ISingleResultSpecification<TSource, TResult> specification,
+      ISpecification<TSource, TResult> specification,
       CancellationToken cancellationToken = default)
       where TSource : class
     {

@@ -41,7 +41,7 @@ public class CustomersByCitySpec : Specification<Customer, CityCustomerCountDto>
 
 ### Two-Argument Shorthand (`GroupBy(keySelector, resultSelector)`)
 
-For simple grouped projections that do not need `Having` or group-stage `OrderBy`/`ThenBy`, use the 2-argument `GroupBy(keySelector, resultSelector)` overload. It jumps straight to the grouped result stage (`IGroupedResultSpecificationBuilder<T, TResult>`), so you can still chain `.Distinct(...)`, post-select `.OrderBy(...)`/`.OrderByDescending(...)`/`.ThenBy(...)`/`.ThenByDescending(...)`, `.Skip(...)`, `.Take(...)`, `.PostProcessingAction(...)`, `.EnableCache(...)`, or `.WithCacheKey(...)`:
+For simple grouped projections that do not need `Having` or group-stage `OrderBy`/`ThenBy`, use the 2-argument `GroupBy(keySelector, resultSelector)` overload. It jumps straight to the grouped result stage (`IGroupedResultSpecificationBuilder<T, TResult>`), so you can still chain `.Distinct(...)`, post-select `.OrderBy(...)`/`.OrderByDescending(...)`/`.ThenBy(...)`/`.ThenByDescending(...)`, `.Skip(...)`, `.Take(...)`, or `.PostProcessingAction(...)`:
 
 ```csharp
 public class CustomersByCityShorthandSpec : Specification<Customer, CityCustomerCountDto>
@@ -115,10 +115,9 @@ public class CustomersByCityAndTierSpec : Specification<Customer, CityTierSummar
    - `Select(g => ...)` — projects each `IGrouping<TKey, T>` into `TResult` and transitions to stage 3.
 3. **Grouped result stage (`IGroupedResultSpecificationBuilder<T, TResult>`)**:
    - `Distinct([bool condition])` — deduplicates projected `TResult` rows.
-   - `OrderBy(r => ..., [bool condition])` / `OrderByDescending(r => ..., [bool condition])` — returns `IOrderedGroupedResultSpecificationBuilder<T, TResult>`, enabling `ThenBy` / `ThenByDescending` (with conditional overloads and per-builder chain discarding) on projected `TResult` values after `Select` and `Distinct()`. Calling `Distinct`, `Skip`, `Take`, `PostProcessingAction`, `EnableCache`, or `WithCacheKey` strips back to `IGroupedResultSpecificationBuilder<T, TResult>`, so `ThenBy` cannot chain after them without a new `OrderBy`.
+   - `OrderBy(r => ..., [bool condition])` / `OrderByDescending(r => ..., [bool condition])` — returns `IOrderedGroupedResultSpecificationBuilder<T, TResult>`, enabling `ThenBy` / `ThenByDescending` (with conditional overloads and per-builder chain discarding) on projected `TResult` values after `Select` and `Distinct()`. Calling `Distinct`, `Skip`, `Take`, or `PostProcessingAction` strips back to `IGroupedResultSpecificationBuilder<T, TResult>`, so `ThenBy` cannot chain after them without a new `OrderBy`.
    - `Skip(int skip, [bool condition])` / `Take(int take, [bool condition])` — slices grouped results (shares the same group `Skip`/`Take` slot as stage 2; cannot be set twice across stages).
    - `PostProcessingAction(results => ...)` — in-memory post-processing on list-returning methods.
-   - `EnableCache(specificationName, [bool condition], args)` / `WithCacheKey(cacheKey, [bool condition])`.
 
 ### `Having`, Group `OrderBy` / `ThenBy`, and Group `Skip` / `Take`
 
@@ -147,9 +146,9 @@ public class TopCitiesByRevenueSpec : Specification<Order, CityRevenueDto>
 
 Just like entity [OrderBy](./orderby.md#conditional-overloads), conditional group ordering discards the rest of its `ThenBy` / `ThenByDescending` chain when `OrderBy` / `OrderByDescending` (or an intermediate `ThenBy`) has `condition: false`.
 
-### Post-Group `Distinct`, `Skip`, `Take`, `PostProcessingAction`, and Caching
+### Post-Group `Distinct`, `Skip`, `Take`, and `PostProcessingAction`
 
-After `.Select(g => ...)`, you can configure post-group `Distinct()`, group `Skip`/`Take`, `PostProcessingAction`, and caching on `IGroupedResultSpecificationBuilder<T, TResult>`:
+After `.Select(g => ...)`, you can configure post-group `Distinct()`, group `Skip`/`Take`, and `PostProcessingAction` on `IGroupedResultSpecificationBuilder<T, TResult>`:
 
 ```csharp
 public class DistinctOrderCountsSpec : Specification<Order, int>
@@ -161,8 +160,7 @@ public class DistinctOrderCountsSpec : Specification<Order, int>
              .Select(g => g.Count())
              .Distinct()
              .Take(take)
-             .PostProcessingAction(counts => counts.OrderByDescending(c => c))
-             .EnableCache(nameof(DistinctOrderCountsSpec), take);
+             .PostProcessingAction(counts => counts.OrderByDescending(c => c));
     }
 }
 ```
