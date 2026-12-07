@@ -62,12 +62,12 @@ app.MapGet("/customers/{lastName}",
 });
 ```
 
-### SingleAsync and SingleOrDefaultAsync methods
+### SingleOrDefaultAsync method
 
-These repository methods accepts an `ISingleResultSpecification<T>` as a parameter. This feature was requested by the community to avoid accidental misusages. By creating a `SingleResultSpecification`, it hints to be more careful and think whether the defined conditions should yield a single result. All other methods, `FirstAsync`, `FirstOrDefaultAsync`, `ListAsync`, etc., do not have this constraint and accept an `ISpecification<T>` parameter.
+`SingleOrDefaultAsync` accepts any `ISpecification<T>` or `ISpecification<T, TResult>` directly (matching `FirstOrDefaultAsync`). It returns the single matching element or `default` when no rows match (`null` for reference types and nullable value types; project to a nullable type such as `int?` when you need to distinguish an empty result from a default value like `0`), and throws `InvalidOperationException` if more than one row matches.
 
 ```csharp
-public class CustomerByIdSpec : SingleResultSpecification<Customer>
+public class CustomerByIdSpec : Specification<Customer>
 {
     public CustomerByIdSpec(int id)
     {
@@ -78,7 +78,7 @@ public class CustomerByIdSpec : SingleResultSpecification<Customer>
 
 ```csharp
 var spec = new CustomerByIdSpec(101);
-var customer = await customerRepo.SingleAsync(spec, cancellationToken);
+var customer = await customerRepo.SingleOrDefaultAsync(spec, cancellationToken);
 ```
 
 

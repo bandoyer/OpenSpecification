@@ -130,17 +130,17 @@ public class ContextFactoryRepository_FirstTests(TestFactory factory) : Integrat
         new() { Name = "b1" },
     ]);
 
-    private static SingleResultSpecification<Country> Only(Expression<Func<Country, bool>> criteria)
+    private static Specification<Country> Only(Expression<Func<Country, bool>> criteria)
     {
-        var spec = new SingleResultSpecification<Country>();
+        var spec = new Specification<Country>();
         spec.Query
             .Where(criteria);
         return spec;
     }
 
-    private static SingleResultSpecification<Country, string?> OnlyName(Expression<Func<Country, bool>> criteria)
+    private static Specification<Country, string?> OnlyName(Expression<Func<Country, bool>> criteria)
     {
-        var spec = new SingleResultSpecification<Country, string?>();
+        var spec = new Specification<Country, string?>();
         spec.Query
             .Where(criteria)
             .Select(x => x.Name);

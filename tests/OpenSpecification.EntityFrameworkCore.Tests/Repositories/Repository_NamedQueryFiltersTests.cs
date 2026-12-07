@@ -205,7 +205,7 @@ public class Repository_NamedQueryFiltersTests(TestFactory factory) : Integratio
         }
     }
 
-    private sealed class SingleDeletedTenantItemSpec : SingleResultSpecification<TenantItem>
+    private sealed class SingleDeletedTenantItemSpec : Specification<TenantItem>
     {
         public SingleDeletedTenantItemSpec(string code)
         {
@@ -235,8 +235,6 @@ public class Repository_NamedQueryFiltersTests(TestFactory factory) : Integratio
         public int Skip => -1;
         public Func<IEnumerable<TenantItem>, IEnumerable<TenantItem>>? PostProcessingAction => null;
         public IEnumerable<string> QueryTags => [];
-        public bool CacheEnabled => false;
-        public string? CacheKey => null;
         public bool AsTracking => false;
         public bool AsNoTracking => false;
         public bool AsSplitQuery => false;

@@ -15,8 +15,10 @@ class SpecificationWithoutQuery : ISpecification<Company>
     public int Skip => throw new NotImplementedException();
     public Func<IEnumerable<Company>, IEnumerable<Company>>? PostProcessingAction => throw new NotImplementedException();
     public IEnumerable<string> QueryTags => throw new NotImplementedException();
+#if HAS_SINGLE_RESULT_SPEC
     public bool CacheEnabled => throw new NotImplementedException();
     public string? CacheKey => throw new NotImplementedException();
+#endif
     public bool AsTracking => throw new NotImplementedException();
     public bool AsNoTracking => throw new NotImplementedException();
     public bool AsSplitQuery => throw new NotImplementedException();

@@ -1,25 +1,6 @@
 ﻿namespace OpenSpecification;
 
 /// <summary>
-/// Represents a specification builder that supports caching operations.
-/// </summary>
-/// <typeparam name="T">The type of the entity.</typeparam>
-/// <typeparam name="TResult">The type of the result.</typeparam>
-public interface ICacheSpecificationBuilder<T, TResult>
-    : ISpecificationBuilder<T, TResult>, ICacheSpecificationBuilder<T>
-{
-}
-
-/// <summary>
-/// Represents a specification builder that supports caching operations.
-/// </summary>
-/// <typeparam name="T">The type of the entity.</typeparam>
-public interface ICacheSpecificationBuilder<T>
-    : ISpecificationBuilder<T>
-{
-}
-
-/// <summary>
 /// Represents a specification builder that supports order operations.
 /// </summary>
 /// <typeparam name="T">The type of the entity.</typeparam>
@@ -65,7 +46,7 @@ public interface ISpecificationBuilder<T>
 }
 
 internal class SpecificationBuilder<T, TResult> : SpecificationBuilder<T>,
-    ICacheSpecificationBuilder<T, TResult>, IOrderedSpecificationBuilder<T, TResult>, ISpecificationBuilder<T, TResult>
+    IOrderedSpecificationBuilder<T, TResult>, ISpecificationBuilder<T, TResult>
 {
     public new Specification<T, TResult> Specification { get; }
 
@@ -77,7 +58,7 @@ internal class SpecificationBuilder<T, TResult> : SpecificationBuilder<T>,
 }
 
 internal class SpecificationBuilder<T>
-    : ICacheSpecificationBuilder<T>, IOrderedSpecificationBuilder<T>, ISpecificationBuilder<T>
+    : IOrderedSpecificationBuilder<T>, ISpecificationBuilder<T>
 {
     public Specification<T> Specification { get; }
     internal bool IsChainDiscarded { get; }

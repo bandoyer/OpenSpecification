@@ -97,10 +97,6 @@ export const step = (action, from, to) => {
     case "GroupHavingKeepOrdered":
     case "LinearGroupHaving":
       return "Having (strip ordered stage)";
-    case "EnableCacheTrue":
-      return "EnableCache(true)";
-    case "EnableCacheFalse":
-      return "EnableCache(false)";
     case "SwitchThread":
       return "await switches thread";
     default:

@@ -324,6 +324,7 @@ make_consumer() {
     grep -q FirstOrDefaultAsync "$tree/src/$project/Extensions/DbSetExtensions.cs" 2>/dev/null && dbset_reads=1 defines=';DBSET_READS'
     grep -q 'AsAsyncEnumerable<TResult>' "$tree/src/$library/IReadRepositoryBase.cs" 2>/dev/null \
         && defines+=';PROJECTED_ASYNC_ENUMERABLE'
+    [[ -f $tree/src/$library/SingleResultSpecification.cs ]] && defines+=';HAS_SINGLE_RESULT_SPEC'
     dir="$SCRATCH/consumers/$name"
     if [[ -e $dir || -L $dir ]]; then
         old=$(item consumers "$dir")
@@ -364,13 +365,43 @@ retain_build_diagnostics() {
     echo "verify: retained build diagnostics in $out_dir" >&2
 }
 
-# Runs a dotnet build/pack command into the log $2 with MSBUILDDEBUGPATH pointing at a fresh folder. On non-zero
-# exit, retains the complete log and any MSBuild failure files outside disposable consumers/sandbox temp storage.
+# Returns the lock file path for a canonical tree key. Lock files live in $SCRATCH/locks/ so exported trees stay clean
+# and cmd_cleanup removes them with the scratch root.
+tree_lock_file() {
+    local key=$1 lock_dir="$SCRATCH/locks"
+    mkdir -p "$lock_dir"
+    printf '%s/%s.lock\n' "$lock_dir" "$(printf '%s' "$key" | sha256sum | cut -c1-16)"
+}
+
+# Returns the canonical tree path a consumer builds against (from the `tree <sha>` line in its marker), or the
+# consumer's resolved path when its marker has no tree line.
+consumer_tree_key() {
+    local dir=$1 sha root
+    sha=$(sed -n 's/^tree //p' "$dir/$MARKER" | head -1)
+    if [[ -n $sha ]]; then
+        root=$(realpath -m -- "$SCRATCH")
+        printf '%s/trees/%s\n' "$root" "${sha:0:12}"
+    else
+        realpath -m -- "$dir"
+    fi
+}
+
+# Runs a dotnet build/pack command under the canonical tree lock $1 into the log $3 with MSBUILDDEBUGPATH pointing at a
+# fresh folder. Unlinking any planted log/feed symlink happens inside the lock so concurrent runs on the same tree
+# cannot wipe each other's outputs or write through a link. On non-zero exit, retains the complete log and any MSBuild
+# failure files outside disposable consumers/sandbox temp storage.
 run_build_with_diagnostics() {
-    local command=$1 log=$2 debug_dir status=0
-    shift 2
+    local tree_key=$1 command=$2 log=$3 unlink_extra=$4 debug_dir lock_file status=0
+    shift 4
+    lock_file=$(tree_lock_file "$tree_key")
     debug_dir=$(mktemp -d "${TMPDIR:-/tmp}/verify-msbuild-debug.XXXXXX")
-    MSBUILDDEBUGPATH="$debug_dir" "$@" > "$log" 2>&1 || status=$?
+    flock --close "$lock_file" bash -c '
+        log=$1 extra=$2 debug_dir=$3
+        shift 3
+        rm -rf -- "$log"
+        [[ -z $extra ]] || rm -rf -- "$extra"
+        exec env MSBUILDDEBUGPATH="$debug_dir" "$@" > "$log" 2>&1
+    ' _ "$log" "$unlink_extra" "$debug_dir" "$@" || status=$?
     if [[ $status -ne 0 ]]; then
         retain_build_diagnostics "$command" "$log" "$debug_dir"
     fi
@@ -383,10 +414,9 @@ cmd_pack() {
     local tree status=0
     ensure_scratch
     tree=$(item trees "$1")
-    # rm first, so a feed or log that a tree's commit holds as a link out of the scratch root is unlinked, not written
-    # through.
-    rm -rf -- "$tree/feed" "$tree/pack.log"
-    run_build_with_diagnostics pack "$tree/pack.log" \
+    # Unlinking feed and pack.log inside the tree lock prevents writing through a link in the commit and avoids racing
+    # another build on the same tree.
+    run_build_with_diagnostics "$tree" pack "$tree/pack.log" "$tree/feed" \
         dotnet pack "$tree/ci.slnf" -c Release -o "$tree/feed" -nologo -tl:off || status=$?
     if [[ $status -ne 0 ]]; then
         grep -E ': error ' "$tree/pack.log" | sort -u >&2 || true
@@ -424,7 +454,7 @@ cmd_build() {
     [[ $# -eq 1 ]] || die "usage: verify build <consumer>"
     local dir status=0
     dir=$(item consumers "$1")
-    run_build_with_diagnostics build "$dir/build.log" \
+    run_build_with_diagnostics "$(consumer_tree_key "$dir")" build "$dir/build.log" "" \
         dotnet build "$dir/Consumer.csproj" --no-incremental -nologo -tl:off -clp:NoSummary || status=$?
     report_warnings "$dir/build.log"
     report_probes "$dir/build.log" "$dir"
@@ -437,7 +467,7 @@ cmd_run() {
     [[ $# -eq 1 ]] || die "usage: verify run <consumer>"
     local dir
     dir=$(item consumers "$1")
-    run_build_with_diagnostics run-build "$dir/run-build.log" \
+    run_build_with_diagnostics "$(consumer_tree_key "$dir")" run-build "$dir/run-build.log" "" \
         dotnet build "$dir/Consumer.csproj" -nologo -tl:off -v:quiet \
         || { cat "$dir/run-build.log" >&2; die "the consumer doesn't build; run verify build for its warnings and errors"; }
     SPECIFICATION_TEST_SQL_SERVER=${SPECIFICATION_TEST_SQL_SERVER:-$DEFAULT_SQL} \
@@ -459,9 +489,9 @@ cmd_warnings() {
         [[ $property =~ ^-p:Nullable=(enable|disable|warnings|annotations)$ ]] || die "refused: $property is not -p:Nullable=<value>"
     done
     log="$tree/warnings-$(basename "$resolved" .csproj).log"
-    # A tree's commit can hold the log's path as a link out of the scratch root; unlink it rather than write through it.
-    rm -rf -- "$log"
-    run_build_with_diagnostics warnings "$log" \
+    # run_build_with_diagnostics unlinks $log inside the tree lock, so a commit holding it as a link out of the scratch
+    # root is unlinked rather than written through.
+    run_build_with_diagnostics "$tree" warnings "$log" "" \
         dotnet build "$resolved" --no-incremental -nologo -tl:off -clp:NoSummary "$@" || status=$?
     report_warnings "$log"
     echo "build: exit $status"
@@ -581,11 +611,18 @@ prepare_benchmark() {
     printf 'tree %s\n' "$(head -1 "$tree/$MARKER")" > "$BENCH_DIR/$MARKER"
 }
 
-# Runs the workload in BENCH_DIR, with BenchmarkDotNet's artifacts and the run's whole output in BENCH_OUT. No compiler
-# server or MSBuild node outlives the run, BenchmarkDotNet's own builds of the workload included.
+# Runs the workload in BENCH_DIR under the tree $1's canonical lock, with BenchmarkDotNet's artifacts and the run's whole
+# output in BENCH_OUT. No compiler server or MSBuild node outlives the run, BenchmarkDotNet's own builds of the workload
+# included.
 run_benchmark() {
-    (cd "$BENCH_DIR" && MSBUILDDISABLENODEREUSE=1 DOTNET_CLI_USE_MSBUILD_SERVER=0 UseSharedCompilation=false \
-        dotnet run -c Release -- --filter '*' --artifacts "$BENCH_OUT") > "$BENCH_OUT/run.log" 2>&1
+    local tree=$1 lock_file
+    lock_file=$(tree_lock_file "$tree")
+    flock --close "$lock_file" bash -c '
+        bench_dir=$1 bench_out=$2
+        cd "$bench_dir"
+        exec env MSBUILDDISABLENODEREUSE=1 DOTNET_CLI_USE_MSBUILD_SERVER=0 UseSharedCompilation=false \
+            dotnet run -c Release -- --filter "*" --artifacts "$bench_out" > "$bench_out/run.log" 2>&1
+    ' _ "$BENCH_DIR" "$BENCH_OUT"
 }
 
 cmd_benchmark() {
@@ -602,7 +639,7 @@ cmd_benchmark() {
     shift 2
     sha=$(head -1 "$tree/$MARKER")
     prepare_benchmark "$tree" "$folder" "benchmark-${sha:0:12}" "results-${sha:0:12}"
-    run_benchmark || status=$?
+    run_benchmark "$tree" || status=$?
     report_allocations "$BENCH_OUT" "$@" || failed=1
     echo "benchmark: exit $status"
     [[ $status -eq 0 ]] || { tail -20 "$BENCH_OUT/run.log" >&2; return $status; }
@@ -647,7 +684,7 @@ cmd_compare() {
         } | sed "s/\b$base_pattern\b/$branch_library/g" > "$copy"
         grep -q '^namespace MergeBase;$' "$copy" || die "$file has no line namespace $base_library.EntityFrameworkCore;"
     done
-    run_benchmark || status=$?
+    run_benchmark "$branch" || status=$?
     report_comparison "$BENCH_OUT" "$@" || failed=1
     echo "benchmark: exit $status"
     [[ $status -eq 0 ]] || { tail -20 "$BENCH_OUT/run.log" >&2; return $status; }
@@ -666,6 +703,7 @@ cmd_cleanup() {
         [[ -e $entry || -L $entry ]] || continue
         remove_item "$entry" || failed=2
     done
+    [[ -d $SCRATCH/locks && ! -L $SCRATCH/locks ]] && rm -rf -- "$SCRATCH/locks"
     rmdir "$SCRATCH/trees" "$SCRATCH/consumers" "$SCRATCH" 2>/dev/null || true
     return $failed
 }

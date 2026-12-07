@@ -1,6 +1,5 @@
-// The EF Core consumer's shop: the EF6 consumer's companies, stores and products, in two of the countries Program.cs
-// seeds. Its lines query the shop through the EF Core provider's DbSet extensions, and print as efcore-dbset-<name>,
-// running the specification the EF6 consumer's dbset-<name> line runs.
+// The EF Core consumer's shop: companies, stores and products in two of the countries Program.cs seeds.
+// Its lines query the shop through the EF Core provider's DbSet extensions and print as efcore-dbset-<name>.
 using OpenSpecification;
 using OpenSpecification.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
@@ -42,7 +41,7 @@ static class Shop
 
     static Product NewProduct(string name, string category, decimal price) => new() { Name = name, Category = category, Price = price };
 
-    // Each query gets a fresh context, as in the EF6 consumer.
+    // Each query gets a fresh context so tracked entities never bleed across queries.
     public static async Task Query(DbContextOptions<AtlasContext> options)
     {
         async Task Print(string label, Func<AtlasContext, Task<string>> query)

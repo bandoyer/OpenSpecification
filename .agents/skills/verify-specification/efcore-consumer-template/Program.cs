@@ -10,7 +10,7 @@ using OpenSpecification.EntityFrameworkCore;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 
-// Never the test fixtures' SpecificationTestDB_* databases, nor the EF6 consumer's.
+// Never the test fixtures' SpecificationTestDB_* databases.
 const string Catalog = "VerifySpecificationEFCoreConsumer";
 
 var server = Environment.GetEnvironmentVariable("SPECIFICATION_TEST_SQL_SERVER");
@@ -145,6 +145,7 @@ public sealed class NamesEndingWithIa : Specification<Country>
     public NamesEndingWithIa() => Query.Where(country => country.Name.EndsWith("ia")).OrderBy(country => country.Name);
 }
 
+#if HAS_SINGLE_RESULT_SPEC
 public sealed class OnlyCountry : SingleResultSpecification<Country>
 {
     public OnlyCountry(Expression<Func<Country, bool>> criteria) => Query.Where(criteria);
@@ -158,6 +159,21 @@ public sealed class OnlyCountryName : SingleResultSpecification<Country, string>
         Query.Select(country => country.Name);
     }
 }
+#else
+public sealed class OnlyCountry : Specification<Country>
+{
+    public OnlyCountry(Expression<Func<Country, bool>> criteria) => Query.Where(criteria);
+}
+
+public sealed class OnlyCountryName : Specification<Country, string>
+{
+    public OnlyCountryName(Expression<Func<Country, bool>> criteria)
+    {
+        Query.Where(criteria);
+        Query.Select(country => country.Name);
+    }
+}
+#endif
 
 public sealed class AtlasContext(DbContextOptions<AtlasContext> options) : DbContext(options)
 {
@@ -167,7 +183,7 @@ public sealed class AtlasContext(DbContextOptions<AtlasContext> options) : DbCon
     public DbSet<Store> Stores => Set<Store>();
     public DbSet<Product> Products => Set<Product>();
 
-    // decimal(18,2), the EF6 consumer's column.
+    // decimal(18,2).
     protected override void OnModelCreating(ModelBuilder modelBuilder) => modelBuilder.Entity<Product>().Property(p => p.Price).HasPrecision(18, 2);
 
     public override void Dispose()

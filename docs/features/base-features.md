@@ -17,14 +17,13 @@ All features are implemented as extension methods to `ISpecificationBuilder`, an
 - [OrderBy](./orderby.md) — sort results with `OrderBy`, `OrderByDescending`, `ThenBy`, and `ThenByDescending`.
 - [Skip](./skip.md) and [Take](./take.md) — offset and limit query results.
 - [Select](./select.md) — project (`Select`) or flatten (`SelectMany`) results into `TResult`.
-- [Caching](./caching.md) — attach a cache key via `EnableCache` or `WithCacheKey`.
 - [PostProcessingAction](./postprocessingaction.md) — apply an in-memory transform to list results.
 - [Distinct](./distinct.md) — deduplicate entity or projection results.
 - [GroupBy](./groupby.md) — group entities and project aggregates with `Having`, group `OrderBy`/`ThenBy`, group `Skip`/`Take`, and post-group `Distinct`.
 
 ### Conditional Overloads
 
-Almost all builder extension methods offer an overload that accepts a `bool condition` parameter (`Select`, `SelectMany`, `GroupBy`, and `PostProcessingAction` do not; group-stage `Having`, `OrderBy`/`ThenBy`, `Skip`, `Take`, post-group `Distinct`, and caching all do). When the provided condition is false, the expression or value is not added to the specification state. This is especially useful in dynamic scenarios where a condition may or may not apply, functionally similar to `WhereIf` style extensions often found in LINQ helper libraries.
+Almost all builder extension methods offer an overload that accepts a `bool condition` parameter (`Select`, `SelectMany`, `GroupBy`, and `PostProcessingAction` do not; group-stage `Having`, `OrderBy`/`ThenBy`, `Skip`, `Take`, and post-group `Distinct` all do). When the provided condition is false, the expression or value is not added to the specification state. This is especially useful in dynamic scenarios where a condition may or may not apply, functionally similar to `WhereIf` style extensions often found in LINQ helper libraries.
 
 ```csharp
 public class CustomerSpec : Specification<Customer>

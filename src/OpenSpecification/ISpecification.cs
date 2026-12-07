@@ -89,16 +89,6 @@ public interface ISpecification<T>
     IEnumerable<string> QueryTags { get; }
 
     /// <summary>
-    /// Return whether or not the results should be cached.
-    /// </summary>
-    bool CacheEnabled { get; }
-
-    /// <summary>
-    /// The identifier to use to store and retrieve results from the cache.
-    /// </summary>
-    string? CacheKey { get; }
-
-    /// <summary>
     /// Returns whether or not the change tracker will track any of the entities
     /// that are returned.
     /// </summary>
