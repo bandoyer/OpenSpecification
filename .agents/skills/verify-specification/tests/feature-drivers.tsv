@@ -1,0 +1,26 @@
+# Executable compile-compatibility manifest for verify-specification feature drivers.
+# Consumed by tests/feature-compatibility.sh (run automatically by tests/check.sh).
+#
+# Columns (tab-separated):
+#   name	mode	paths	packages	baselines
+#
+# - mode: replace (swap consumer *.cs with paths) or overlay (copy paths alongside consumer *.cs)
+# - paths: comma-separated directories or .cs files relative to .agents/skills/verify-specification/
+# - packages: comma-separated PackageId=Version entries to add to Consumer.csproj, or -
+# - baselines: comma-separated git refs that the driver must compile against (always includes HEAD)
+#
+# Every directory matching */efcore or */inmemory under .agents/skills/verify-specification/ must be
+# listed here; tests/feature-compatibility.sh fails on any unlisted driver directory.
+auto-save-changes-efcore	replace	auto-save-changes/efcore	-	HEAD,94a3f00
+auto-save-changes-compat	overlay	auto-save-changes/compat	-	HEAD,94a3f00
+builder-chains-efcore	replace	builder-chains/efcore	-	HEAD,94a3f00
+bulk-operations-efcore	replace	bulk-operations/efcore,bulk-operations/probes	-	HEAD
+distinct-efcore	replace	distinct/efcore	-	HEAD
+evaluation-stages-efcore	replace	evaluation-stages/efcore	-	HEAD
+groupby-efcore	replace	groupby/efcore	-	HEAD
+named-query-filters-efcore	replace	named-query-filters/efcore	-	HEAD,94a3f00
+paged-results-efcore	replace	paged-results/efcore	Newtonsoft.Json=13.0.3	HEAD,94a3f00
+paged-results-inmemory	replace	paged-results/inmemory	-	HEAD
+post-projection-ordering-efcore	replace	post-projection-ordering/efcore	-	HEAD,94a3f00
+v11-removals-efcore	replace	v11-removals/efcore,v11-removals/probes	-	HEAD
+specification-without-query	overlay	consumer-snippets/SpecificationWithoutQuery.cs	-	HEAD,94a3f00

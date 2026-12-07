@@ -25,7 +25,7 @@ Since #59, a developer gets one page of a specification's rows, with the page's 
 Preconditions:
 
 - `verify doctor` passes.
-- `T` is a tree from `verify tree <commit>` of a commit with #59, `B` is a tree of `$(git merge-base origin/HEAD HEAD)`, and `S` is `.agents/skills/verify-specification/paged-results`.
+- `T` is a tree from `verify tree <commit>` of a commit with #59 for `efcore/` (or v11 #126+ for `inmemory/`), `B` is a tree of `$(git merge-base origin/HEAD HEAD)`, and `S` is `.agents/skills/verify-specification/paged-results`.
 
 - **EF Core driver.** Make an EF Core consumer, swap its files for the driver, add Newtonsoft.Json for the `json` line, then build and run it:
 
