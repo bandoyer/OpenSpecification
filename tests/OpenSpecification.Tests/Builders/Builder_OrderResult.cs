@@ -6,15 +6,16 @@ public class Builder_OrderResult
     private sealed record ItemDto(string Category, string Name, decimal Price);
 
     [Fact]
-    public void OrderByResult_ThrowsArgumentNullException_GivenNullBuilderOrKeySelector()
+    public void ProjectedOrderBy_ThrowsArgumentNullException_GivenNullBuilderOrKeySelector()
     {
-        ISpecificationBuilder<Item, ItemDto> nullBuilder = null!;
+        IProjectedSpecificationBuilder<Item, ItemDto> nullBuilder = null!;
         var spec = new Specification<Item, ItemDto>();
+        var projected = spec.Query.Select(x => new ItemDto(x.Category, x.Name, x.Price));
 
-        var actNullBuilder = () => nullBuilder.OrderByResult(r => r.Name);
-        var actNullBuilderDesc = () => nullBuilder.OrderByResultDescending(r => r.Name);
-        var actNullSelector = () => spec.Query.OrderByResult<Item, ItemDto, string>(null!);
-        var actNullSelectorDesc = () => spec.Query.OrderByResultDescending<Item, ItemDto, string>(null!);
+        var actNullBuilder = () => nullBuilder.OrderBy(r => r.Name);
+        var actNullBuilderDesc = () => nullBuilder.OrderByDescending(r => r.Name);
+        var actNullSelector = () => projected.OrderBy<Item, ItemDto, string>(null!);
+        var actNullSelectorDesc = () => projected.OrderByDescending<Item, ItemDto, string>(null!);
 
         actNullBuilder.Should().Throw<ArgumentNullException>().WithParameterName("builder");
         actNullBuilderDesc.Should().Throw<ArgumentNullException>().WithParameterName("builder");
@@ -22,34 +23,37 @@ public class Builder_OrderResult
         actNullSelectorDesc.Should().Throw<ArgumentNullException>().WithParameterName("keySelector");
 
         // Atomic non-mutation: spec remains usable after failed null-selector call.
-        spec.Query.OrderByResult(r => r.Name).Select(x => new ItemDto(x.Category, x.Name, x.Price));
+        projected.OrderBy(r => r.Name);
         var result = spec.Evaluate([new Item(1, "B", "Z", 10m), new Item(2, "A", "A", 20m)]).ToList();
         result.Select(x => x.Name).Should().Equal("A", "Z");
     }
 
     [Fact]
-    public void OrderByResult_DoesNotThrowOnNullKeySelector_GivenFalseCondition()
+    public void ProjectedOrderBy_DoesNotThrowOnNullKeySelector_GivenFalseCondition()
     {
         var spec = new Specification<Item, ItemDto>();
         var act = () => spec.Query
-            .OrderByResult<Item, ItemDto, string>(null!, false)
-            .ThenByResult<Item, ItemDto, string>(null!, true)
-            .ThenByResultDescending<Item, ItemDto, string>(null!, true);
+            .Select(x => new ItemDto(x.Category, x.Name, x.Price))
+            .OrderBy<Item, ItemDto, string>(null!, false)
+            .ThenBy<Item, ItemDto, string>(null!, true)
+            .ThenByDescending<Item, ItemDto, string>(null!, true);
 
         act.Should().NotThrow();
     }
 
     [Fact]
-    public void ThenByResult_ThrowsArgumentNullException_GivenNullBuilderOrActiveNullSelector()
+    public void ProjectedThenBy_ThrowsArgumentNullException_GivenNullBuilderOrActiveNullSelector()
     {
-        IOrderedResultSpecificationBuilder<Item, ItemDto> nullBuilder = null!;
+        IOrderedProjectedSpecificationBuilder<Item, ItemDto> nullBuilder = null!;
         var spec = new Specification<Item, ItemDto>();
-        var ordered = spec.Query.OrderByResult(r => r.Category);
+        var ordered = spec.Query
+            .Select(x => new ItemDto(x.Category, x.Name, x.Price))
+            .OrderBy(r => r.Category);
 
-        var actNullBuilder = () => nullBuilder.ThenByResult(r => r.Name);
-        var actNullBuilderDesc = () => nullBuilder.ThenByResultDescending(r => r.Name);
-        var actNullSelector = () => ordered.ThenByResult<Item, ItemDto, string>(null!);
-        var actNullSelectorDesc = () => ordered.ThenByResultDescending<Item, ItemDto, string>(null!);
+        var actNullBuilder = () => nullBuilder.ThenBy(r => r.Name);
+        var actNullBuilderDesc = () => nullBuilder.ThenByDescending(r => r.Name);
+        var actNullSelector = () => ordered.ThenBy<Item, ItemDto, string>(null!);
+        var actNullSelectorDesc = () => ordered.ThenByDescending<Item, ItemDto, string>(null!);
 
         actNullBuilder.Should().Throw<ArgumentNullException>().WithParameterName("builder");
         actNullBuilderDesc.Should().Throw<ArgumentNullException>().WithParameterName("builder");
@@ -68,29 +72,31 @@ public class Builder_OrderResult
             new Item(4, "B", "B1", 40m),
         };
 
-        // Primary discarded -> chained ThenByResult discarded; subsequent active primary works cleanly.
+        // Primary discarded -> chained ThenBy discarded; subsequent active primary works cleanly.
         var spec1 = new Specification<Item, ItemDto>();
         spec1.Query
-            .OrderByResult(r => r.Price, false)
-            .ThenByResult(r => r.Name)
-            .OrderByResult(r => r.Category, true)
-            .ThenByResult(r => r.Name, false)
-            .ThenByResultDescending(r => r.Price) // discarded because previous ThenByResult was false
-            .Select(x => new ItemDto(x.Category, x.Name, x.Price));
+            .Select(x => new ItemDto(x.Category, x.Name, x.Price))
+            .OrderBy(r => r.Price, false)
+            .ThenBy(r => r.Name)
+            .OrderBy(r => r.Category, true)
+            .ThenBy(r => r.Name, false)
+            .ThenByDescending(r => r.Price); // discarded because previous ThenBy was false
 
         spec1.Evaluate(items).Select(x => x.Name).Should().Equal("A2", "A1", "B2", "B1");
 
         // Branched saved handle remains active even after another branch discards.
         var spec2 = new Specification<Item, ItemDto>();
-        var activeHandle = spec2.Query.OrderByResult(r => r.Category);
-        _ = activeHandle.ThenByResult(r => r.Price, false);
-        activeHandle.ThenByResult(r => r.Name).Select(x => new ItemDto(x.Category, x.Name, x.Price));
+        var activeHandle = spec2.Query
+            .Select(x => new ItemDto(x.Category, x.Name, x.Price))
+            .OrderBy(r => r.Category);
+        _ = activeHandle.ThenBy(r => r.Price, false);
+        activeHandle.ThenBy(r => r.Name);
 
         spec2.Evaluate(items).Select(x => x.Name).Should().Equal("A1", "A2", "B1", "B2");
     }
 
     [Fact]
-    public void EntityOrderDiscard_DoesNotPoisonSubsequentOrderByResultChain()
+    public void EntityOrderDiscard_DoesNotPoisonSubsequentProjectedOrderByChain()
     {
         var items = new[]
         {
@@ -102,10 +108,23 @@ public class Builder_OrderResult
         var spec = new Specification<Item, ItemDto>();
         spec.Query
             .OrderBy(x => x.Id, false)
-            .OrderByResult(r => r.Category)
-            .ThenByResult(r => r.Name)
-            .Select(x => new ItemDto(x.Category, x.Name, x.Price));
+            .Select(x => new ItemDto(x.Category, x.Name, x.Price))
+            .OrderBy(r => r.Category)
+            .ThenBy(r => r.Name);
 
         spec.Evaluate(items).Select(x => x.Name).Should().Equal("A1", "A2", "B2");
+    }
+
+    [Fact]
+    public void LegacyOrderByResultApis_AreRemovedFromPublicSurface()
+    {
+        var assembly = typeof(SpecificationBuilderExtensions).Assembly;
+        assembly.GetType("OpenSpecification.IOrderedResultSpecificationBuilder`2").Should().BeNull();
+
+        var legacyMethods = typeof(SpecificationBuilderExtensions)
+            .GetMethods()
+            .Where(m => m.Name is "OrderByResult" or "OrderByResultDescending" or "ThenByResult" or "ThenByResultDescending");
+
+        legacyMethods.Should().BeEmpty();
     }
 }

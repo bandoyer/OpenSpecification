@@ -80,7 +80,7 @@ internal static class ResultOrderHelper
 
         if (HasOrdering(specification))
         {
-            throw new NotSupportedException("Combining entity OrderBy with post-projection OrderByResult is not supported. Remove either entity OrderBy or OrderByResult from the specification.");
+            throw new NotSupportedException("Combining entity OrderBy with post-projection OrderBy is not supported. Remove either entity OrderBy or post-projection OrderBy from the specification.");
         }
     }
 

@@ -165,7 +165,7 @@ public class DistinctOrderCountsSpec : Specification<Order, int>
 }
 ```
 
-Calling `Query.Distinct()` before `.GroupBy(...)` sets the same `IsDistinct` flag as calling `.Distinct()` after grouped `.Select(...)`. Likewise, `Query.OrderByResult(...)` before `.GroupBy(...)` writes to the same post-projection ordering chain as `.OrderBy(...)` on `IGroupedResultSpecificationBuilder<T, TResult>`. In both cases, `Distinct()` deduplicates projected `TResult` values after `.Select(...)`, post-projection ordering sorts them after `Distinct()`, and group `Skip`/`Take` slices them last.
+Calling `Query.Distinct()` before `.GroupBy(...)` sets the same `IsDistinct` flag as calling `.Distinct()` after grouped `.Select(...)`. In both cases, `Distinct()` deduplicates projected `TResult` values after `.Select(...)`, post-select ordering sorts them after `Distinct()`, and group `Skip`/`Take` slices them last.
 
 ## Evaluation Order
 
@@ -177,7 +177,7 @@ Across EF Core and In-Memory, a grouped specification evaluates in this order:
 4. Group `OrderBy` / `OrderByDescending` / `ThenBy` / `ThenByDescending`
 5. Group `Select(resultSelector)`
 6. Post-group `Distinct()` (when enabled)
-7. Post-select `OrderBy` / `OrderByDescending` / `ThenBy` / `ThenByDescending` (or shared `OrderByResult`)
+7. Post-select `OrderBy` / `OrderByDescending` / `ThenBy` / `ThenByDescending`
 8. Group `Skip` / `Take` (`Skip(0)` is omitted on `IQueryable`; `Take(0)` returns empty)
 9. `PostProcessingAction` (only on list-returning methods: `ListAsync`, `ToListAsync`, `ToEnumerableAsync`, and `InMemorySpecificationEvaluator.Evaluate`)
 
@@ -237,8 +237,8 @@ Both input specifications remain unchanged and isolated from later mutations. En
 | Combining entity `OrderBy` before `GroupBy` | `NotSupportedException` | Evaluation time (0 SQL) |
 | Combining entity `Skip` or `Take` before `GroupBy` | `NotSupportedException` | Evaluation time (0 SQL) |
 | Combining active group `OrderBy` / `OrderByDescending` with post-group `Distinct()` (or pre-`GroupBy` `Query.Distinct()`) | `NotSupportedException` | Evaluation time (0 SQL) |
-| Combining active group `OrderBy` / `OrderByDescending` with active post-select `OrderBy` (or `OrderByResult`) | `NotSupportedException` | Evaluation time (0 SQL) |
-| Defining two active primary post-select `OrderBy` / `OrderByDescending` (or `OrderByResult`) chains | `DuplicateOrderChainException` | Evaluation time (0 SQL) |
+| Combining active group `OrderBy` / `OrderByDescending` with active post-select `OrderBy` | `NotSupportedException` | Evaluation time (0 SQL) |
+| Defining two active primary post-select `OrderBy` / `OrderByDescending` chains | `DuplicateOrderChainException` | Evaluation time (0 SQL) |
 | Calling `PagedListAsync` / `ToPagedListAsync` on a grouped spec with group `Skip > 0` or `Take >= 0` | `ArgumentException` | Before query (0 SQL) |
 
 ## Provider Caveats

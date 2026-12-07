@@ -99,9 +99,9 @@ public class Repository_NamedQueryFiltersTests(TestFactory factory) : Integratio
             var distinctSpec = new Specification<TenantItem, string>();
             distinctSpec.Query
                 .IgnoreQueryFilters("SoftDelete")
+                .Select(x => x.Category)
                 .Distinct()
-                .OrderByResult(x => x);
-            distinctSpec.Query.Select(x => x.Category);
+                .OrderBy(x => x);
             (await repo.ListAsync(distinctSpec)).Should().Equal("Alpha", "Beta", "Gamma");
 
             var projOnly = new Specification<TenantItem, string>();

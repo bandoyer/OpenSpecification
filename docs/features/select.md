@@ -60,11 +60,29 @@ public class CustomerSpec : Specification<Customer, Address>
 - Enables efficient queries. The projection is applied at the query level, so only the selected fields are retrieved from the data source.
 - `SelectMany` is ideal for flattening nested collections like child entities
 
-## Combining with `Distinct`, `OrderByResult`, and `GroupBy`
+## Staged Post-Projection Chaining (`Distinct`, `OrderBy`, `Skip`, `Take`, `PostProcessingAction`)
 
-- **`Distinct()` and post-projection ordering (`OrderByResult` / `ThenByResult`)**: Call `Query.Distinct()` and `Query.OrderByResult(...)` / `ThenByResult(...)` before `Query.Select(...)` or `Query.SelectMany(...)`. Evaluation runs `Select`/`SelectMany` → optional `Distinct()` → `OrderByResult`/`ThenByResult` → `Skip`/`Take`. Combining active entity `OrderBy` with a `Distinct()` projection or with active `OrderByResult` throws `NotSupportedException`. See [OrderBy — Post-Projection Ordering](./orderby.md#post-projection-ordering-orderbyresult--thenbyresult) and [Distinct](./distinct.md#projection-distinct).
+Calling `.Select(...)` or `.SelectMany(...)` transitions the builder into the post-projection stage (`IProjectedSpecificationBuilder<T, TResult>`), so post-projection operations chain in natural LINQ order directly on `TResult`:
+
+```csharp
+public class DistinctCustomerCitiesSpec : Specification<Customer, string>
+{
+    public DistinctCustomerCitiesSpec(int skip, int take)
+    {
+        Query.Where(x => x.IsActive)
+             .Select(x => x.City)
+             .Distinct()
+             .OrderBy(city => city)
+             .Skip(skip)
+             .Take(take);
+    }
+}
+```
+
+- **Natural LINQ order**: Chain `.Distinct([bool condition])`, post-projection `.OrderBy(...)` / `.OrderByDescending(...)` / `.ThenBy(...)` / `.ThenByDescending(...)` (directly on `TResult`), `.Skip([bool condition])`, `.Take([bool condition])`, and `.PostProcessingAction(...)` after `.Select(...)` or `.SelectMany(...)`. Evaluation runs `Select`/`SelectMany` → optional `Distinct()` → post-projection `OrderBy`/`ThenBy` → `Skip`/`Take` → `PostProcessingAction` (on list-returning methods).
+- **Compile-time stage isolation**: Pre-projection methods (`Where`, `Search`, `Include`, `Select`, `SelectMany`, `GroupBy`, entity `OrderBy`, query flags) cannot be chained after `.Select(...)` or `.SelectMany(...)`. Calling `Select` or `SelectMany` with a `null` builder or selector throws `ArgumentNullException`. Combining active entity `OrderBy` before `Select`/`SelectMany` with a `Distinct()` projection or with post-projection `OrderBy` throws `NotSupportedException`. See [OrderBy — Post-Projection Ordering](./orderby.md#post-projection-ordering) and [Distinct](./distinct.md#projection-distinct).
 - **Grouped projections**: To group entities and project aggregates (`Count`, `Sum`, `Min`, `Max`, etc.), use `Query.GroupBy(keySelector)...Select(g => ...)` instead of entity `Query.Select(...)`. Mixing `GroupBy` with entity `Select` or `SelectMany` on the same specification throws `ConcurrentSelectorsException`. See [GroupBy](./groupby.md).
-- **Provider DTO notes**: On EF Core 10, `PagedListAsync`/`ToPagedListAsync` automatically works around EF Core's positional-record `.Distinct().CountAsync()` bug (fixed upstream in EF Core 11), while `WithSpecification(spec).CountAsync()` on EF Core 10 and `OrderByResult` on positional records remain EF Core translation caveats ([issue #94](https://github.com/bandoyer/OpenSpecification/issues/94)). See [Distinct — Provider Caveats](./distinct.md#provider-caveats).
+- **Provider DTO notes**: On EF Core 10, `PagedListAsync`/`ToPagedListAsync` automatically works around EF Core's positional-record `.Distinct().CountAsync()` bug (fixed upstream in EF Core 11), while `WithSpecification(spec).CountAsync()` on EF Core 10 and post-projection `OrderBy` on positional records remain EF Core translation caveats ([issue #94](https://github.com/bandoyer/OpenSpecification/issues/94)). See [Distinct — Provider Caveats](./distinct.md#provider-caveats).
 
 ---
 

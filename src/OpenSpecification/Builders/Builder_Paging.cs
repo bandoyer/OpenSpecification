@@ -3,6 +3,90 @@
 public static partial class SpecificationBuilderExtensions
 {
     /// <summary>
+    /// Sets the number of projected items to take in the specification.
+    /// </summary>
+    /// <typeparam name="T">The type of the entity.</typeparam>
+    /// <typeparam name="TResult">The type of the projected result.</typeparam>
+    /// <param name="builder">The projected specification builder.</param>
+    /// <param name="take">The number of items to take.</param>
+    /// <returns>The updated projected specification builder.</returns>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="builder"/> is <see langword="null"/>.</exception>
+    /// <exception cref="DuplicateTakeException">If take value is already set.</exception>
+    public static IProjectedSpecificationBuilder<T, TResult> Take<T, TResult>(
+        this IProjectedSpecificationBuilder<T, TResult> builder,
+        int take)
+        => Take(builder, take, true);
+
+    /// <summary>
+    /// Sets the number of projected items to take in the specification when <paramref name="condition"/> is <see langword="true"/>.
+    /// </summary>
+    /// <typeparam name="T">The type of the entity.</typeparam>
+    /// <typeparam name="TResult">The type of the projected result.</typeparam>
+    /// <param name="builder">The projected specification builder.</param>
+    /// <param name="take">The number of items to take.</param>
+    /// <param name="condition">The condition to evaluate.</param>
+    /// <returns>The updated projected specification builder.</returns>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="builder"/> is <see langword="null"/>.</exception>
+    /// <exception cref="DuplicateTakeException">If take value is already set.</exception>
+    public static IProjectedSpecificationBuilder<T, TResult> Take<T, TResult>(
+        this IProjectedSpecificationBuilder<T, TResult> builder,
+        int take,
+        bool condition)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+
+        if (condition)
+        {
+            if (builder.Specification.Take != -1) throw new DuplicateTakeException();
+            builder.Specification.Take = take;
+        }
+
+        return StripOrderedProjectedBuilder(builder);
+    }
+
+    /// <summary>
+    /// Sets the number of projected items to skip in the specification.
+    /// </summary>
+    /// <typeparam name="T">The type of the entity.</typeparam>
+    /// <typeparam name="TResult">The type of the projected result.</typeparam>
+    /// <param name="builder">The projected specification builder.</param>
+    /// <param name="skip">The number of items to skip.</param>
+    /// <returns>The updated projected specification builder.</returns>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="builder"/> is <see langword="null"/>.</exception>
+    /// <exception cref="DuplicateSkipException">If the skip value is already set.</exception>
+    public static IProjectedSpecificationBuilder<T, TResult> Skip<T, TResult>(
+        this IProjectedSpecificationBuilder<T, TResult> builder,
+        int skip)
+        => Skip(builder, skip, true);
+
+    /// <summary>
+    /// Sets the number of projected items to skip in the specification when <paramref name="condition"/> is <see langword="true"/>.
+    /// </summary>
+    /// <typeparam name="T">The type of the entity.</typeparam>
+    /// <typeparam name="TResult">The type of the projected result.</typeparam>
+    /// <param name="builder">The projected specification builder.</param>
+    /// <param name="skip">The number of items to skip.</param>
+    /// <param name="condition">The condition to evaluate.</param>
+    /// <returns>The updated projected specification builder.</returns>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="builder"/> is <see langword="null"/>.</exception>
+    /// <exception cref="DuplicateSkipException">If the skip value is already set.</exception>
+    public static IProjectedSpecificationBuilder<T, TResult> Skip<T, TResult>(
+        this IProjectedSpecificationBuilder<T, TResult> builder,
+        int skip,
+        bool condition)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+
+        if (condition)
+        {
+            if (builder.Specification.Skip != -1) throw new DuplicateSkipException();
+            builder.Specification.Skip = skip;
+        }
+
+        return StripOrderedProjectedBuilder(builder);
+    }
+
+    /// <summary>
     /// Sets the number of items to take in the specification.
     /// </summary>
     /// <typeparam name="T">The type of the entity.</typeparam>
