@@ -3,26 +3,36 @@ namespace OpenSpecification;
 internal static class ResultOrderHelper
 {
     internal static bool HasOrdering<T, TResult>(ISpecification<T, TResult> specification)
-        => specification is Specification<T, TResult> spec
+    {
+        var expressions = specification.ResultOrderExpressions;
+        return OwnSpecification(specification, expressions) is { } spec
             ? spec.HasResultOrdering
-            : specification.ResultOrderExpressions.Any(static step => step.IsPrimary);
+            : expressions.Any(static step => step.IsPrimary);
+    }
 
-    // A custom ISpecification<T, TResult> supplies its post-projection ordering through ResultOrderExpressions.
+    // The post-projection ordering comes from ISpecification<T, TResult>.ResultOrderExpressions, read once. A
+    // Specification<T, TResult> that doesn't re-implement it returns its own steps without copying them.
     internal static OneOrMany<OrderExpressionInfo<TResult>> GetSteps<T, TResult>(ISpecification<T, TResult> specification)
     {
-        if (specification is Specification<T, TResult> spec)
+        var expressions = specification.ResultOrderExpressions;
+        if (OwnSpecification(specification, expressions) is { } spec)
         {
             return spec.OneOrManyResultOrderSteps;
         }
 
         var steps = new OneOrMany<OrderExpressionInfo<TResult>>();
-        foreach (var step in specification.ResultOrderExpressions)
+        foreach (var step in expressions)
         {
             steps.Add(step);
         }
 
         return steps;
     }
+
+    // The Specification<T, TResult> whose interface ResultOrderExpressions are its own, or null for a hand-written
+    // specification or a subclass that re-implements the member.
+    private static Specification<T, TResult>? OwnSpecification<T, TResult>(ISpecification<T, TResult> specification, IEnumerable<OrderExpressionInfo<TResult>> expressions)
+        => specification is Specification<T, TResult> spec && ReferenceEquals(expressions, spec.ResultOrderExpressions) ? spec : null;
 
     internal static bool HasEntityOrdering<T>(ISpecification<T> specification)
         => specification is Specification<T> spec

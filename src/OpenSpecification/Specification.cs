@@ -22,8 +22,12 @@ public class Specification<T, TResult> : Specification<T>, ISpecification<T, TRe
 
     private OneOrMany<OrderExpressionInfo<TResult>> _resultOrderSteps = new();
 
+    // The value ResultOrderExpressions returns, kept until the steps change, so an evaluator can tell, by reference,
+    // whether a subclass re-implements ISpecification<T, TResult>.ResultOrderExpressions.
+    private IEnumerable<OrderExpressionInfo<TResult>>? _resultOrderExpressions;
+
     /// <inheritdoc/>
-    public IEnumerable<OrderExpressionInfo<TResult>> ResultOrderExpressions => _resultOrderSteps.Values;
+    public IEnumerable<OrderExpressionInfo<TResult>> ResultOrderExpressions => _resultOrderExpressions ??= _resultOrderSteps.Values;
 
     /// <inheritdoc/>
     public bool IsGrouped => GroupByPlan is not null;
@@ -59,11 +63,18 @@ public class Specification<T, TResult> : Specification<T>, ISpecification<T, TRe
     }
 
     internal void AddResultOrderStep<TOrderKey>(Expression<Func<TResult, TOrderKey>> keySelector, OrderTypeEnum orderType)
-        => _resultOrderSteps.Add(OrderExpressionInfo<TResult>.Create(keySelector, orderType));
+    {
+        _resultOrderSteps.Add(OrderExpressionInfo<TResult>.Create(keySelector, orderType));
+        _resultOrderExpressions = null;
+    }
 
     internal OneOrMany<OrderExpressionInfo<TResult>> CloneResultOrderSteps() => _resultOrderSteps.Clone();
 
-    internal void SetResultOrderSteps(OneOrMany<OrderExpressionInfo<TResult>> steps) => _resultOrderSteps = steps;
+    internal void SetResultOrderSteps(OneOrMany<OrderExpressionInfo<TResult>> steps)
+    {
+        _resultOrderSteps = steps;
+        _resultOrderExpressions = null;
+    }
 
     internal override bool IsProjection => true;
 

@@ -376,15 +376,15 @@ internal static class GroupByHelper
 {
     internal static IGroupByPlan<T, TResult>? GetPlan<T, TResult>(ISpecification<T, TResult> specification)
     {
-        if (specification is Specification<T, TResult> spec)
+        if (specification is Specification<T, TResult> { GroupByPlan: { } plan })
         {
-            return spec.GroupByPlan;
+            return plan;
         }
 
         if (specification.IsGrouped)
         {
             throw new NotSupportedException(
-                $"Specification '{specification.GetType().Name}' returns IsGrouped = true, but only Specification<T, TResult> can define a GroupBy. " +
+                $"Specification '{specification.GetType().Name}' returns IsGrouped = true, but only Query.GroupBy(...) on a Specification<T, TResult> can define a GroupBy. " +
                 "Derive the specification from Specification<T, TResult> and call Query.GroupBy(...), or return IsGrouped = false.");
         }
 

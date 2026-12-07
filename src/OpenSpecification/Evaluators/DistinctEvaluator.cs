@@ -35,7 +35,7 @@ public class DistinctEvaluator : IEvaluator, IInMemoryEvaluator
     {
         if (specification is Specification<T> spec)
         {
-            return spec.IsDistinct && !spec.IsProjection;
+            return specification.IsDistinct && !spec.IsProjection;
         }
 
         return specification.IsDistinct

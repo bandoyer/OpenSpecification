@@ -148,6 +148,21 @@ public class InterfaceConsolidationTests
     }
 
     [Fact]
+    public void SubclassReimplementingTheInterfaceMembers_IsEvaluatedFromTheInterface()
+    {
+        string[] names = ["Z", "A", "A"];
+        ISpecification<string, string> ordered = new ReimplementedOrdering();
+        ISpecification<string, string> grouped = new ReimplementedGrouped();
+        ISpecification<string> distinct = new ReimplementedDistinct();
+
+        InMemorySpecificationEvaluator.Default.Evaluate(names, ordered).Should().Equal("A", "A", "Z");
+        ordered.EvaluatePaged(names, new PagingFilter { Page = 1, PageSize = 2 }).Items.Should().Equal("A", "A");
+        InMemorySpecificationEvaluator.Default.Evaluate(names, distinct).Should().Equal("Z", "A");
+        FluentActions.Invoking(() => InMemorySpecificationEvaluator.Default.Evaluate(names, grouped).ToList())
+            .Should().Throw<NotSupportedException>().WithMessage("*ReimplementedGrouped*IsGrouped = true*");
+    }
+
+    [Fact]
     public void RemovedSideInterfacesAndResultOrderStep_NoLongerExist()
     {
         var types = typeof(ISpecification<>).Assembly.GetTypes().Select(t => t.Name.Split('`')[0]).ToHashSet();
@@ -169,6 +184,26 @@ public class InterfaceConsolidationTests
                 .Select(m => $"{m.Name}({string.Join(",", m.GetParameters().Select(p => p.ParameterType.Name))})"));
 
         declared.Should().Contain(members);
+    }
+
+    private sealed class ReimplementedOrdering : Specification<string, string>, ISpecification<string, string>
+    {
+        public ReimplementedOrdering() => Query.Select(x => x);
+
+        IEnumerable<OrderExpressionInfo<string>> ISpecification<string, string>.ResultOrderExpressions
+            => [OrderExpressionInfo<string>.Create(x => x, OrderTypeEnum.OrderBy)];
+    }
+
+    private sealed class ReimplementedGrouped : Specification<string, string>, ISpecification<string, string>
+    {
+        public ReimplementedGrouped() => Query.Select(x => x);
+
+        bool ISpecification<string, string>.IsGrouped => true;
+    }
+
+    private sealed class ReimplementedDistinct : Specification<string>, ISpecification<string>
+    {
+        bool ISpecification<string>.IsDistinct => true;
     }
 
     // Hand-written: forwards the 10.x members to a built specification and returns its own v11 members.
