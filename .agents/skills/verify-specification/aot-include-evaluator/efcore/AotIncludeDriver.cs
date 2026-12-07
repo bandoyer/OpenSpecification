@@ -514,11 +514,11 @@ public sealed class CollectionRoot
     public required string Title { get; set; }
     public int OuterId { get; set; }
     public OuterNode Outer { get; set; } = null!;
-    public List<InnerNode> DirectList { get; set; } = [];
-    public ICollection<InnerNode> DirectCollection { get; set; } = [];
-    public IEnumerable<InnerNode> DirectEnumerable { get; set; } = [];
-    public IReadOnlyCollection<InnerNode> DirectReadOnlyCol { get; set; } = [];
-    public IReadOnlyList<InnerNode> DirectReadOnlyList { get; set; } = [];
+    public List<InnerNode> DirectList { get; set; } = new();
+    public ICollection<InnerNode> DirectCollection { get; set; } = new List<InnerNode>();
+    public IEnumerable<InnerNode> DirectEnumerable { get; set; } = new List<InnerNode>();
+    public IReadOnlyCollection<InnerNode> DirectReadOnlyCol { get; set; } = new List<InnerNode>();
+    public IReadOnlyList<InnerNode> DirectReadOnlyList { get; set; } = new List<InnerNode>();
 }
 
 public sealed class OuterNode
@@ -527,10 +527,10 @@ public sealed class OuterNode
     public required string Label { get; set; }
     public int InnerId { get; set; }
     public InnerNode Inner { get; set; } = null!;
-    public List<InnerNode> ListItems { get; set; } = [];
-    public IEnumerable<InnerNode> EnumerableItems { get; set; } = [];
-    public IReadOnlyCollection<InnerNode> ReadOnlyColItems { get; set; } = [];
-    public IReadOnlyList<InnerNode> ReadOnlyListItems { get; set; } = [];
+    public List<InnerNode> ListItems { get; set; } = new();
+    public IEnumerable<InnerNode> EnumerableItems { get; set; } = new List<InnerNode>();
+    public IReadOnlyCollection<InnerNode> ReadOnlyColItems { get; set; } = new List<InnerNode>();
+    public IReadOnlyList<InnerNode> ReadOnlyListItems { get; set; } = new List<InnerNode>();
 }
 
 public sealed class InnerNode
