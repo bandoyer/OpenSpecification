@@ -106,6 +106,20 @@ public class ContextFactoryRepository_ContractTests(TestFactory factory) : Integ
     }
 
     [Fact]
+    public async Task AddRangeAsync_GivenAStagingFailure_DisposesTheContext_WithoutTheHook()
+    {
+        var repo = new AuditingRepository(_contextFactory);
+
+        // Two instances with one key: EF Core refuses to track the second before anything is saved.
+        var sut = () => repo.AddRangeAsync([new Country { Id = 80, Name = "a" }, new Country { Id = 80, Name = "b" }]);
+
+        await sut.Should().ThrowAsync<InvalidOperationException>();
+        repo.SavedOn.Should().BeEmpty();
+        _contextFactory.Made.Should().ContainSingle().Which.IsDisposed.Should().BeTrue();
+        (await DbContext.Countries.CountAsync()).Should().Be(0);
+    }
+
+    [Fact]
     public async Task BulkOperations_SendTheirSqlDirectly_WithoutTheHook()
     {
         await SeedAsync(new Country { Name = "seeded" });

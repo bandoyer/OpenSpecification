@@ -397,8 +397,9 @@ public abstract class ContextFactoryRepositoryBaseOfT<TEntity, TContext> : IRepo
     /// <summary>
     /// Saves the changes a write method staged on <paramref name="dbContext"/>, the context it created for that call.
     /// <c>AddAsync</c>, <c>AddRangeAsync</c>, <c>UpdateAsync</c>, <c>UpdateRangeAsync</c>, <c>DeleteAsync</c>, and both
-    /// <c>DeleteRangeAsync</c> overloads each call it once per call that creates a context, before disposing that context
-    /// (<c>UpdateRangeAsync</c> with no entities creates none and returns 0). <c>ExecuteDeleteAsync</c> and
+    /// <c>DeleteRangeAsync</c> overloads each call it once when they reach their save step, before disposing the context.
+    /// <c>UpdateRangeAsync</c> with no entities returns 0 without creating a context, and a failure while staging the
+    /// changes disposes the context without calling it. <c>ExecuteDeleteAsync</c> and
     /// <c>ExecuteUpdateAsync</c> send their SQL directly and don't call it. Override it to run code around each save, such
     /// as auditing; an exception it throws reaches the write's caller, and the context is still disposed.
     /// <para>
