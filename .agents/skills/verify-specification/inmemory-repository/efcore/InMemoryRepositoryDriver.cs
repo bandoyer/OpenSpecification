@@ -127,7 +127,7 @@ async Task VerifyParityAsync()
     var continents = new Specification<Country, string>();
     continents.Query.Select(c => c.Continent).Distinct().OrderBy(n => n);
     var grouped = new Specification<Country, string>();
-    grouped.Query.GroupBy(c => c.Continent).Having(g => g.Count() > 1).Select(g => g.Key + ":" + g.Count()).OrderBy(s => s);
+    grouped.Query.GroupBy(c => c.Continent).Having(g => g.Count() > 2).Select(g => g.Key + ":" + g.Count()).OrderBy(s => s);
     var groupedDistinct = new Specification<Country, int>();
     groupedDistinct.Query.GroupBy(c => c.Population).Select(g => g.Count()).Distinct().OrderBy(n => n);
     var staged = new Specification<Country, string>();

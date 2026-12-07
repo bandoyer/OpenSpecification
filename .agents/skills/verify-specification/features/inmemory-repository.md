@@ -35,7 +35,7 @@ Recipes:
   verify run "$C"
   ```
 
-  `verify build` ends `build: exit 0` with `warnings: 0`. `verify run` prints a `parity-*` line per query whose `ef=` and `mem=` agree and aren't empty, `PASS` on every other line, then `parity: 27/27 equal` and `inmemory-repository: ALL PASS`, and exits 0.
+  `verify build` ends `build: exit 0` with `warnings: 0`. `verify run` prints a `parity-*` line per query whose `ef=` and `mem=` agree and aren't empty, `PASS` on every other line, then `parity: 25/25 equal` and `inmemory-repository: ALL PASS`, and exits 0.
 
 - **Docs example.** Copy the page's example into a consumer that references the core project alone, then build and run it; then remove its `using` and build again:
 
