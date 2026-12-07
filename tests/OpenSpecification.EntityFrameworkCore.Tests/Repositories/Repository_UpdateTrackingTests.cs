@@ -423,4 +423,130 @@ public class Repository_UpdateTrackingTests(TestFactory factory) : IntegrationTe
         await using var fresh = new TestDbContext(_factory.DbContextOptions);
         (await fresh.Companies.AsNoTracking().SingleAsync(c => c.Id == seededCompany.Id)).Name.Should().Be("Acme");
     }
+
+    private sealed class Depot
+    {
+        public int Id { get; set; }
+        public string Name { get; set; } = string.Empty;
+        public DepotLocation Primary { get; set; } = new();
+        public DepotLocation? Backup { get; set; }
+    }
+
+    private sealed class DepotLocation
+    {
+        public string Aisle { get; set; } = string.Empty;
+        public DepotCoordinates Coordinates { get; set; } = new();
+    }
+
+    private sealed class DepotCoordinates
+    {
+        public int Row { get; set; }
+    }
+
+    private sealed class OwnedDbContext(DbContextOptions<OwnedDbContext> options) : DbContext(options)
+    {
+        public DbSet<Depot> Depots => Set<Depot>();
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        {
+            modelBuilder.Entity<Depot>().OwnsOne(d => d.Primary, o => o.OwnsOne(l => l.Coordinates));
+            modelBuilder.Entity<Depot>().OwnsOne(d => d.Backup, o => o.OwnsOne(l => l.Coordinates));
+        }
+    }
+
+    private sealed class DepotRepository(OwnedDbContext context) : RepositoryBase<Depot>(context);
+
+    private sealed class DepotFactoryRepository(IDbContextFactory<OwnedDbContext> contextFactory)
+        : ContextFactoryRepositoryBaseOfT<Depot, OwnedDbContext>(contextFactory);
+
+    private sealed class SimpleOwnedContextFactory(DbContextOptions<OwnedDbContext> options)
+        : IDbContextFactory<OwnedDbContext>
+    {
+        public OwnedDbContext CreateDbContext() => new(options);
+    }
+
+    [Fact]
+    public async Task DetachedAndTrackedUpdates_PersistOwnedOneNestedAndSharedTypeValueObjects()
+    {
+        var baseConn = new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(
+            DbContext.Database.GetConnectionString()!)
+        {
+            InitialCatalog = $"SpecOwnedUpdateTest_{Guid.NewGuid():N}",
+        };
+
+        var ownedOptions = new DbContextOptionsBuilder<OwnedDbContext>()
+            .UseSqlServer(baseConn.ConnectionString)
+            .Options;
+
+        await using (var setup = new OwnedDbContext(ownedOptions))
+        {
+            await setup.Database.EnsureCreatedAsync();
+            setup.Depots.AddRange(
+                new Depot { Name = "D1", Primary = new DepotLocation { Aisle = "A1", Coordinates = new() { Row = 1 } }, Backup = new DepotLocation { Aisle = "B1", Coordinates = new() { Row = 10 } } },
+                new Depot { Name = "D2", Primary = new DepotLocation { Aisle = "A2", Coordinates = new() { Row = 2 } }, Backup = null },
+                new Depot { Name = "D3", Primary = new DepotLocation { Aisle = "A3", Coordinates = new() { Row = 3 } }, Backup = null });
+            await setup.SaveChangesAsync();
+        }
+
+        try
+        {
+            List<Depot> detached;
+            await using (var reader = new OwnedDbContext(ownedOptions))
+            {
+                detached = await reader.Depots.AsNoTracking().OrderBy(d => d.Name).ToListAsync();
+            }
+
+            // Detached RepositoryBase<T> with nested + shared-CLR-type OwnsOne
+            detached[0].Name = "D1-Updated";
+            detached[0].Primary.Aisle = "A9";
+            detached[0].Primary.Coordinates.Row = 99;
+            detached[0].Backup!.Aisle = "B9";
+            detached[0].Backup!.Coordinates.Row = 90;
+
+            await using (var ctx = new OwnedDbContext(ownedOptions))
+            {
+                var repo = new DepotRepository(ctx);
+                (await repo.UpdateAsync(detached[0])).Should().BeGreaterThan(0);
+            }
+
+            // Detached ContextFactoryRepositoryBaseOfT with optional null OwnsOne
+            detached[1].Name = "D2-Updated";
+            detached[1].Primary.Aisle = "A8";
+            detached[1].Primary.Coordinates.Row = 88;
+            var factoryRepo = new DepotFactoryRepository(new SimpleOwnedContextFactory(ownedOptions));
+            (await factoryRepo.UpdateAsync(detached[1])).Should().BeGreaterThan(0);
+
+            // Tracked RepositoryBase<T> with AutoDetectChangesEnabled = false mutating owned property
+            await using (var ctx = new OwnedDbContext(ownedOptions))
+            {
+                ctx.ChangeTracker.AutoDetectChangesEnabled = false;
+                var repo = new DepotRepository(ctx);
+                var tracked = await ctx.Depots.SingleAsync(d => d.Name == "D3");
+                tracked.Primary.Aisle = "A7";
+                tracked.Primary.Coordinates.Row = 77;
+                (await repo.UpdateAsync(tracked)).Should().BeGreaterThan(0);
+            }
+
+            await using var verify = new OwnedDbContext(ownedOptions);
+            var rows = await verify.Depots.AsNoTracking().OrderBy(d => d.Id).ToListAsync();
+            rows[0].Name.Should().Be("D1-Updated");
+            rows[0].Primary.Aisle.Should().Be("A9");
+            rows[0].Primary.Coordinates.Row.Should().Be(99);
+            rows[0].Backup!.Aisle.Should().Be("B9");
+            rows[0].Backup!.Coordinates.Row.Should().Be(90);
+
+            rows[1].Name.Should().Be("D2-Updated");
+            rows[1].Primary.Aisle.Should().Be("A8");
+            rows[1].Primary.Coordinates.Row.Should().Be(88);
+            rows[1].Backup.Should().BeNull();
+
+            rows[2].Primary.Aisle.Should().Be("A7");
+            rows[2].Primary.Coordinates.Row.Should().Be(77);
+        }
+        finally
+        {
+            await using var teardown = new OwnedDbContext(ownedOptions);
+            await teardown.Database.EnsureDeletedAsync();
+        }
+    }
 }

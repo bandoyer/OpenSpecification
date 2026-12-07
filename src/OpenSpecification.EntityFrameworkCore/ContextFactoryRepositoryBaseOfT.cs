@@ -243,8 +243,9 @@ public abstract class ContextFactoryRepositoryBaseOfT<TEntity, TContext> : IRepo
     /// Updates the root <paramref name="entity"/> in the database using a fresh <typeparamref name="TContext"/> created
     /// and disposed for this call, without traversing navigation properties.
     /// <para>
-    /// Marks only the root entity <see cref="EntityState.Modified"/> (<c>dbContext.Entry(entity).State = EntityState.Modified</c>);
-    /// reachable reference and collection navigation entities are not attached or modified.
+    /// Marks only the root entity (and its <c>OwnsOne</c> owned references) <see cref="EntityState.Modified"/>
+    /// (<c>dbContext.Entry(entity).State = EntityState.Modified</c>); independent reference and collection navigation entities
+    /// are not attached or modified.
     /// </para>
     /// </summary>
     /// <param name="entity">The detached root entity to update.</param>
@@ -265,8 +266,9 @@ public abstract class ContextFactoryRepositoryBaseOfT<TEntity, TContext> : IRepo
     /// Updates the given detached root <paramref name="entities"/> in the database using a fresh <typeparamref name="TContext"/>
     /// created and disposed for this call, without traversing navigation properties.
     /// <para>
-    /// Marks only each root entity <see cref="EntityState.Modified"/> (<c>dbContext.Entry(entity).State = EntityState.Modified</c>);
-    /// reachable reference and collection navigation entities are not attached or modified.
+    /// Marks only each root entity (and its <c>OwnsOne</c> owned references) <see cref="EntityState.Modified"/>
+    /// (<c>dbContext.Entry(entity).State = EntityState.Modified</c>); independent reference and collection navigation entities
+    /// are not attached or modified.
     /// </para>
     /// </summary>
     /// <param name="entities">The detached root entities to update.</param>
@@ -341,8 +343,8 @@ public abstract class ContextFactoryRepositoryBaseOfT<TEntity, TContext> : IRepo
     public async Task<int> ExecuteDeleteAsync(ISpecification<TEntity> specification, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(specification);
-        BulkSpecificationGuard.EnsureEntitySpecification(specification);
         PostProcessingGuard.EnsureNotSet(specification, nameof(ExecuteDeleteAsync));
+        BulkSpecificationGuard.EnsureEntitySpecification(specification);
         await using var dbContext = _dbContextFactory.CreateDbContext();
         return await ApplySpecification(specification, dbContext).ExecuteDeleteAsync(cancellationToken);
     }
@@ -372,8 +374,8 @@ public abstract class ContextFactoryRepositoryBaseOfT<TEntity, TContext> : IRepo
     {
         ArgumentNullException.ThrowIfNull(specification);
         ArgumentNullException.ThrowIfNull(setPropertyCalls);
-        BulkSpecificationGuard.EnsureEntitySpecification(specification);
         PostProcessingGuard.EnsureNotSet(specification, nameof(ExecuteUpdateAsync));
+        BulkSpecificationGuard.EnsureEntitySpecification(specification);
         await using var dbContext = _dbContextFactory.CreateDbContext();
         return await ApplySpecification(specification, dbContext).ExecuteUpdateAsync(setPropertyCalls, cancellationToken);
     }

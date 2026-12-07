@@ -216,6 +216,17 @@ public class PostProcessingGuardTests
         nullSettings.Should().Throw<ArgumentNullException>();
         nullProjFilter.Should().Throw<ArgumentNullException>();
         nullProjSettings.Should().Throw<ArgumentNullException>();
+
+        var groupEntityPost = new NamedGroupByEntityPostSpec();
+        Action nullGroupSource = () => groupEntityPost.Evaluate(null!);
+        Action nullEvalSpec = () => InMemorySpecificationEvaluator.Default.Evaluate<Customer, string>([], null!);
+        Action nullEntitySource = () => spec.Evaluate(null!);
+        Action nullEntitySpec = () => InMemorySpecificationEvaluator.Default.Evaluate<Customer>([], null!);
+
+        nullGroupSource.Should().Throw<ArgumentNullException>().WithParameterName("source");
+        nullEvalSpec.Should().Throw<ArgumentNullException>().WithParameterName("specification");
+        nullEntitySource.Should().Throw<ArgumentNullException>().WithParameterName("source");
+        nullEntitySpec.Should().Throw<ArgumentNullException>().WithParameterName("specification");
     }
 
     [Fact]

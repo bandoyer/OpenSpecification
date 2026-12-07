@@ -170,7 +170,11 @@ public class PostProcessingActionFailFastTests(TestFactory factory) : Integratio
             (nameof(NamedCountryProjectionPostSpec), () => repo.PagedListAsync((ISpecification<Country>)projSpec, filter)),
             (nameof(HybridCountryProjectionPostSpec), () => repo.PagedListAsync((ISpecification<Country>)hybridUpcast, filter)),
             (nameof(NamedCountryPostSpec), () => repo.ExecuteDeleteAsync(entitySpec)),
+            (nameof(NamedCountryProjectionPostSpec), () => repo.ExecuteDeleteAsync((ISpecification<Country>)projSpec)),
+            (nameof(HybridCountryProjectionPostSpec), () => repo.ExecuteDeleteAsync((ISpecification<Country>)hybridUpcast)),
             (nameof(NamedCountryPostSpec), () => repo.ExecuteUpdateAsync(entitySpec, s => s.SetProperty(c => c.No, 99))),
+            (nameof(NamedCountryProjectionPostSpec), () => repo.ExecuteUpdateAsync((ISpecification<Country>)projSpec, s => s.SetProperty(c => c.No, 99))),
+            (nameof(HybridCountryProjectionPostSpec), () => repo.ExecuteUpdateAsync((ISpecification<Country>)hybridUpcast, s => s.SetProperty(c => c.No, 99))),
             (nameof(NamedCountryPostSpec), () => repo.DeleteRangeAsync(entitySpec)),
             (nameof(NamedCountryProjectionPostSpec), () => repo.DeleteRangeAsync((ISpecification<Country>)projSpec)),
             (nameof(CustomCountryProjectionPostSpec), () => repo.DeleteRangeAsync((ISpecification<Country>)customUpcast)),
@@ -236,7 +240,9 @@ public class PostProcessingActionFailFastTests(TestFactory factory) : Integratio
             (nameof(NamedCountryPostSpec), () => repo.PagedListAsync(entitySpec, filter)),
             (nameof(NamedCountryProjectionPostSpec), () => repo.PagedListAsync(projSpec, filter)),
             (nameof(NamedCountryPostSpec), () => repo.ExecuteDeleteAsync(entitySpec)),
+            (nameof(NamedCountryProjectionPostSpec), () => repo.ExecuteDeleteAsync((ISpecification<Country>)projSpec)),
             (nameof(NamedCountryPostSpec), () => repo.ExecuteUpdateAsync(entitySpec, s => s.SetProperty(c => c.No, 99))),
+            (nameof(NamedCountryProjectionPostSpec), () => repo.ExecuteUpdateAsync((ISpecification<Country>)projSpec, s => s.SetProperty(c => c.No, 99))),
             (nameof(NamedCountryPostSpec), () => repo.DeleteRangeAsync(entitySpec)),
             (nameof(CustomCountryProjectionPostSpec), () => repo.DeleteRangeAsync((ISpecification<Country>)customUpcast)),
             (nameof(HybridCountryProjectionPostSpec), () => repo.DeleteRangeAsync((ISpecification<Country>)hybridUpcast)),
@@ -296,7 +302,9 @@ public class PostProcessingActionFailFastTests(TestFactory factory) : Integratio
             (nameof(NamedCountryEntityOnProjectionPostSpec), () => context.Countries.ToPagedListAsync(entityOnProj, filter)),
             (nameof(HybridCountryProjectionPostSpec), () => context.Countries.ToPagedListAsync((ISpecification<Country>)hybridUpcast, filter)),
             (nameof(NamedCountryPostSpec), () => context.Countries.ExecuteDeleteAsync(entitySpec)),
+            (nameof(NamedCountryProjectionPostSpec), () => context.Countries.ExecuteDeleteAsync((ISpecification<Country>)projSpec)),
             (nameof(NamedCountryPostSpec), () => context.Countries.ExecuteUpdateAsync(entitySpec, s => s.SetProperty(c => c.No, 99))),
+            (nameof(NamedCountryProjectionPostSpec), () => context.Countries.ExecuteUpdateAsync((ISpecification<Country>)projSpec, s => s.SetProperty(c => c.No, 99))),
         };
 
         foreach (var (expectedSpec, call) in cases)

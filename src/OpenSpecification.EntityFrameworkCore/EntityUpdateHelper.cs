@@ -1,3 +1,5 @@
+using Microsoft.EntityFrameworkCore.ChangeTracking;
+
 namespace OpenSpecification.EntityFrameworkCore;
 
 internal static class EntityUpdateHelper
@@ -10,11 +12,13 @@ internal static class EntityUpdateHelper
         if (entry.State == EntityState.Detached)
         {
             entry.State = EntityState.Modified;
+            MarkOwnedReferencesModified(entry);
         }
         else if (!dbContext.ChangeTracker.AutoDetectChangesEnabled
             && entry.State is EntityState.Unchanged or EntityState.Modified)
         {
             entry.DetectChanges();
+            DetectChangesOnOwnedReferences(entry);
         }
     }
 
@@ -54,6 +58,40 @@ internal static class EntityUpdateHelper
         for (var i = 0; i < entities.Count; i++)
         {
             StageUpdate(dbContext, entities[i]);
+        }
+    }
+
+    private static void MarkOwnedReferencesModified(EntityEntry entry)
+    {
+        foreach (var reference in entry.References)
+        {
+            if (!reference.Metadata.TargetEntityType.IsOwned())
+            {
+                continue;
+            }
+
+            if (reference.TargetEntry is { State: EntityState.Detached } ownedEntry)
+            {
+                ownedEntry.State = EntityState.Modified;
+                MarkOwnedReferencesModified(ownedEntry);
+            }
+        }
+    }
+
+    private static void DetectChangesOnOwnedReferences(EntityEntry entry)
+    {
+        foreach (var reference in entry.References)
+        {
+            if (!reference.Metadata.TargetEntityType.IsOwned())
+            {
+                continue;
+            }
+
+            if (reference.TargetEntry is { State: EntityState.Unchanged or EntityState.Modified } ownedEntry)
+            {
+                ownedEntry.DetectChanges();
+                DetectChangesOnOwnedReferences(ownedEntry);
+            }
         }
     }
 }

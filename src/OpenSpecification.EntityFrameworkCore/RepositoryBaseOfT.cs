@@ -52,9 +52,9 @@ public abstract class RepositoryBase<T> : IRepositoryBase<T> where T : class
     /// <para>
     /// If <paramref name="entity"/> is already tracked by <see cref="DbContext"/>, its existing change-tracker state is
     /// preserved so only modified properties are written (unchanged entities send no SQL, and <see cref="EntityState.Added"/>
-    /// entities remain <see cref="EntityState.Added"/>). If <paramref name="entity"/> is detached, only the root entity is
-    /// marked <see cref="EntityState.Modified"/> (<c>DbContext.Entry(entity).State = EntityState.Modified</c>); reachable
-    /// navigation entities are not attached or modified.
+    /// entities remain <see cref="EntityState.Added"/>). If <paramref name="entity"/> is detached, only the root entity
+    /// (and its <c>OwnsOne</c> owned references) is marked <see cref="EntityState.Modified"/>
+    /// (<c>DbContext.Entry(entity).State = EntityState.Modified</c>); independent navigation entities are not attached or modified.
     /// </para>
     /// </summary>
     /// <param name="entity">The entity to update.</param>
@@ -76,9 +76,9 @@ public abstract class RepositoryBase<T> : IRepositoryBase<T> where T : class
     /// Updates the given entities in the database without forcing whole-graph tracking.
     /// <para>
     /// For each entity, if it is already tracked by <see cref="DbContext"/>, its existing change-tracker state is preserved
-    /// so only modified properties are written; if it is detached, only the root entity is marked
-    /// <see cref="EntityState.Modified"/> (<c>DbContext.Entry(entity).State = EntityState.Modified</c>) without attaching
-    /// or modifying reachable navigation entities.
+    /// so only modified properties are written; if it is detached, only the root entity (and its <c>OwnsOne</c> owned references)
+    /// is marked <see cref="EntityState.Modified"/> (<c>DbContext.Entry(entity).State = EntityState.Modified</c>) without attaching
+    /// or modifying independent navigation entities.
     /// </para>
     /// </summary>
     /// <param name="entities">The entities to update.</param>
@@ -152,8 +152,8 @@ public abstract class RepositoryBase<T> : IRepositoryBase<T> where T : class
     public virtual async Task<int> ExecuteDeleteAsync(ISpecification<T> specification, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(specification);
-        BulkSpecificationGuard.EnsureEntitySpecification(specification);
         PostProcessingGuard.EnsureNotSet(specification, nameof(ExecuteDeleteAsync));
+        BulkSpecificationGuard.EnsureEntitySpecification(specification);
         return await ApplySpecification(specification).ExecuteDeleteAsync(cancellationToken);
     }
 
@@ -183,8 +183,8 @@ public abstract class RepositoryBase<T> : IRepositoryBase<T> where T : class
     {
         ArgumentNullException.ThrowIfNull(specification);
         ArgumentNullException.ThrowIfNull(setPropertyCalls);
-        BulkSpecificationGuard.EnsureEntitySpecification(specification);
         PostProcessingGuard.EnsureNotSet(specification, nameof(ExecuteUpdateAsync));
+        BulkSpecificationGuard.EnsureEntitySpecification(specification);
         return await ApplySpecification(specification).ExecuteUpdateAsync(setPropertyCalls, cancellationToken);
     }
 

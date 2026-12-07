@@ -55,13 +55,29 @@ internal static class PostProcessingGuard
             "Remove PostProcessingAction from the specification, or use ListAsync, ToListAsync, ToEnumerableAsync, or Evaluate instead.");
     }
 
+    internal static bool HasProjectionInterface<T>(ISpecification<T> specification)
+    {
+        if (specification.GetType() == typeof(Specification<T>))
+        {
+            return false;
+        }
+
+        foreach (var iface in specification.GetType().GetInterfaces())
+        {
+            if (IsProjectionInterfaceFor<T>(iface))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private static bool HasCustomProjectionPostProcessingAction<T>(ISpecification<T> specification)
     {
         foreach (var iface in specification.GetType().GetInterfaces())
         {
-            if (iface.IsGenericType
-                && iface.GetGenericTypeDefinition() == typeof(ISpecification<,>)
-                && iface.GetGenericArguments()[0] == typeof(T))
+            if (IsProjectionInterfaceFor<T>(iface))
             {
                 var property = iface.GetProperty(nameof(ISpecification<T>.PostProcessingAction));
                 if (property?.GetValue(specification) is not null)
@@ -73,6 +89,11 @@ internal static class PostProcessingGuard
 
         return false;
     }
+
+    private static bool IsProjectionInterfaceFor<T>(Type iface)
+        => iface.IsGenericType
+            && iface.GetGenericTypeDefinition() == typeof(ISpecification<,>)
+            && iface.GetGenericArguments()[0] == typeof(T);
 
     private static string FormatTypeName(Type type)
     {

@@ -47,6 +47,9 @@ public class InMemorySpecificationEvaluator : IInMemorySpecificationEvaluator
     /// <inheritdoc/>
     public virtual IEnumerable<TResult> Evaluate<T, TResult>(IEnumerable<T> source, ISpecification<T, TResult> specification)
     {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(specification);
+
         if (GroupByHelper.GetPlan(specification) is { } groupByPlan)
         {
             PostProcessingGuard.EnsureEntityActionNotSet(specification, nameof(Evaluate));
@@ -99,6 +102,9 @@ public class InMemorySpecificationEvaluator : IInMemorySpecificationEvaluator
     /// <inheritdoc/>
     public virtual IEnumerable<T> Evaluate<T>(IEnumerable<T> source, ISpecification<T> specification)
     {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(specification);
+
         source = EvaluateStage(source, specification, SpecificationEvaluationStage.Full);
 
         return specification.PostProcessingAction is null

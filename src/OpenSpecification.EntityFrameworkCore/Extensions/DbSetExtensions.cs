@@ -317,8 +317,8 @@ public static class DbSetExtensions
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(specification);
-        BulkSpecificationGuard.EnsureEntitySpecification(specification);
         PostProcessingGuard.EnsureNotSet(specification, nameof(ExecuteDeleteAsync));
+        BulkSpecificationGuard.EnsureEntitySpecification(specification);
         return await SpecificationEvaluator.Default.GetQuery(source, specification).ExecuteDeleteAsync(cancellationToken);
     }
 
@@ -351,8 +351,8 @@ public static class DbSetExtensions
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(specification);
         ArgumentNullException.ThrowIfNull(setPropertyCalls);
-        BulkSpecificationGuard.EnsureEntitySpecification(specification);
         PostProcessingGuard.EnsureNotSet(specification, nameof(ExecuteUpdateAsync));
+        BulkSpecificationGuard.EnsureEntitySpecification(specification);
         return await SpecificationEvaluator.Default.GetQuery(source, specification).ExecuteUpdateAsync(setPropertyCalls, cancellationToken);
     }
 
