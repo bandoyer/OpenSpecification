@@ -30,6 +30,9 @@ public class InMemoryRepository<[DynamicallyAccessedMembers(DynamicallyAccessedM
     // write, and a write that fails leaves the saved entities as they were.
     private List<T> _entities;
 
+    // What queries read: a read-only view, so a PostProcessingAction that changes the list it's given can't change the store.
+    private IReadOnlyList<T> Saved => _entities.AsReadOnly();
+
     /// <summary>
     /// Initializes a repository holding <paramref name="seed"/>.
     /// </summary>
@@ -64,7 +67,7 @@ public class InMemoryRepository<[DynamicallyAccessedMembers(DynamicallyAccessedM
     public virtual async Task<T> AddAsync(T entity, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(entity);
-        await WriteAsync(1, entities => entities.Add(entity));
+        await WriteAsync(1, entities => entities.Add(entity), cancellationToken);
         return entity;
     }
 
@@ -72,7 +75,7 @@ public class InMemoryRepository<[DynamicallyAccessedMembers(DynamicallyAccessedM
     public virtual async Task<IEnumerable<T>> AddRangeAsync(IEnumerable<T> entities, CancellationToken cancellationToken = default)
     {
         var added = ToListOrThrow(entities);
-        await WriteAsync(added.Count, saved => saved.AddRange(added));
+        await WriteAsync(added.Count, saved => saved.AddRange(added), cancellationToken);
         return added;
     }
 
@@ -81,7 +84,7 @@ public class InMemoryRepository<[DynamicallyAccessedMembers(DynamicallyAccessedM
     public virtual Task<int> UpdateAsync(T entity, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(entity);
-        return WriteAsync(1, saved => saved[IndexOf(saved, entity, "update")] = entity);
+        return WriteAsync(1, saved => saved[IndexOf(saved, entity, "update")] = entity, cancellationToken);
     }
 
     /// <inheritdoc/>
@@ -95,7 +98,7 @@ public class InMemoryRepository<[DynamicallyAccessedMembers(DynamicallyAccessedM
             {
                 saved[IndexOf(saved, entity, "update")] = entity;
             }
-        });
+        }, cancellationToken);
     }
 
     /// <inheritdoc/>
@@ -103,7 +106,7 @@ public class InMemoryRepository<[DynamicallyAccessedMembers(DynamicallyAccessedM
     public virtual Task<int> DeleteAsync(T entity, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(entity);
-        return WriteAsync(1, saved => saved.RemoveAt(IndexOf(saved, entity, "delete")));
+        return WriteAsync(1, saved => saved.RemoveAt(IndexOf(saved, entity, "delete")), cancellationToken);
     }
 
     /// <inheritdoc/>
@@ -117,7 +120,7 @@ public class InMemoryRepository<[DynamicallyAccessedMembers(DynamicallyAccessedM
             {
                 saved.RemoveAt(IndexOf(saved, entity, "delete"));
             }
-        });
+        }, cancellationToken);
     }
 
     /// <inheritdoc/>
@@ -126,7 +129,7 @@ public class InMemoryRepository<[DynamicallyAccessedMembers(DynamicallyAccessedM
     {
         ArgumentNullException.ThrowIfNull(specification);
         PostProcessingGuard.EnsureNotSet(specification, nameof(DeleteRangeAsync));
-        return DeleteRangeAsync(_evaluator.Evaluate(_entities, specification).ToList(), cancellationToken);
+        return DeleteRangeAsync(_evaluator.Evaluate(Saved, specification).ToList(), cancellationToken);
     }
 
     /// <inheritdoc/>
@@ -136,8 +139,17 @@ public class InMemoryRepository<[DynamicallyAccessedMembers(DynamicallyAccessedM
         PostProcessingGuard.EnsureNotSet(specification, nameof(ExecuteDeleteAsync));
         BulkSpecificationGuard.EnsureEntitySpecification(specification);
 
-        var deleted = _evaluator.Evaluate(_entities, specification).ToHashSet(ReferenceEqualityComparer.Instance);
-        Commit([saved => saved.RemoveAll(deleted.Contains)]);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        // One removal per evaluated entity, so Take(n) removes n entries even when an instance is stored twice.
+        var deleted = _evaluator.Evaluate(Saved, specification).ToList();
+        Commit([saved =>
+        {
+            foreach (var entity in deleted)
+            {
+                saved.RemoveAt(saved.FindIndex(stored => ReferenceEquals(stored, entity)));
+            }
+        }]);
         return Task.FromResult(deleted.Count);
     }
 
@@ -149,6 +161,7 @@ public class InMemoryRepository<[DynamicallyAccessedMembers(DynamicallyAccessedM
     /// <exception cref="InvalidOperationException">If a staged update or delete names an entity the repository doesn't hold.</exception>
     public virtual Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         Commit(_pendingWrites);
         var entries = _pendingEntries;
         _pendingWrites.Clear();
@@ -171,14 +184,14 @@ public class InMemoryRepository<[DynamicallyAccessedMembers(DynamicallyAccessedM
     public virtual Task<T?> FirstOrDefaultAsync(ISpecification<T> specification, CancellationToken cancellationToken = default)
     {
         PostProcessingGuard.EnsureNotSet(specification, nameof(FirstOrDefaultAsync));
-        return Task.FromResult(_evaluator.Evaluate(_entities, specification).FirstOrDefault());
+        return Task.FromResult(_evaluator.Evaluate(Saved, specification).FirstOrDefault());
     }
 
     /// <inheritdoc/>
     public virtual Task<TResult?> FirstOrDefaultAsync<TResult>(ISpecification<T, TResult> specification, CancellationToken cancellationToken = default)
     {
         PostProcessingGuard.EnsureNotSet(specification, nameof(FirstOrDefaultAsync));
-        return Task.FromResult(_evaluator.Evaluate(_entities, specification).FirstOrDefault());
+        return Task.FromResult(_evaluator.Evaluate(Saved, specification).FirstOrDefault());
     }
 
     /// <inheritdoc/>
@@ -186,7 +199,7 @@ public class InMemoryRepository<[DynamicallyAccessedMembers(DynamicallyAccessedM
     public virtual Task<T?> SingleOrDefaultAsync(ISpecification<T> specification, CancellationToken cancellationToken = default)
     {
         PostProcessingGuard.EnsureNotSet(specification, nameof(SingleOrDefaultAsync));
-        return Task.FromResult(_evaluator.Evaluate(_entities, specification).SingleOrDefault());
+        return Task.FromResult(_evaluator.Evaluate(Saved, specification).SingleOrDefault());
     }
 
     /// <inheritdoc/>
@@ -194,7 +207,7 @@ public class InMemoryRepository<[DynamicallyAccessedMembers(DynamicallyAccessedM
     public virtual Task<TResult?> SingleOrDefaultAsync<TResult>(ISpecification<T, TResult> specification, CancellationToken cancellationToken = default)
     {
         PostProcessingGuard.EnsureNotSet(specification, nameof(SingleOrDefaultAsync));
-        return Task.FromResult(_evaluator.Evaluate(_entities, specification).SingleOrDefault());
+        return Task.FromResult(_evaluator.Evaluate(Saved, specification).SingleOrDefault());
     }
 
     /// <inheritdoc/>
@@ -203,20 +216,20 @@ public class InMemoryRepository<[DynamicallyAccessedMembers(DynamicallyAccessedM
 
     /// <inheritdoc/>
     public virtual Task<List<T>> ListAsync(ISpecification<T> specification, CancellationToken cancellationToken = default)
-        => Task.FromResult(_evaluator.Evaluate(_entities, specification).ToList());
+        => Task.FromResult(_evaluator.Evaluate(Saved, specification).ToList());
 
     /// <inheritdoc/>
     public virtual Task<List<TResult>> ListAsync<TResult>(ISpecification<T, TResult> specification, CancellationToken cancellationToken = default)
     {
         PostProcessingGuard.EnsureEntityActionNotSet(specification, nameof(ListAsync));
-        return Task.FromResult(_evaluator.Evaluate(_entities, specification).ToList());
+        return Task.FromResult(_evaluator.Evaluate(Saved, specification).ToList());
     }
 
     /// <inheritdoc/>
     public virtual Task<int> CountAsync(ISpecification<T> specification, CancellationToken cancellationToken = default)
     {
         PostProcessingGuard.EnsureNotSet(specification, nameof(CountAsync));
-        return Task.FromResult(_evaluator.EvaluateCriteria(_entities, specification).Count());
+        return Task.FromResult(_evaluator.EvaluateCriteria(Saved, specification).Count());
     }
 
     /// <inheritdoc/>
@@ -227,14 +240,14 @@ public class InMemoryRepository<[DynamicallyAccessedMembers(DynamicallyAccessedM
     public virtual Task<int> CountAsync<TResult>(ISpecification<T, TResult> specification, CancellationToken cancellationToken = default)
     {
         PostProcessingGuard.EnsureNotSet(specification, nameof(CountAsync));
-        return Task.FromResult(_evaluator.CountProjected(_entities, specification));
+        return Task.FromResult(_evaluator.CountProjected(Saved, specification));
     }
 
     /// <inheritdoc/>
     public virtual Task<bool> AnyAsync(ISpecification<T> specification, CancellationToken cancellationToken = default)
     {
         PostProcessingGuard.EnsureNotSet(specification, nameof(AnyAsync));
-        return Task.FromResult(_evaluator.EvaluateCriteria(_entities, specification).Any());
+        return Task.FromResult(_evaluator.EvaluateCriteria(Saved, specification).Any());
     }
 
     /// <inheritdoc/>
@@ -245,7 +258,7 @@ public class InMemoryRepository<[DynamicallyAccessedMembers(DynamicallyAccessedM
     public virtual Task<bool> AnyAsync<TResult>(ISpecification<T, TResult> specification, CancellationToken cancellationToken = default)
     {
         PostProcessingGuard.EnsureNotSet(specification, nameof(AnyAsync));
-        return Task.FromResult(_evaluator.CountProjected(_entities, specification) > 0);
+        return Task.FromResult(_evaluator.AnyProjected(Saved, specification));
     }
 
     /// <inheritdoc/>
@@ -253,7 +266,7 @@ public class InMemoryRepository<[DynamicallyAccessedMembers(DynamicallyAccessedM
     public virtual Task<PagedResult<T>> PagedListAsync(ISpecification<T> specification, IPagingFilter filter, CancellationToken cancellationToken = default)
     {
         specification.EnsurePageable(filter, PaginationSettings, nameof(PagedListAsync));
-        return Task.FromResult(_evaluator.EvaluatePaged(_entities, specification, filter, PaginationSettings));
+        return Task.FromResult(_evaluator.EvaluatePaged(Saved, specification, filter, PaginationSettings));
     }
 
     /// <inheritdoc/>
@@ -261,25 +274,27 @@ public class InMemoryRepository<[DynamicallyAccessedMembers(DynamicallyAccessedM
     public virtual Task<PagedResult<TResult>> PagedListAsync<TResult>(ISpecification<T, TResult> specification, IPagingFilter filter, CancellationToken cancellationToken = default)
     {
         specification.EnsurePageable(filter, PaginationSettings, nameof(PagedListAsync));
-        return Task.FromResult(_evaluator.EvaluatePaged(_entities, specification, filter, PaginationSettings));
+        return Task.FromResult(_evaluator.EvaluatePaged(Saved, specification, filter, PaginationSettings));
     }
 
     /// <inheritdoc/>
     public virtual IAsyncEnumerable<T> AsAsyncEnumerable(ISpecification<T> specification)
     {
         PostProcessingGuard.EnsureNotSet(specification, nameof(AsAsyncEnumerable));
-        return _evaluator.Evaluate(_entities, specification).ToAsyncEnumerable();
+        return _evaluator.Evaluate(Saved, specification).ToAsyncEnumerable();
     }
 
     /// <inheritdoc/>
     public virtual IAsyncEnumerable<TResult> AsAsyncEnumerable<TResult>(ISpecification<T, TResult> specification)
     {
         PostProcessingGuard.EnsureNotSet(specification, nameof(AsAsyncEnumerable));
-        return _evaluator.Evaluate(_entities, specification).ToAsyncEnumerable();
+        return _evaluator.Evaluate(Saved, specification).ToAsyncEnumerable();
     }
 
-    private Task<int> WriteAsync(int entries, Action<List<T>> write)
+    private Task<int> WriteAsync(int entries, Action<List<T>> write, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         if (!AutoSaveChanges)
         {
             _pendingWrites.Add(write);

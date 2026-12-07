@@ -56,7 +56,7 @@ public class MarkCustomerPaidHandler(IRepositoryBase<Order> orders, IUnitOfWork 
 }
 ```
 
-The test seeds the repository, runs the handler, and reads the result back through a specification. With `AutoSaveChanges = false`, writes wait for `SaveChangesAsync` as they do on an EF Core repository over a shared `DbContext`, so the test also fails if the handler forgets to save:
+The test seeds the repository, runs the handler, and reads the result back through a specification. With `AutoSaveChanges = false`, writes wait for `SaveChangesAsync` as they do on an EF Core repository over a shared `DbContext`. This handler changes orders the repository already holds, though, and the repository stores those instances, so its changes show even without a save (see [How it differs from a database](#how-it-differs-from-a-database)). A test catches a missing save when the handler adds, deletes, or updates with a new instance:
 
 ```csharp
 using OpenSpecification.Testing;
@@ -121,10 +121,10 @@ order 1 paid True
 
 ## How it differs from a database
 
-- It stores the instances you give it, without copying them, so a change to a stored instance shows in the next query even before `UpdateAsync`.
+- It stores the instances you give it, without copying them, so a change to a stored instance shows in the next query even before `UpdateAsync` or `SaveChangesAsync`.
 - It doesn't generate keys: set them on the entities you add.
 - `Include`, `AsNoTracking`, `IgnoreQueryFilters`, `TagWith` and the other EF Core features do nothing: navigations hold what you put in them, and there are no query filters.
-- `Where` and ordering compare strings as .NET does, ordinal and case-sensitive, where SQL Server's default collation ignores case. `Search` ignores case in both.
+- `Where` and ordering compare strings as .NET does: `==` is ordinal and case-sensitive, and `OrderBy` uses the current culture's comparer, where SQL Server uses its collation, which by default ignores case. `Search` ignores case in both.
 - It isn't thread-safe. Use one repository per test.
 
 Test what the database itself decides, such as collation, generated keys, constraints and query filters, with an integration test against a real database.

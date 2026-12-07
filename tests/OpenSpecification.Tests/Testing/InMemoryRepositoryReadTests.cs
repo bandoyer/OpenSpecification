@@ -170,6 +170,19 @@ public class InMemoryRepositoryReadTests
     }
 
     [Fact]
+    public async Task ProjectionCountAndAnyAsync_DontRunASelectsSelector()
+    {
+        var throws = new Specification<City, int>();
+        throws.Query.Select(c => 10 / (c.Population - c.Population));
+        var distinctThrows = new Specification<City, int>();
+        distinctThrows.Query.Select(c => 10 / (c.Population - c.Population)).Distinct();
+
+        (await Repository.CountAsync(throws)).Should().Be(5);
+        (await Repository.AnyAsync(throws)).Should().BeTrue();
+        (await Repository.AnyAsync(distinctThrows)).Should().BeTrue();
+    }
+
+    [Fact]
     public async Task PagedListAsync_ReturnsTheRequestedPage_WithItsDetails()
     {
         var spec = new Specification<City>();

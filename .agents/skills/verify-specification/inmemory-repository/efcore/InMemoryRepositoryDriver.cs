@@ -190,13 +190,13 @@ async Task VerifyUnitOfWorkAsync()
     var iceland = rows.Single(c => c.Name == "iceland");
     var writes = $"add {(await staged.AddAsync(new Country { Id = 100, Name = "fiji", Continent = "oceania" })).Name}, update {await staged.UpdateAsync(renamedPeru)}, delete {await staged.DeleteAsync(iceland)}";
     Check("uow-staged-add-returns-entity-update-delete-return-0", writes, "add fiji, update 0, delete 0");
-    Check("uow-staged-invisible", $"count {await staged.CountAsync()}, fiji {(await staged.GetByIdAsync(100))?.Name ?? "<null>"}, peru {(await staged.GetByIdAsync(peru.Id))!.Name}, iceland {(await staged.GetByIdAsync(iceland.Id))?.Name ?? "<null>"}", "count 7, fiji <null>, peru peru, iceland iceland");
+    Check("uow-staged-invisible", $"list {Rows(await staged.ListAsync())}, count {await staged.CountAsync()}, fiji {(await staged.GetByIdAsync(100))?.Name ?? "<null>"}, peru {(await staged.GetByIdAsync(peru.Id))!.Name}, iceland {(await staged.GetByIdAsync(iceland.Id))?.Name ?? "<null>"}", "list [norway, albania, peru, chile, kenya, iceland, ghana], count 7, fiji <null>, peru peru, iceland iceland");
     Check("uow-save-returns-staged-count", (await staged.SaveChangesAsync()).ToString(), "3");
-    Check("uow-saved-visible", $"count {await staged.CountAsync()}, fiji {(await staged.GetByIdAsync(100))?.Name ?? "<null>"}, peru {(await staged.GetByIdAsync(peru.Id))!.Name}, iceland {(await staged.GetByIdAsync(iceland.Id))?.Name ?? "<null>"}", "count 7, fiji fiji, peru peru2, iceland <null>");
+    Check("uow-saved-visible", $"list {Rows(await staged.ListAsync())}, count {await staged.CountAsync()}, fiji {(await staged.GetByIdAsync(100))?.Name ?? "<null>"}, peru {(await staged.GetByIdAsync(peru.Id))!.Name}, iceland {(await staged.GetByIdAsync(iceland.Id))?.Name ?? "<null>"}", "list [norway, albania, peru2, chile, kenya, ghana, fiji], count 7, fiji fiji, peru peru2, iceland <null>");
 
     var auto = new InMemoryRepository<Country>(rows);
-    var autoWrites = $"update {await auto.UpdateAsync(renamedPeru)}, delete {await auto.DeleteAsync(iceland)}, count {await auto.CountAsync()}, peru {(await auto.GetByIdAsync(peru.Id))!.Name}";
-    Check("uow-default-saves-at-once", autoWrites, "update 1, delete 1, count 6, peru peru2");
+    var autoWrites = $"add {(await auto.AddAsync(new Country { Id = 100, Name = \"fiji\", Continent = \"oceania\" })).Name}, update {await auto.UpdateAsync(renamedPeru)}, delete {await auto.DeleteAsync(iceland)}, list {Rows(await auto.ListAsync())}, fiji {(await auto.GetByIdAsync(100))?.Name ?? \"<null>\"}";
+    Check("uow-default-saves-at-once", autoWrites, "add fiji, update 1, delete 1, list [norway, albania, peru2, chile, kenya, ghana, fiji], fiji fiji");
 
     var bulk = new InMemoryRepository<Country>(rows) { AutoSaveChanges = false };
     var europe = new Specification<Country>();
@@ -217,7 +217,7 @@ async Task VerifyKeysAsync()
     Check("key-selector", (await bySelector.GetByIdAsync("a1"))?.Label ?? "<null>", "first");
     var noKeyOutcome = await Outcome(() => noKey.GetByIdAsync("a1"));
     Console.WriteLine($"key-none: {noKeyOutcome}");
-    Check("key-none-names-keyselector", noKeyOutcome.StartsWith("InvalidOperationException") && noKeyOutcome.Contains("keySelector") ? "yes" : noKeyOutcome, "yes");
+    Check("key-none-names-keyselector", noKeyOutcome.StartsWith("InvalidOperationException") && noKeyOutcome.Contains("keySelector") ? $"yes, count {await noKey.CountAsync()}" : noKeyOutcome, "yes, count 1");
 }
 
 async Task VerifyFailuresAsync()
@@ -251,6 +251,9 @@ async Task VerifyFailuresAsync()
         ("failure-postprocessing-projected-first", () => repo.FirstOrDefaultAsync(projectedPost), "NotSupportedException"),
         ("failure-postprocessing-projected-count", () => repo.CountAsync(projectedPost), "NotSupportedException"),
         ("failure-postprocessing-projected-paged", () => repo.PagedListAsync(projectedPost, filter), "NotSupportedException"),
+        ("failure-postprocessing-projected-single", () => repo.SingleOrDefaultAsync(projectedPost), "NotSupportedException"),
+        ("failure-postprocessing-projected-any", () => repo.AnyAsync(projectedPost), "NotSupportedException"),
+        ("failure-postprocessing-projected-async-enumerable", () => Task.FromResult(repo.AsAsyncEnumerable(projectedPost)), "NotSupportedException"),
         ("failure-single-two-matches", () => repo.SingleOrDefaultAsync(europe), "InvalidOperationException"),
         ("failure-paged-with-take", () => repo.PagedListAsync(taken, filter), "ArgumentException"),
         ("failure-update-never-added", () => repo.UpdateAsync(new Country { Id = 999, Name = "atlantis" }), "InvalidOperationException"),

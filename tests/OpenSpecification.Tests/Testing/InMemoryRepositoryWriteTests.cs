@@ -1,3 +1,4 @@
+using System.Threading;
 using System.Threading.Tasks;
 using OpenSpecification.Paging;
 using OpenSpecification.Testing;
@@ -188,6 +189,54 @@ public class InMemoryRepositoryWriteTests
         await FluentActions.Awaiting(() => repository.ExecuteDeleteAsync(null!)).Should().ThrowAsync<ArgumentNullException>();
 
         (await repository.CountAsync()).Should().Be(5);
+    }
+
+    [Fact]
+    public async Task ListAsync_LeavesTheStoreAlone_WhenAPostProcessingActionChangesTheListItIsGiven()
+    {
+        var repository = new InMemoryRepository<City>(Cities());
+        var clears = new Specification<City>();
+        clears.Query.PostProcessingAction(cities =>
+        {
+            if (cities is IList<City> { IsReadOnly: false } list) list.Clear();
+            return [];
+        });
+
+        (await repository.ListAsync(clears)).Should().BeEmpty();
+
+        (await repository.CountAsync()).Should().Be(5);
+    }
+
+    [Fact]
+    public async Task Writes_ThrowAndChangeNothing_GivenACanceledToken()
+    {
+        var canceled = new CancellationToken(true);
+        var repository = new InMemoryRepository<City>(Cities());
+        var staged = new InMemoryRepository<City>(Cities()) { AutoSaveChanges = false };
+        await staged.DeleteAsync((await staged.GetByIdAsync(1))!);
+
+        await FluentActions.Awaiting(() => repository.ExecuteDeleteAsync(new Specification<City>(), canceled)).Should().ThrowAsync<OperationCanceledException>();
+        await FluentActions.Awaiting(() => repository.AddAsync(NewCity(6, "Bodo"), canceled)).Should().ThrowAsync<OperationCanceledException>();
+        await FluentActions.Awaiting(() => repository.DeleteRangeAsync(Named("Oslo"), canceled)).Should().ThrowAsync<OperationCanceledException>();
+        await FluentActions.Awaiting(() => staged.SaveChangesAsync(canceled)).Should().ThrowAsync<OperationCanceledException>();
+
+        (await repository.CountAsync()).Should().Be(5);
+        (await staged.CountAsync()).Should().Be(5);
+        (await staged.SaveChangesAsync()).Should().Be(1);
+        (await staged.CountAsync()).Should().Be(4);
+    }
+
+    [Fact]
+    public async Task ExecuteDeleteAsync_RemovesOneEntryPerMatch_WhenAnInstanceIsStoredTwice()
+    {
+        var tag = new Tag { Code = "a1" };
+        var repository = new InMemoryRepository<Tag>([tag, tag]);
+        var first = new Specification<Tag>();
+        first.Query.Take(1);
+
+        (await repository.ExecuteDeleteAsync(first)).Should().Be(1);
+
+        (await repository.CountAsync()).Should().Be(1);
     }
 
     [Fact]
