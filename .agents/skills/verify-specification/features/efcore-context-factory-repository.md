@@ -20,7 +20,7 @@ Each ID is a label the EF Core consumer prints. An `async-enumerable` line lists
 
 - Register a context factory, such as with `AddDbContextFactory<TContext>()`, and derive a repository from `ContextFactoryRepositoryBaseOfT<TEntity, TContext>`.
 - Call `AsAsyncEnumerable(spec)` and read it with `await foreach`, with or without `.WithCancellation(token)`.
-- Call `SingleOrDefaultAsync(spec)` with a `SingleResultSpecification<T>` or a `SingleResultSpecification<T, TResult>`, or `FirstOrDefaultAsync(spec)`.
+- Call `SingleOrDefaultAsync(spec)` with a `Specification<T>` or a `Specification<T, TResult>` (or `SingleResultSpecification<T>` on pre-v11 trees), or `FirstOrDefaultAsync(spec)`.
 
 ## Driving it with verify
 

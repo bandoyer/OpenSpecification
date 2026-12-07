@@ -121,7 +121,7 @@ static class OrderResultDriver
 
         var selectMem = selectSpec.Evaluate(memSource).ToList();
 
-        var singleSpec = new SingleResultSpecification<Product, string>();
+        var singleSpec = new Specification<Product, string>();
         singleSpec.Query
             .Where(p => p.Category == "Cat-4")
             .Distinct()

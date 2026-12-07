@@ -6,7 +6,7 @@
 // - THENBY_WITHOUT_GROUPRESULT_ORDERBY / THENBYDESC_WITHOUT_GROUPRESULT_ORDERBY:
 //   ThenBy/ThenByDescending are unreachable on IGroupedResultSpecificationBuilder without post-select OrderBy/OrderByDescending.
 // - THENBY_AFTER_GROUPRESULT_DISTINCT / THENBY_AFTER_GROUPRESULT_SKIP / THENBY_AFTER_GROUPRESULT_TAKE /
-//   THENBY_AFTER_GROUPRESULT_POSTPROCESSING / THENBY_AFTER_GROUPRESULT_ENABLECACHE / THENBY_AFTER_GROUPRESULT_WITHCACHEKEY:
+//   THENBY_AFTER_GROUPRESULT_POSTPROCESSING:
 //   post-select non-ordering methods strip IOrderedGroupedResultSpecificationBuilder<T, TResult> back to IGroupedResultSpecificationBuilder<T, TResult>.
 using OpenSpecification;
 
@@ -51,7 +51,5 @@ static class OrderResultCompileChecks
         _ = orderedGroupResult.Skip(1).ThenBy(r => r.Name); // THENBY_AFTER_GROUPRESULT_SKIP
         _ = orderedGroupResult.Take(1).ThenBy(r => r.Name); // THENBY_AFTER_GROUPRESULT_TAKE
         _ = orderedGroupResult.PostProcessingAction(x => x).ThenBy(r => r.Name); // THENBY_AFTER_GROUPRESULT_POSTPROCESSING
-        _ = orderedGroupResult.EnableCache("k").ThenBy(r => r.Name); // THENBY_AFTER_GROUPRESULT_ENABLECACHE
-        _ = orderedGroupResult.WithCacheKey("k").ThenBy(r => r.Name); // THENBY_AFTER_GROUPRESULT_WITHCACHEKEY
     }
 }

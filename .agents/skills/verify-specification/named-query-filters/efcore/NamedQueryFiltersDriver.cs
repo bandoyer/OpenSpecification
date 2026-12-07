@@ -380,7 +380,7 @@ sealed class UnnamedItem
     public bool IsDeleted { get; set; }
 }
 
-sealed class SingleDeletedItemSpec : SingleResultSpecification<TenantItem>
+sealed class SingleDeletedItemSpec : Specification<TenantItem>
 {
     public SingleDeletedItemSpec(string code)
     {
@@ -410,8 +410,6 @@ class PlainCustomSpec : ISpecification<TenantItem>
     public int Skip => -1;
     public Func<IEnumerable<TenantItem>, IEnumerable<TenantItem>>? PostProcessingAction => null;
     public IEnumerable<string> QueryTags => [];
-    public bool CacheEnabled => false;
-    public string? CacheKey => null;
     public bool AsTracking => false;
     public bool AsNoTracking => false;
     public bool AsSplitQuery => false;

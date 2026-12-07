@@ -1,20 +1,19 @@
 # Builder chain isolation
 
-Since #78, each `Include`/`ThenInclude` and `OrderBy`/`ThenBy` builder handle carries its own immutable discard flag instead of sharing `[ThreadStatic] Specification<T>.IsChainDiscarded`. Interleaving builder handles, calling `EnableCache`/`WithCacheKey`, or continuing a saved handle on another thread neither emits orphan `ThenInclude`/`ThenBy` entries nor drops active continuations.
+Since #78, each `Include`/`ThenInclude` and `OrderBy`/`ThenBy` builder handle carries its own immutable discard flag instead of sharing a static field. Interleaving builder handles or continuing a saved handle on another thread neither emits orphan `ThenInclude`/`ThenBy` entries nor drops active continuations. (In v11/#127, the unused 10.x `Specification<T>.IsChainDiscarded` compatibility field and `EnableCache`/`WithCacheKey` were removed.)
 
 ## Sub-features
 
 - `orphan-include-via-orderby`: `Include(..., false)` followed by `OrderBy(..., true)` then `ThenInclude(...)` emits no include expressions and lists rows without throwing.
-- `orphan-orderby-via-cache`: `OrderBy(..., false)` followed by `EnableCache(..., true)` then `ThenBy(...).ThenBy(...)` emits no order expressions and runs both SQL listing and in-memory `Evaluate` without throwing `ArgumentNullException`.
+- `orphan-orderby-via-include`: `OrderBy(..., false)` followed by `Include(..., true)` then `ThenBy(...).ThenBy(...)` emits no order expressions and runs both SQL listing and in-memory `Evaluate` without throwing `ArgumentNullException`.
 - `drop-include-via-orderby`: `Include(..., true)` followed by `OrderBy(..., false)` then `ThenInclude(...)` keeps both `Include` and `ThenInclude`, loading two navigation levels from SQL Server.
-- `drop-orderby-via-cache`: `OrderBy(..., true)` followed by `EnableCache(..., false)` then `ThenByDescending(...)` preserves the secondary descending order in SQL results.
+- `drop-orderby-via-include`: `OrderBy(..., true)` followed by `Include(..., false)` then `ThenByDescending(...)` preserves the secondary descending order in SQL results.
 - `thread-hop-discarded-include`: `Include(..., false)` continued by `ThenInclude(...)` on a fresh thread emits no orphan `ThenInclude`.
-- `thread-hop-active-include`: `Include(..., true)` continued by `ThenInclude(...)` on a fresh thread whose `[ThreadStatic]` was dirtied by a false `Include` still loads both navigation levels.
-- `compat-field`: `Specification<T>.IsChainDiscarded` remains a `public static bool` field marked `[Obsolete]`.
+- `thread-hop-active-include`: `Include(..., true)` continued by `ThenInclude(...)` on a fresh thread whose discard state was dirtied by a false `Include` still loads both navigation levels.
 
 ## How to get to it (user POV)
 
-- Build a `Specification<T>` where `Include`/`OrderBy` handles are saved and continued after other builder calls (`OrderBy`, `Include`, `EnableCache`, `WithCacheKey`) or across an `await` thread hop, then execute it through EF Core `RepositoryBase<T>`.
+- Build a `Specification<T>` where `Include`/`OrderBy` handles are saved and continued after other builder calls (`OrderBy`, `Include`) or across an `await` thread hop, then execute it through EF Core `RepositoryBase<T>`.
 
 ## Driving it with verify
 
@@ -37,12 +36,11 @@ Preconditions:
   | Label | Expected result |
   |---|---|
   | `orphan-include-via-orderby` | `includes=0; rows=[Alpha:0/0, Beta:0/0]` |
-  | `orphan-orderby-via-cache` | `orders=0; sqlCount=2; memCount=2` |
+  | `orphan-orderby-via-include` | `orders=0; sqlCount=2; memCount=2` |
   | `drop-include-via-orderby` | `includes=2; rows=[Alpha:2/4, Beta:2/4]` |
-  | `drop-orderby-via-cache` | `orders=2; names=[A4, A3, A2, A1, B4, B3, B2, B1]` |
+  | `drop-orderby-via-include` | `orders=2; names=[A4, A3, A2, A1, B4, B3, B2, B1]` |
   | `thread-hop-discarded-include` | `includes=0; rows=[Alpha:0/0, Beta:0/0]` |
   | `thread-hop-active-include` | `includes=2; rows=[Alpha:2/4, Beta:2/4]` |
-  | `compat-field` | `present=True; public=True; static=True; type=Boolean; obsolete=True` |
 
 - **Existing queries.** Drive the default EF Core consumer on `$B` and `$T` and `diff` their `verify run` outputs, checking both hold rows.
 

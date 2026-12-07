@@ -1,7 +1,7 @@
 // Drives #99, #100, #101, and #96's GroupBy support through the EF Core provider and In-Memory evaluator:
 // single-key and composite-key grouped projections, 2-argument GroupBy(keySelector, resultSelector) shorthand,
 // Having, strongly typed OrderBy/ThenBy, group Skip/Take, post-group Distinct, grouped PagedListAsync/ToPagedListAsync,
-// PostProcessingAction (list-only), EnableCache/WithCacheKey, builder/evaluator conflict validation,
+// PostProcessingAction (list-only), builder/evaluator conflict validation,
 // WithProjectionOf cloning, custom evaluator inheritance, IsSatisfiedBy/upcast criteria-only behavior,
 // and 10.x contract checks.
 using System.Data.Common;
@@ -149,7 +149,7 @@ static class GroupByDriver
                 Sum = g.Sum(p => p.Price),
             });
 
-        var singleGroupSpec = new SingleResultSpecification<Product, CategorySummary>();
+        var singleGroupSpec = new Specification<Product, CategorySummary>();
         singleGroupSpec.Query
             .Where(p => p.Company!.Name == "Beta" && p.Category == "Cat-1")
             .GroupBy(p => p.Category)
@@ -706,36 +706,12 @@ static class GroupByDriver
 
     private static async Task RunPostProcessingAndCache(DbContextOptions<GroupByContext> options)
     {
-        var spec = new SingleResultSpecification<Product, string>();
+        var spec = new Specification<Product, string>();
         spec.Query
             .Where(p => p.Company!.Name == "Beta" && p.Category == "Cat-1")
             .GroupBy(p => p.Category)
             .Select(g => g.Key)
-            .PostProcessingAction(items => items.Select(x => $"POST:{x}"))
-            .EnableCache("GroupedCat", "Beta", 1);
-
-        var condCacheFalse = new Specification<Product, string>();
-        condCacheFalse.Query
-            .GroupBy(p => p.Category)
-            .Select(g => g.Key)
-            .EnableCache("Ignored", false, "X")
-            .WithCacheKey("AlsoIgnored", false);
-
-        var withKeySpec = new Specification<Product, string>();
-        withKeySpec.Query
-            .GroupBy(p => p.Category)
-            .Select(g => g.Key)
-            .WithCacheKey("CustomKey");
-
-        var emptyKeyThrows = ThrowsArgument(() =>
-        {
-            var s = new Specification<Product, string>();
-            s.Query.GroupBy(p => p.Category).Select(g => g.Key).EnableCache("");
-        }) && ThrowsArgument(() =>
-        {
-            var s = new Specification<Product, string>();
-            s.Query.GroupBy(p => p.Category).Select(g => g.Key).WithCacheKey("");
-        });
+            .PostProcessingAction(items => items.Select(x => $"POST:{x}"));
 
         await using var db = new GroupByContext(options);
         var repo = new ProductRepository(db);
@@ -750,7 +726,7 @@ static class GroupByDriver
         var streamItems = new List<string>();
         await foreach (var item in repo.AsAsyncEnumerable(spec)) streamItems.Add(item);
 
-        Console.WriteLine($"postprocessing-and-cache: list={listItem}; dbSetList={dbSetListItem}; dbSetEnum={dbSetEnumItem}; mem={memItem}; first={firstItem}; single={singleItem}; stream={streamItems.Single()}; cache={spec.CacheKey}/{spec.CacheEnabled}; withKey={withKeySpec.CacheKey}; condFalse={condCacheFalse.CacheEnabled}; emptyThrows={emptyKeyThrows}");
+        Console.WriteLine($"postprocessing: list={listItem}; dbSetList={dbSetListItem}; dbSetEnum={dbSetEnumItem}; mem={memItem}; first={firstItem}; single={singleItem}; stream={streamItems.Single()}");
     }
 
     private static async Task RunValidationAndConflicts(DbContextOptions<GroupByContext> options, SqlCaptureInterceptor sqlLog)
@@ -891,7 +867,7 @@ static class GroupByDriver
                     Avg = g.Average(p => p.Price),
                 });
 
-        var singleGroupSpec = new SingleResultSpecification<Product, CategorySummary>();
+        var singleGroupSpec = new Specification<Product, CategorySummary>();
         singleGroupSpec.Query
             .Where(p => p.Company!.Name == "Beta" && p.Category == "Cat-1")
             .GroupBy(
@@ -925,17 +901,11 @@ static class GroupByDriver
             .GroupBy(p => new { CompanyName = p.Company!.Name, p.Category }, g => g.Count())
             .Distinct();
 
-        var postCacheSpec = new SingleResultSpecification<Product, string>();
-        var postCacheBuilder = postCacheSpec.Query
+        var postSpec = new Specification<Product, string>();
+        var postBuilder = postSpec.Query
             .Where(p => p.Company!.Name == "Beta" && p.Category == "Cat-1")
             .GroupBy(p => p.Category, g => g.Key)
-            .PostProcessingAction(items => items.Select(x => $"POST:{x}"))
-            .EnableCache("ShorthandCat", "Beta", 1);
-
-        var withKeySpec = new Specification<Product, string>();
-        withKeySpec.Query
-            .GroupBy(p => p.Category, g => g.Key)
-            .WithCacheKey("ShorthandKey");
+            .PostProcessingAction(items => items.Select(x => $"POST:{x}"));
 
         var sourceAlpha = new Specification<Product>();
         sourceAlpha.Query.Where(p => p.Company!.Name == "Alpha");
@@ -1025,22 +995,20 @@ static class GroupByDriver
         var memDto = dtoCompositeSpec.Evaluate(activeEntities).OrderBy(x => x.CompanyName, StringComparer.Ordinal).ThenBy(x => x.Category, StringComparer.Ordinal).ToList();
 
         var postStream = new List<string>();
-        await foreach (var item in repo.AsAsyncEnumerable(postCacheSpec)) postStream.Add(item);
+        await foreach (var item in repo.AsAsyncEnumerable(postSpec)) postStream.Add(item);
         var postChainOk = distinctResultBuilder.Specification == distinctSliceSpec
-            && postCacheBuilder.Specification == postCacheSpec
-            && postCacheBuilder is not ISpecificationBuilder<Product, string>
-            && postCacheBuilder is not IGroupedSpecificationBuilder<Product, string, string>
+            && postBuilder.Specification == postSpec
+            && postBuilder is not ISpecificationBuilder<Product, string>
+            && postBuilder is not IGroupedSpecificationBuilder<Product, string, string>
             && (await repo.ListAsync(distinctOnlySpec)).OrderBy(x => x).SequenceEqual([1, 2])
             && (await repo.ListAsync(plainSkipSpec)).Count == 3
             && plainSkipSpec.Evaluate(activeEntities).Count() == 3
             && (await repo.ListAsync(distinctSliceSpec)).Count == 1
             && distinctSliceSpec.Evaluate(activeEntities).Count() == 1
-            && (await repo.ListAsync(postCacheSpec)).Single() == "POST:Cat-1"
-            && (await repo.FirstOrDefaultAsync(postCacheSpec)) == "Cat-1"
-            && (await repo.SingleOrDefaultAsync(postCacheSpec)) == "Cat-1"
-            && postStream.Single() == "Cat-1"
-            && postCacheSpec.CacheKey == "ShorthandCat-Beta-1" && postCacheSpec.CacheEnabled
-            && withKeySpec.CacheKey == "ShorthandKey" && withKeySpec.CacheEnabled;
+            && (await repo.ListAsync(postSpec)).Single() == "POST:Cat-1"
+            && (await repo.FirstOrDefaultAsync(postSpec)) == "Cat-1"
+            && (await repo.SingleOrDefaultAsync(postSpec)) == "Cat-1"
+            && postStream.Single() == "Cat-1";
 
         var composedSql = (await repo.ListAsync(composedSpec)).OrderBy(x => x.Category, StringComparer.Ordinal).ToList();
         var composedMem = composedSpec.Evaluate(activeEntities).OrderBy(x => x.Category, StringComparer.Ordinal).ToList();

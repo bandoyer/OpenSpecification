@@ -4,7 +4,7 @@ A developer builds a specification through its `Query` property, which `Specific
 
 ## Sub-features
 
-- `query-on-classes`: the consumer's specs read `Query` through `Specification<T>`, `Specification<T, TResult>`, `SingleResultSpecification<T>` and `SingleResultSpecification<T, TResult>`, and build.
+- `query-on-classes`: the consumer's specs read `Query` through `Specification<T>` and `Specification<T, TResult>`, and build.
 - `query-through-interface`: reading `Query` through `ISpecification<Company>` or `ISpecification<Company, string>` fails with CS1061.
 - `specification-without-query`: a class that implements `ISpecification<Company>` with every member except `Query` builds.
 - `explicit-query`: implementing `Query` explicitly, as `ISpecification<Company>.Query`, fails with CS0539.
