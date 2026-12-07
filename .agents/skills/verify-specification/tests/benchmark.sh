@@ -84,8 +84,8 @@ else
     fail "a results folder the helper didn't make: exit $status, output: ${out//$'\n'/ | }"
 fi
 
-# Compare mode, with the tree's IncludeEvaluator.cs as the base's file to compile in.
-echo "Evaluators/IncludeEvaluator.cs" > "$WORKLOAD/base-files"
+# Compare mode, with the tree's AsNoTrackingEvaluator.cs as the base's file to compile in.
+echo "Evaluators/AsNoTrackingEvaluator.cs" > "$WORKLOAD/base-files"
 COMPARED=$WORKLOAD/compare-$(basename "$TREE")-$(basename "$TREE")
 SAME_PROCESS=$SAVED/order-evaluator-same-process-report-github.md
 compare() {
@@ -113,7 +113,7 @@ BRANCH_LIBRARY=$("$V" library "$TREE")
 check_copy() {
     local case=$1 base=$2 base_library copy problems= names name
     base_library=$("$V" library "$base")
-    copy=$SCRATCH/consumers/compare-$(basename "$base")-$(basename "$TREE")/MergeBase/Evaluators/IncludeEvaluator.cs
+    copy=$SCRATCH/consumers/compare-$(basename "$base")-$(basename "$TREE")/MergeBase/Evaluators/AsNoTrackingEvaluator.cs
     grep -q $'\xEF\xBB\xBF' "$copy" && problems+=" a byte order mark;"
     grep -q '^global using ' "$copy" && problems+=" a global using;"
     names=$(grep -o 'global using [A-Za-z0-9_.]*;' "$base/src/$base_library.EntityFrameworkCore/GlobalUsings.cs" | sed 's/^global using //; s/;$//')
@@ -127,7 +127,7 @@ check_copy() {
     if [[ -z $problems ]]; then
         pass "$case"
     else
-        fail "$case: the copy of the base's IncludeEvaluator.cs has$problems"
+        fail "$case: the copy of the base's AsNoTrackingEvaluator.cs has$problems"
     fi
 }
 check_copy "compare copies the base's file in with the provider's usings, in the namespace MergeBase" "$TREE"

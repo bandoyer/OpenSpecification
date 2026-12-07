@@ -51,8 +51,8 @@ public virtual async Task<List<T>> ListAsync(
 
 Only the methods that return a list apply `PostProcessingAction`. Each one passes the rows the query returns to the delegate.
 
-- `ListAsync` on `RepositoryBase<T>` in both providers, and on the EF Core provider's `ContextFactoryRepositoryBase<TEntity, TContext>`.
-- `ToListAsync` and `ToEnumerableAsync` on a `DbSet<T>`, from each provider's `DbSetExtensions`.
+- `ListAsync` on `RepositoryBase<T>` and `ContextFactoryRepositoryBaseOfT<TEntity, TContext>`.
+- `ToListAsync` and `ToEnumerableAsync` on a `DbSet<T>`, from `DbSetExtensions`.
 - `InMemorySpecificationEvaluator.Evaluate`, which `Specification<T>.Evaluate` calls.
 
 These methods ignore it, on the repositories and on a `DbSet<T>`:

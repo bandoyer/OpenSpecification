@@ -610,7 +610,7 @@ cmd_benchmark() {
 }
 
 # Times the merge base's code against the branch's in one process, so both see the same JIT and machine load. The
-# files <folder>/base-files lists, as paths in the EF Core provider such as Evaluators/IncludeEvaluator.cs, come from the
+# files <folder>/base-files lists, as paths in the EF Core provider such as Evaluators/AsNoTrackingEvaluator.cs, come from the
 # base tree, in the namespace MergeBase. The provider the workload references is the branch tree's, so a base from before
 # #47 has its library's name, Ardalis.Specification, replaced with the branch's in each copy.
 cmd_compare() {
