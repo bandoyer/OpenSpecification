@@ -1,39 +1,76 @@
 ﻿namespace OpenSpecification;
 
 /// <summary>
-/// Encapsulates data needed to perform sorting.
+/// Encapsulates strongly typed data needed to perform sorting, without boxing value-type keys.
 /// </summary>
 /// <typeparam name="T">Type of the entity to apply sort on.</typeparam>
-public class OrderExpressionInfo<T>
+public abstract class OrderExpressionInfo<T>
 {
-    private Func<T, object?>? _keySelectorFunc;
-
     /// <summary>
-    /// Creates instance of <see cref="OrderExpressionInfo{T}" />.
+    /// A function to extract a key from an element. Its <see cref="LambdaExpression.ReturnType"/> is the key's type.
     /// </summary>
-    /// <param name="keySelector">A function to extract a key from an element.</param>
-    /// <param name="orderType">Whether to (subsequently) sort ascending or descending.</param>
-    /// <exception cref="ArgumentNullException">If <paramref name="keySelector"/> is null.</exception>
-    public OrderExpressionInfo(Expression<Func<T, object?>> keySelector, OrderTypeEnum orderType)
-    {
-        _ = keySelector ?? throw new ArgumentNullException(nameof(keySelector));
-
-        KeySelector = keySelector;
-        OrderType = orderType;
-    }
-
-    /// <summary>
-    /// A function to extract a key from an element.
-    /// </summary>
-    public Expression<Func<T, object?>> KeySelector { get; }
+    public abstract LambdaExpression KeySelector { get; }
 
     /// <summary>
     /// Whether to (subsequently) sort ascending or descending.
     /// </summary>
     public OrderTypeEnum OrderType { get; }
 
+    private protected OrderExpressionInfo(OrderTypeEnum orderType)
+    {
+        OrderType = orderType;
+    }
+
     /// <summary>
-    /// Compiled <see cref="KeySelector" />.
+    /// Creates a strongly typed sort step for <typeparamref name="T"/>.
     /// </summary>
-    public Func<T, object?> KeySelectorFunc => _keySelectorFunc ??= KeySelector.Compile();
+    /// <typeparam name="TKey">The type of the key returned by <paramref name="keySelector"/>.</typeparam>
+    /// <param name="keySelector">A function to extract a key from an element.</param>
+    /// <param name="orderType">Whether to (subsequently) sort ascending or descending.</param>
+    /// <returns>A strongly typed sort step.</returns>
+    /// <exception cref="ArgumentNullException">If <paramref name="keySelector"/> is <see langword="null"/>.</exception>
+    public static OrderExpressionInfo<T> Create<TKey>(Expression<Func<T, TKey>> keySelector, OrderTypeEnum orderType)
+        => new TypedOrderExpressionInfo<TKey>(keySelector, orderType);
+
+    internal abstract IOrderedQueryable<T> ApplyPrimary(IQueryable<T> source);
+    internal abstract IOrderedQueryable<T> ApplyThen(IOrderedQueryable<T> source);
+    internal abstract IOrderedEnumerable<T> ApplyPrimary(IEnumerable<T> source);
+    internal abstract IOrderedEnumerable<T> ApplyThen(IOrderedEnumerable<T> source);
+
+    private sealed class TypedOrderExpressionInfo<TKey> : OrderExpressionInfo<T>
+    {
+        private readonly Expression<Func<T, TKey>> _keySelector;
+        private Func<T, TKey>? _keySelectorFunc;
+
+        public TypedOrderExpressionInfo(Expression<Func<T, TKey>> keySelector, OrderTypeEnum orderType)
+            : base(orderType)
+        {
+            ArgumentNullException.ThrowIfNull(keySelector);
+            _keySelector = keySelector;
+        }
+
+        public override LambdaExpression KeySelector => _keySelector;
+
+        private Func<T, TKey> KeySelectorFunc => _keySelectorFunc ??= _keySelector.Compile();
+
+        internal override IOrderedQueryable<T> ApplyPrimary(IQueryable<T> source)
+            => OrderType == OrderTypeEnum.OrderByDescending
+                ? source.OrderByDescending(_keySelector)
+                : source.OrderBy(_keySelector);
+
+        internal override IOrderedQueryable<T> ApplyThen(IOrderedQueryable<T> source)
+            => OrderType == OrderTypeEnum.ThenByDescending
+                ? source.ThenByDescending(_keySelector)
+                : source.ThenBy(_keySelector);
+
+        internal override IOrderedEnumerable<T> ApplyPrimary(IEnumerable<T> source)
+            => OrderType == OrderTypeEnum.OrderByDescending
+                ? source.OrderByDescending(KeySelectorFunc)
+                : source.OrderBy(KeySelectorFunc);
+
+        internal override IOrderedEnumerable<T> ApplyThen(IOrderedEnumerable<T> source)
+            => OrderType == OrderTypeEnum.ThenByDescending
+                ? source.ThenByDescending(KeySelectorFunc)
+                : source.ThenBy(KeySelectorFunc);
+    }
 }

@@ -40,4 +40,22 @@ public class OrderEvaluatorTests(TestFactory factory) : IntegrationTest(factory)
 
         actual.Should().Be(expected);
     }
+
+    [Fact]
+    public void QueryExpressionsMatch_GivenValueTypeKeys()
+    {
+        var spec = new Specification<Store>();
+        spec.Query
+            .OrderByDescending(x => x.CompanyId)
+                .ThenBy(x => x.Id);
+
+        var actual = _evaluator.GetQuery(DbContext.Stores, spec);
+
+        var expected = DbContext.Stores
+            .OrderByDescending(x => x.CompanyId)
+                .ThenBy(x => x.Id);
+
+        actual.Expression.ToString().Should().Be(expected.Expression.ToString());
+        actual.ToQueryString().Should().Be(expected.ToQueryString());
+    }
 }

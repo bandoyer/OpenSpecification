@@ -84,7 +84,7 @@ public class OrderEvaluatorTests
         List<Customer> expected = [new(3), new(1), new(2), new(5), new(4)];
 
         var spec = new Specification<Customer>();
-        var expr = new OrderExpressionInfo<Customer>(x => x.Id, OrderTypeEnum.ThenBy);
+        var expr = OrderExpressionInfo<Customer>.Create(x => x.Id, OrderTypeEnum.ThenBy);
         spec.Add(expr);
 
         Assert(spec, input, expected);
@@ -154,6 +154,39 @@ public class OrderEvaluatorTests
         var spec = new Specification<Customer>();
 
         Assert(spec, input, expected);
+    }
+
+    [Fact]
+    public void GetQuery_AddsNoConvertToObject_GivenValueTypeKeys()
+    {
+        List<Customer> input = [new(3, "c"), new(1, "b"), new(1, "a")];
+
+        var spec = new Specification<Customer>();
+        spec.Query
+            .OrderBy(x => x.Id)
+            .ThenByDescending(x => x.Id);
+
+        var query = _evaluator.GetQuery(input.AsQueryable(), spec);
+
+        ObjectConvertFinder.Find(query.Expression).Should().BeFalse();
+    }
+
+    private sealed class ObjectConvertFinder : ExpressionVisitor
+    {
+        private bool _found;
+
+        public static bool Find(Expression expression)
+        {
+            var finder = new ObjectConvertFinder();
+            finder.Visit(expression);
+            return finder._found;
+        }
+
+        protected override Expression VisitUnary(UnaryExpression node)
+        {
+            _found |= node.NodeType is ExpressionType.Convert or ExpressionType.ConvertChecked && node.Type == typeof(object);
+            return base.VisitUnary(node);
+        }
     }
 
     private static void Assert<T>(Specification<T> spec, List<T> input, List<T> expected) where T : class
