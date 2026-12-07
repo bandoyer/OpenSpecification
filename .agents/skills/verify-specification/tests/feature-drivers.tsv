@@ -28,3 +28,4 @@ v11-removals-efcore	replace	v11-removals/efcore,v11-removals/probes	-	HEAD
 specification-without-query	overlay	consumer-snippets/SpecificationWithoutQuery.cs	-	HEAD,94a3f00
 typed-entity-ordering-efcore	replace	typed-entity-ordering/efcore	-	HEAD
 typed-entity-ordering-baseline	replace	typed-entity-ordering/baseline	-	HEAD,3952457
+unit-of-work-split-efcore	replace	unit-of-work-split/efcore	-	HEAD
