@@ -363,11 +363,11 @@ async Task VerifyApplyCriteriaAsync()
         && composed1.SearchCriterias.Select(s => s.SearchGroup).SequenceEqual([1, 2]),
         $"ef=[{string.Join(",", ef1)}], groups=[{string.Join(",", composed1.SearchCriterias.Select(s => s.SearchGroup))}]");
 
-    // 2+-Search with distinct groups
+    // 2+-Search with distinct groups: (Name LIKE 'A%' OR Name LIKE 'B%') AND Code LIKE '%1' AND Name LIKE '%l%' -> Alpha
     var multiSearch = new Specification<CatalogItem>();
     multiSearch.Query
-        .Search(x => x.Name, "%A%", 5)
-        .Search(x => x.Name, "%B%", 5)
+        .Search(x => x.Name, "A%", 5)
+        .Search(x => x.Name, "B%", 5)
         .Search(x => x.Code, "%1", 9);
     var composedMulti = new Specification<CatalogItem>();
     composedMulti.Query.Search(x => x.Name, "%l%", 3).ApplyCriteria(multiSearch).OrderBy(x => x.Name);
@@ -391,9 +391,9 @@ async Task VerifyApplyCriteriaAsync()
     // Custom ISpecification<T>
     var customCriteria = new CustomCriteriaSpec(
         [new WhereExpressionInfo<CatalogItem>(x => x.Group == 1)],
-        [new SearchExpressionInfo<CatalogItem>(x => x.Name, "%h%", 7)]);
+        [new SearchExpressionInfo<CatalogItem>(x => x.Name, "Ch%", 7)]);
     var composedCustom = new Specification<CatalogItem>();
-    composedCustom.Query.ApplyCriteria(customCriteria);
+    composedCustom.Query.ApplyCriteria(customCriteria).OrderBy(x => x.Name);
     var efCustom = (await repo.ListAsync(composedCustom)).Select(x => x.Name).ToArray();
     Check("apply-custom-spec",
         efCustom.SequenceEqual(["Charlie"]) && composedCustom.SearchCriterias.Select(s => s.SearchGroup).SequenceEqual([2]),
