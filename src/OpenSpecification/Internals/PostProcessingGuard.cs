@@ -22,23 +22,10 @@ internal static class PostProcessingGuard
                 ThrowUnsupported(specification, operationName);
             }
 
-            if (concrete.IsProjection)
+            if (concrete.IsExactBuiltInType)
             {
                 return;
             }
-
-            var concreteType = concrete.GetType();
-            if (concreteType == typeof(Specification<T>))
-            {
-                return;
-            }
-
-            if (ProjectionTypeCache<T>.HasCustomProjectionPostProcessingAction(specification, concreteType))
-            {
-                ThrowUnsupported(specification, operationName);
-            }
-
-            return;
         }
 
         if (ProjectionTypeCache<T>.HasCustomProjectionPostProcessingAction(specification, specification.GetType()))
@@ -144,21 +131,33 @@ internal static class ProjectionTypeCache<T>
         Justification = "ISpecification<,>.PostProcessingAction is preserved by DynamicDependency on this method.")]
     private static Entry InspectType(Type specType)
     {
+        var builtInResultType = FindBuiltInProjectionResultType(specType);
         List<PropertyInfo>? properties = null;
         var hasProjectionInterface = false;
 
         foreach (var iface in specType.GetInterfaces())
         {
             if (iface.IsGenericType
-                && iface.GetGenericTypeDefinition() == typeof(ISpecification<,>)
-                && iface.GetGenericArguments()[0] == typeof(T))
+                && iface.GetGenericTypeDefinition() == typeof(ISpecification<,>))
             {
-                hasProjectionInterface = true;
-                var property = iface.GetProperty(nameof(ISpecification<T>.PostProcessingAction));
-                if (property is not null)
+                var args = iface.GetGenericArguments();
+                if (args[0] == typeof(T))
                 {
-                    properties ??= [];
-                    properties.Add(property);
+                    hasProjectionInterface = true;
+
+                    // Specification<T, TBuiltInResult>.HasPostProcessingAction already checks
+                    // ((ISpecification<T, TBuiltInResult>)this).PostProcessingAction directly without reflection.
+                    if (args[1] == builtInResultType)
+                    {
+                        continue;
+                    }
+
+                    var property = iface.GetProperty(nameof(ISpecification<T>.PostProcessingAction));
+                    if (property is not null)
+                    {
+                        properties ??= [];
+                        properties.Add(property);
+                    }
                 }
             }
         }
@@ -166,5 +165,22 @@ internal static class ProjectionTypeCache<T>
         return hasProjectionInterface
             ? new Entry(true, properties is null ? [] : [.. properties])
             : Entry.NotProjection;
+    }
+
+    private static Type? FindBuiltInProjectionResultType(Type specType)
+    {
+        for (var current = specType; current is not null && current != typeof(Specification<T>); current = current.BaseType)
+        {
+            if (current.IsGenericType && current.GetGenericTypeDefinition() == typeof(Specification<,>))
+            {
+                var args = current.GetGenericArguments();
+                if (args[0] == typeof(T))
+                {
+                    return args[1];
+                }
+            }
+        }
+
+        return null;
     }
 }

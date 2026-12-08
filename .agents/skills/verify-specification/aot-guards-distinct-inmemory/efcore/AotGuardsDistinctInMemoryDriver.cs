@@ -163,6 +163,8 @@ async Task VerifyGuardsParityAsync()
     var namedEntityPost = new NamedEntityPostSpec();
     var namedProjOk = new NamedProjectionSpec();
     var namedProjPost = new NamedProjectionPostSpec();
+    var reimplProjPost = new ReimplementedProjectionPostSpec();
+    var dualProjPost = new DoubleProjectionPostSpec();
     var customProjPost = new CustomProjectionPostSpec();
     var hybridProjPost = new HybridProjectionPostSpec(isDistinct: false, hasProjectionPostProcessing: true);
     var hybridProjNoPost = new HybridProjectionPostSpec(isDistinct: false, hasProjectionPostProcessing: false);
@@ -191,6 +193,8 @@ async Task VerifyGuardsParityAsync()
 
     AssertEvaluatePagedThrows("guard-evalpaged-named-entity-post", namedEntityPost, nameof(NamedEntityPostSpec));
     AssertEvaluatePagedThrows("guard-evalpaged-upcast-named-proj-post", namedProjPost, nameof(NamedProjectionPostSpec));
+    AssertEvaluatePagedThrows("guard-evalpaged-upcast-reimpl-proj-post", reimplProjPost, nameof(ReimplementedProjectionPostSpec));
+    AssertEvaluatePagedThrows("guard-evalpaged-upcast-dual-proj-post", dualProjPost, nameof(DoubleProjectionPostSpec));
     AssertEvaluatePagedThrows("guard-evalpaged-upcast-custom-proj-post", customProjPost, nameof(CustomProjectionPostSpec));
     AssertEvaluatePagedThrows("guard-evalpaged-upcast-hybrid-proj-post", hybridProjPost, nameof(HybridProjectionPostSpec));
 
@@ -231,6 +235,8 @@ async Task VerifyGuardsParityAsync()
     await AssertThrowsZeroSqlAsync("guard-inmem-count-hybrid-post", () => memRepo.CountAsync((ISpecification<Customer>)hybridProjPost), nameof(HybridProjectionPostSpec), false);
     await AssertThrowsZeroSqlAsync("guard-inmem-any-custom-post", () => memRepo.AnyAsync((ISpecification<Customer>)customProjPost), nameof(CustomProjectionPostSpec), false);
     await AssertThrowsZeroSqlAsync("guard-inmem-first-upcast-proj-post", () => memRepo.FirstOrDefaultAsync((ISpecification<Customer>)namedProjPost), nameof(NamedProjectionPostSpec), false);
+    await AssertThrowsZeroSqlAsync("guard-inmem-count-reimpl-proj-post", () => memRepo.CountAsync((ISpecification<Customer>)reimplProjPost), nameof(ReimplementedProjectionPostSpec), false);
+    await AssertThrowsZeroSqlAsync("guard-inmem-count-dual-proj-post", () => memRepo.CountAsync((ISpecification<Customer>)dualProjPost), nameof(DoubleProjectionPostSpec), false);
     await AssertThrowsZeroSqlAsync("guard-inmem-bulk-delete-hybrid-nopost", () => memRepo.DeleteRangeAsync((ISpecification<Customer>)hybridProjNoPost), nameof(HybridProjectionPostSpec), false);
     await AssertThrowsZeroSqlAsync("guard-inmem-bulk-execdelete-named-proj", () => memRepo.ExecuteDeleteAsync((ISpecification<Customer>)namedProjOk), nameof(NamedProjectionSpec), false);
     Check("guard-inmem-no-deletions-after-rejected-bulk", (await memRepo.CountAsync()) == 1, $"remaining={await memRepo.CountAsync()}");
@@ -241,6 +247,8 @@ async Task VerifyGuardsParityAsync()
         var repo = new CustomerRepository(db);
         await AssertThrowsZeroSqlAsync("guard-ef-first-named-entity-post", () => repo.FirstOrDefaultAsync(namedEntityPost), nameof(NamedEntityPostSpec), true);
         await AssertThrowsZeroSqlAsync("guard-ef-count-upcast-proj-post", () => repo.CountAsync((ISpecification<Customer>)namedProjPost), nameof(NamedProjectionPostSpec), true);
+        await AssertThrowsZeroSqlAsync("guard-ef-count-reimpl-proj-post", () => repo.CountAsync((ISpecification<Customer>)reimplProjPost), nameof(ReimplementedProjectionPostSpec), true);
+        await AssertThrowsZeroSqlAsync("guard-ef-count-dual-proj-post", () => repo.CountAsync((ISpecification<Customer>)dualProjPost), nameof(DoubleProjectionPostSpec), true);
         await AssertThrowsZeroSqlAsync("guard-ef-any-custom-post", () => repo.AnyAsync((ISpecification<Customer>)customProjPost), nameof(CustomProjectionPostSpec), true);
         await AssertThrowsZeroSqlAsync("guard-ef-any-hybrid-post", () => repo.AnyAsync((ISpecification<Customer>)hybridProjPost), nameof(HybridProjectionPostSpec), true);
         await AssertThrowsZeroSqlAsync("guard-ef-execdelete-hybrid-nopost", () => repo.ExecuteDeleteAsync((ISpecification<Customer>)hybridProjNoPost), nameof(HybridProjectionPostSpec), true);
@@ -514,6 +522,36 @@ sealed class NamedProjectionPostSpec : Specification<Customer, string>
         Query.OrderBy(c => c.Id).Select(c => c.Name);
         Query.PostProcessingAction(items => items.Reverse());
     }
+}
+
+sealed class ReimplementedProjectionPostSpec : Specification<Customer, string>, ISpecification<Customer, string>
+{
+    public ReimplementedProjectionPostSpec()
+    {
+        Query.Select(c => c.Name);
+    }
+
+    Func<IEnumerable<string>, IEnumerable<string>>? ISpecification<Customer, string>.PostProcessingAction
+        => items => items.Reverse();
+}
+
+sealed class DoubleProjectionPostSpec : Specification<Customer, string>, ISpecification<Customer, int>
+{
+    public DoubleProjectionPostSpec()
+    {
+        Query.Select(c => c.Name);
+    }
+
+    Expression<Func<Customer, int>>? ISpecification<Customer, int>.Selector => c => c.Id;
+    Expression<Func<Customer, IEnumerable<int>>>? ISpecification<Customer, int>.SelectorMany => null;
+    Func<IEnumerable<int>, IEnumerable<int>>? ISpecification<Customer, int>.PostProcessingAction => items => items.Reverse();
+    IEnumerable<int> ISpecification<Customer, int>.Evaluate(IEnumerable<Customer> entities) => entities.Select(c => c.Id);
+    IEnumerable<OrderExpressionInfo<int>> ISpecification<Customer, int>.ResultOrderExpressions => [];
+    int ISpecification<Customer, int>.ResultSkip => -1;
+    int ISpecification<Customer, int>.ResultTake => -1;
+    bool ISpecification<Customer, int>.IsGrouped => false;
+    PagedResult<int> ISpecification<Customer, int>.EvaluatePaged(IEnumerable<Customer> entities, IPagingFilter filter) => throw new NotImplementedException();
+    PagedResult<int> ISpecification<Customer, int>.EvaluatePaged(IEnumerable<Customer> entities, IPagingFilter filter, PaginationSettings settings) => throw new NotImplementedException();
 }
 
 sealed class CustomProjectionPostSpec : ISpecification<Customer, string>
