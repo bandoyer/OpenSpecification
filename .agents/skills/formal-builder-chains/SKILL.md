@@ -21,7 +21,7 @@ Verifies the immutable per-builder chain-discarding state machines across two TL
 
 **Sync commit:** `b2e9a549d5a91a331f26a89059af315973b30245`
 
-#136 (b2e9a54) changed covered files without changing chain discarding: `Specification.cs` gained `Describe()` and type-named Skip/Take errors, `Builder_GroupBy.cs` passes the specification to the group `SetSkip`/`SetTake` for type-named errors, `GroupByPlan.cs` and `ResultOrderPlan.cs` gained `HasDuplicateOrderChain`/`HasDuplicateResultChain` checks that throw `DuplicateOrderChainException` during validation, and `OrderEvaluator.cs` throws `ArgumentException` for a leading `ThenBy` instead of passing null to `ThenBy`. How steps are added and discarded, and the order they are applied in, are unchanged, and `check regressions` passed at 4d8569f.
+#136 (b2e9a54) changed covered files without changing chain discarding: `Specification.cs` gained `Describe()` and type-named Skip/Take errors, `Builder_GroupBy.cs` passes the specification to the group `SetSkip`/`SetTake` for type-named errors, `GroupByPlan.cs` and `ResultOrderPlan.cs` pass the specification into `Apply` so their existing `DuplicateOrderChainException` throws name it, and `OrderEvaluator.cs` throws `ArgumentException` for a leading `ThenBy` instead of passing null to `ThenBy`. How steps are added and discarded, and the order they are applied in, are unchanged, and `check regressions` passed at 4d8569f.
 
 Move the sync commit forward only after confirming that `spec/BuilderChains.tla` and `spec/ResultOrderChains.tla` still describe every file below at the new commit (run `/maintain-formal-verification-skill` after changes that skipped this skill).
 

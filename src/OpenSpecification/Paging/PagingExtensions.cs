@@ -13,7 +13,7 @@ internal static class PagingExtensions
 
         // The values PaginationEvaluator applies.
         if (specification.Skip > 0 || specification.Take >= 0)
-            throw new ArgumentException("A paged query sets Skip and Take from the paging filter. Remove Skip and Take from the specification.", nameof(specification));
+            throw SpecificationErrors.PagedWithSkipOrTake(specification);
     }
 
     internal static void EnsurePageable<T, TResult>(this ISpecification<T, TResult> specification, IPagingFilter filter, PaginationSettings settings, string operationName = "PagedListAsync")
@@ -25,10 +25,10 @@ internal static class PagingExtensions
         PostProcessingGuard.EnsureNotSet(specification, operationName);
 
         if (specification.Skip > 0 || specification.Take >= 0)
-            throw new ArgumentException("A paged query sets Skip and Take from the paging filter. Remove Skip and Take from the specification.", nameof(specification));
+            throw SpecificationErrors.PagedWithSkipOrTake(specification);
 
         if (GroupByHelper.GetPlan(specification) is { } plan && (plan.Skip > 0 || plan.Take >= 0))
-            throw new ArgumentException("A paged query sets Skip and Take from the paging filter. Remove Skip and Take from the specification.", nameof(specification));
+            throw SpecificationErrors.PagedWithSkipOrTake(specification);
     }
 
     internal static IQueryable<T> ApplyPage<T>(this IQueryable<T> query, Pagination pagination)

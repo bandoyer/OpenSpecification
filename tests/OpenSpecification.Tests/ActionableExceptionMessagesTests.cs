@@ -129,6 +129,27 @@ public class ActionableExceptionMessagesTests
         public PagedResult<Customer> EvaluatePaged(IEnumerable<Customer> entities, IPagingFilter filter, PaginationSettings settings) => throw new NotImplementedException();
     }
 
+    // Re-implements ResultOrderExpressions with a sequence that can be read only once (review finding, #136).
+    private sealed class SinglePassResultOrder : Specification<Customer, int>, ISpecification<Customer, int>
+    {
+        private readonly Queue<OrderExpressionInfo<int>> _steps = new([OrderExpressionInfo<int>.Create(n => n, OrderTypeEnum.OrderByDescending)]);
+
+        public SinglePassResultOrder() => Query.Select(c => c.Id).Distinct().Take(1);
+
+        IEnumerable<OrderExpressionInfo<int>> ISpecification<Customer, int>.ResultOrderExpressions => ReadSteps();
+
+        private IEnumerable<OrderExpressionInfo<int>> ReadSteps()
+        {
+            while (_steps.TryDequeue(out var step)) yield return step;
+        }
+    }
+
+    [Fact]
+    public void ResultOrderExpressions_AreReadOnce_SoASinglePassSequenceStillOrders()
+    {
+        new SinglePassResultOrder().Evaluate(_customers).Should().Equal(2);
+    }
+
     [Fact]
     public void DuplicateSkipAndTake_NameTheSpecification()
     {

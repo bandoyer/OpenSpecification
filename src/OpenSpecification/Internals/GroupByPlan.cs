@@ -7,12 +7,11 @@ internal interface IGroupByPlan<T, TResult>
     bool HasOrdering { get; }
     int Skip { get; }
     int Take { get; }
-    bool HasDuplicateOrderChain { get; }
     void Describe(SpecificationDescription description);
     void SetSkip(int skip, object specification);
     void SetTake(int take, object specification);
-    IQueryable<TResult> Apply(IQueryable<T> criteriaSource, bool isDistinct, OneOrMany<OrderExpressionInfo<TResult>> resultOrderSteps);
-    IEnumerable<TResult> Apply(IEnumerable<T> criteriaSource, bool isDistinct, OneOrMany<OrderExpressionInfo<TResult>> resultOrderSteps);
+    IQueryable<TResult> Apply(IQueryable<T> criteriaSource, bool isDistinct, OneOrMany<OrderExpressionInfo<TResult>> resultOrderSteps, object specification);
+    IEnumerable<TResult> Apply(IEnumerable<T> criteriaSource, bool isDistinct, OneOrMany<OrderExpressionInfo<TResult>> resultOrderSteps, object specification);
     IQueryable<int> ApplyCount(IQueryable<T> criteriaSource);
     IQueryable<TResult> ApplyGroupProjection(IQueryable<T> criteriaSource);
     IQueryable<TResult> ApplyDistinctCount(IQueryable<T> criteriaSource);
@@ -169,14 +168,10 @@ internal sealed class GroupingStagePlan<T, TKey, TResult> : IGroupByPlan<T, TRes
         Take = take;
     }
 
-    // Two primary group order steps: Apply would throw DuplicateOrderChainException, so GroupByHelper.Validate throws it first, naming the specification.
-    public bool HasDuplicateOrderChain => ResultOrderHelper.HasDuplicatePrimary(_orderSteps, static step => step.IsPrimary);
-
     public void Describe(SpecificationDescription description)
     {
         description.Flag("GroupBy", true);
         var builder = description.Builder;
-        var start = builder.Length;
         builder.Append('(');
         var parts = new SpecificationDescription(builder, nested: true);
         parts.Count("Having", _havingPredicates.Count);
@@ -184,14 +179,7 @@ internal sealed class GroupingStagePlan<T, TKey, TResult> : IGroupByPlan<T, TRes
         parts.Flag("Select", HasResultSelector);
         parts.Count("Skip", Skip, _hasSkip);
         parts.Count("Take", Take, _hasTake);
-        if (parts.HasClauses)
-        {
-            builder.Append(')');
-        }
-        else
-        {
-            builder.Length = start;
-        }
+        builder.Append(')');
     }
 
     public void SetSkip(int skip, object specification)
@@ -233,7 +221,7 @@ internal sealed class GroupingStagePlan<T, TKey, TResult> : IGroupByPlan<T, TRes
         return grouped;
     }
 
-    public IQueryable<TResult> Apply(IQueryable<T> criteriaSource, bool isDistinct, OneOrMany<OrderExpressionInfo<TResult>> resultOrderSteps)
+    public IQueryable<TResult> Apply(IQueryable<T> criteriaSource, bool isDistinct, OneOrMany<OrderExpressionInfo<TResult>> resultOrderSteps, object specification)
     {
         var resultSelector = _resultSelector ?? throw new SelectorNotFoundException();
         var grouped = ApplyGroupAndHaving(criteriaSource);
@@ -254,7 +242,7 @@ internal sealed class GroupingStagePlan<T, TKey, TResult> : IGroupByPlan<T, TRes
                 if (step.IsPrimary)
                 {
                     chainCount++;
-                    if (chainCount == 2) throw new DuplicateOrderChainException();
+                    if (chainCount == 2) throw SpecificationErrors.DuplicateOrderChain(specification);
                     ordered = step.ApplyPrimary(grouped);
                 }
                 else if (ordered is not null)
@@ -278,7 +266,7 @@ internal sealed class GroupingStagePlan<T, TKey, TResult> : IGroupByPlan<T, TRes
 
         if (!resultOrderSteps.IsEmpty)
         {
-            projected = ResultOrderHelper.Apply(projected, resultOrderSteps);
+            projected = ResultOrderHelper.Apply(projected, resultOrderSteps, specification);
         }
 
         // If skip is 0, avoid adding to the IQueryable, as PaginationEvaluator does.
@@ -295,7 +283,7 @@ internal sealed class GroupingStagePlan<T, TKey, TResult> : IGroupByPlan<T, TRes
         return projected;
     }
 
-    public IEnumerable<TResult> Apply(IEnumerable<T> criteriaSource, bool isDistinct, OneOrMany<OrderExpressionInfo<TResult>> resultOrderSteps)
+    public IEnumerable<TResult> Apply(IEnumerable<T> criteriaSource, bool isDistinct, OneOrMany<OrderExpressionInfo<TResult>> resultOrderSteps, object specification)
     {
         var resultSelector = _resultSelector ?? throw new SelectorNotFoundException();
         var keyFunc = _compiledKeySelector ??= KeySelector.Compile();
@@ -331,7 +319,7 @@ internal sealed class GroupingStagePlan<T, TKey, TResult> : IGroupByPlan<T, TRes
                 if (step.IsPrimary)
                 {
                     chainCount++;
-                    if (chainCount == 2) throw new DuplicateOrderChainException();
+                    if (chainCount == 2) throw SpecificationErrors.DuplicateOrderChain(specification);
                     ordered = step.ApplyPrimary(grouped);
                 }
                 else if (ordered is not null)
@@ -355,7 +343,7 @@ internal sealed class GroupingStagePlan<T, TKey, TResult> : IGroupByPlan<T, TRes
 
         if (!resultOrderSteps.IsEmpty)
         {
-            projected = ResultOrderHelper.Apply(projected, resultOrderSteps);
+            projected = ResultOrderHelper.Apply(projected, resultOrderSteps, specification);
         }
 
         if (Skip > 0)
@@ -437,8 +425,5 @@ internal static class GroupByHelper
 
         if (plan.HasOrdering && ResultOrderHelper.HasOrdering(specification))
             throw SpecificationErrors.NotSupported(specification, "combines group OrderBy with post-select OrderBy", "Remove either group OrderBy or post-select OrderBy from the specification.");
-
-        if (plan.HasDuplicateOrderChain || ResultOrderHelper.HasDuplicateResultChain(specification))
-            throw SpecificationErrors.DuplicateOrderChain(specification);
     }
 }

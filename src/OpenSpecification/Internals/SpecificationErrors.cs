@@ -32,6 +32,10 @@ internal static class SpecificationErrors
             "An order chain needs a leading OrderBy or OrderByDescending step before any ThenBy or ThenByDescending step.",
             nameof(specification));
 
+    internal static ArgumentException PagedWithSkipOrTake(object specification)
+        => new($"Specification '{TypeName(specification)}' defines Skip or Take, but a paged query sets Skip and Take from the paging filter. Remove Skip and Take from the specification.",
+            nameof(specification));
+
     internal static NotSupportedException NotSupported(object specification, string problem, string fix)
         => new($"Specification '{TypeName(specification)}' {problem}, which is not supported. {fix}");
 

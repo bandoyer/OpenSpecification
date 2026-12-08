@@ -60,7 +60,8 @@ public class InMemorySpecificationEvaluator : IInMemorySpecificationEvaluator
             var groupedQuery = groupByPlan.Apply(
                 criteriaSource,
                 DistinctEvaluator.IsDistinctSpecification(specification),
-                ResultOrderHelper.GetSteps(specification));
+                ResultOrderHelper.GetSteps(specification),
+                specification);
 
             return specification.PostProcessingAction is null
                 ? groupedQuery
@@ -168,7 +169,8 @@ public class InMemorySpecificationEvaluator : IInMemorySpecificationEvaluator
             var groupedQuery = groupByPlan.Apply(
                 criteriaSource,
                 DistinctEvaluator.IsDistinctSpecification(specification),
-                ResultOrderHelper.GetSteps(specification));
+                ResultOrderHelper.GetSteps(specification),
+                specification);
 
             return SlicePage(groupedQuery, filter, settings);
         }

@@ -39,42 +39,8 @@ internal static class ResultOrderHelper
             ? !spec.OneOrManyOrderExpressions.IsEmpty
             : specification.OrderExpressions.Any();
 
-    // Two primary steps in the post-projection ordering: Apply would throw DuplicateOrderChainException, so the
-    // validation throws it first, naming the specification.
-    internal static bool HasDuplicateResultChain<T, TResult>(ISpecification<T, TResult> specification)
-    {
-        var expressions = specification.ResultOrderExpressions;
-        return OwnSpecification(specification, expressions) is { } spec
-            ? HasDuplicatePrimary(spec.OneOrManyResultOrderSteps, static step => step.IsPrimary)
-            : expressions.Count(static step => step.IsPrimary) > 1;
-    }
-
-    internal static bool HasDuplicatePrimary<TStep>(OneOrMany<TStep> steps, Func<TStep, bool> isPrimary) where TStep : class
-    {
-        if (steps.IsEmpty || steps.HasSingleItem)
-        {
-            return false;
-        }
-
-        var primaries = 0;
-        foreach (var step in steps.List)
-        {
-            if (isPrimary(step) && ++primaries > 1)
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
     internal static void ValidateNonGroupedProjection<T, TResult>(ISpecification<T, TResult> specification)
     {
-        if (HasDuplicateResultChain(specification))
-        {
-            throw SpecificationErrors.DuplicateOrderChain(specification);
-        }
-
         var hasEntityOrdering = HasEntityOrdering(specification);
         if (!hasEntityOrdering)
         {
@@ -92,7 +58,7 @@ internal static class ResultOrderHelper
         }
     }
 
-    internal static IQueryable<TResult> Apply<TResult>(IQueryable<TResult> source, OneOrMany<OrderExpressionInfo<TResult>> steps)
+    internal static IQueryable<TResult> Apply<TResult>(IQueryable<TResult> source, OneOrMany<OrderExpressionInfo<TResult>> steps, object specification)
     {
         if (steps.SingleOrDefault is { } singleOrder)
         {
@@ -111,7 +77,7 @@ internal static class ResultOrderHelper
             if (step.IsPrimary)
             {
                 chainCount++;
-                if (chainCount == 2) throw new DuplicateOrderChainException();
+                if (chainCount == 2) throw SpecificationErrors.DuplicateOrderChain(specification);
                 ordered = step.ApplyPrimary(source);
             }
             else if (ordered is not null)
@@ -123,7 +89,7 @@ internal static class ResultOrderHelper
         return ordered ?? source;
     }
 
-    internal static IEnumerable<TResult> Apply<TResult>(IEnumerable<TResult> source, OneOrMany<OrderExpressionInfo<TResult>> steps)
+    internal static IEnumerable<TResult> Apply<TResult>(IEnumerable<TResult> source, OneOrMany<OrderExpressionInfo<TResult>> steps, object specification)
     {
         if (steps.SingleOrDefault is { } singleOrder)
         {
@@ -142,7 +108,7 @@ internal static class ResultOrderHelper
             if (step.IsPrimary)
             {
                 chainCount++;
-                if (chainCount == 2) throw new DuplicateOrderChainException();
+                if (chainCount == 2) throw SpecificationErrors.DuplicateOrderChain(specification);
                 ordered = step.ApplyPrimary(source);
             }
             else if (ordered is not null)
@@ -168,7 +134,7 @@ internal static class ResultOrderHelper
         var orderSteps = GetSteps(specification);
         if (!orderSteps.IsEmpty)
         {
-            projected = Apply(projected, orderSteps);
+            projected = Apply(projected, orderSteps, specification);
         }
 
         // If skip is 0, avoid adding to the IQueryable, as PaginationEvaluator does.
@@ -199,7 +165,7 @@ internal static class ResultOrderHelper
         var orderSteps = GetSteps(specification);
         if (!orderSteps.IsEmpty)
         {
-            projected = Apply(projected, orderSteps);
+            projected = Apply(projected, orderSteps, specification);
         }
 
         if (specification.Skip > 0)

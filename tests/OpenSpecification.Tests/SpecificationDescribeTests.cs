@@ -130,7 +130,7 @@ public class SpecificationDescribeTests
         Specification.For<Customer, string>(q => q.GroupBy(c => c.City, g => g.Key)).Describe().Should().Be(
             "Specification<Customer, String>: GroupBy(Select)");
         Specification.For<Customer, string>(q => q.GroupBy(c => c.City)).Describe().Should().Be(
-            "Specification<Customer, String>: GroupBy");
+            "Specification<Customer, String>: GroupBy()");
     }
 
     [Fact]
