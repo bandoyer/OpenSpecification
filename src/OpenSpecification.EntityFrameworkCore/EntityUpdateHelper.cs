@@ -51,7 +51,71 @@ internal static class EntityUpdateHelper
 
     internal static void StageUpdateRange<T>(DbContext dbContext, IReadOnlyList<T> entities) where T : class
     {
-        for (var i = 0; i < entities.Count; i++)
+        if (entities.Count == 0)
+        {
+            return;
+        }
+
+        if (!dbContext.ChangeTracker.AutoDetectChangesEnabled || entities.Count == 1)
+        {
+            for (var i = 0; i < entities.Count; i++)
+            {
+                StageUpdate(dbContext, entities[i]);
+            }
+
+            return;
+        }
+
+        var startIndex = 0;
+        var allTracked = false;
+
+        dbContext.ChangeTracker.AutoDetectChangesEnabled = false;
+        try
+        {
+            var first = dbContext.Entry(entities[0]);
+            if (first.State == EntityState.Detached)
+            {
+                first.State = EntityState.Modified;
+                startIndex = 1;
+                while (startIndex < entities.Count)
+                {
+                    var next = dbContext.Entry(entities[startIndex]);
+                    if (next.State != EntityState.Detached)
+                    {
+                        break;
+                    }
+
+                    next.State = EntityState.Modified;
+                    startIndex++;
+                }
+            }
+            else
+            {
+                var i = 1;
+                while (i < entities.Count && dbContext.Entry(entities[i]).State != EntityState.Detached)
+                {
+                    i++;
+                }
+
+                if (i == entities.Count)
+                {
+                    allTracked = true;
+                    startIndex = entities.Count;
+                }
+            }
+        }
+        finally
+        {
+            dbContext.ChangeTracker.AutoDetectChangesEnabled = true;
+        }
+
+        if (allTracked)
+        {
+            dbContext.ChangeTracker.DetectChanges();
+            return;
+        }
+
+        for (var i = startIndex; i < entities.Count; i++)
         {
             StageUpdate(dbContext, entities[i]);
         }

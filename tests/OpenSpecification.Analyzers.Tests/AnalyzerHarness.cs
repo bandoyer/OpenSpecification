@@ -33,7 +33,7 @@ public static partial class AnalyzerHarness
             .Select(path => (MetadataReference)MetadataReference.CreateFromFile(path))
             .ToImmutableArray());
 
-    public static async Task<ImmutableArray<Diagnostic>> AnalyzeAsync(string source)
+    public static CSharpCompilation CreateCompilation(string source)
     {
         var tree = CSharpSyntaxTree.ParseText(Prelude + source, new CSharpParseOptions(LanguageVersion.CSharp13), path: "Test.cs");
         var compilation = CSharpCompilation.Create(
@@ -48,6 +48,12 @@ public static partial class AnalyzerHarness
             throw new InvalidOperationException("The test source doesn't compile:\n" + string.Join("\n", errors));
         }
 
+        return compilation;
+    }
+
+    public static async Task<ImmutableArray<Diagnostic>> AnalyzeAsync(string source)
+    {
+        var compilation = CreateCompilation(source);
         var diagnostics = await compilation
             .WithAnalyzers([new SpecificationAnalyzer()])
             .GetAnalyzerDiagnosticsAsync();
