@@ -61,17 +61,26 @@ public class ContextFactoryRepository_DeleteRangeAndAddRangeTests(TestFactory fa
         using var cts = new CancellationTokenSource();
         cts.Cancel();
 
-        var (contextFactory, interceptor) = CreateInterceptedFactory();
+        await using var openConnection = new Microsoft.Data.SqlClient.SqlConnection(DbContext.Database.GetConnectionString());
+        await openConnection.OpenAsync();
+        var interceptor = new AsyncOnlyCommandInterceptor();
+        var options = new DbContextOptionsBuilder<TestDbContext>()
+            .UseSqlServer(openConnection)
+            .AddInterceptors(interceptor)
+            .Options;
+        var contextFactory = new RecordingContextFactory(options);
         var repo = new AuditingFactoryRepository(contextFactory);
+        var targetId = new Lazy<int>(() => DbContext.Countries.Where(c => c.Name == "Alpha").Select(c => c.Id).Single());
         var spec = new Specification<Country>();
-        spec.Query.Where(c => c.Name == "Alpha");
+        spec.Query.Where(c => c.Id == targetId.Value);
 
         await FluentActions.Awaiting(() => repo.DeleteRangeAsync(spec, cts.Token))
             .Should().ThrowAsync<OperationCanceledException>();
 
+        targetId.IsValueCreated.Should().BeFalse();
         interceptor.TotalSqlCommands.Should().Be(0);
         repo.SavedOn.Should().BeEmpty();
-        contextFactory.Made.Should().AllSatisfy(c => c.IsDisposed.Should().BeTrue());
+        contextFactory.Made.Should().BeEmpty();
         (await ReadCountriesFreshAsync()).Select(c => c.Name).Should().Equal("Alpha", "Beta");
     }
 

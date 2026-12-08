@@ -151,10 +151,11 @@ async Task VerifyCanceledDeleteRangeAsync()
     using var cts = new CancellationTokenSource();
     cts.Cancel();
 
-    // RepositoryBase<T>
-    interceptor.Reset();
+    // RepositoryBase<T> (with an already-open connection so EF Core would dispatch SQL unless the token is checked eagerly)
     await using (var db = new AuditDbContext(options))
     {
+        await db.Database.OpenConnectionAsync();
+        interceptor.Reset();
         var repo = new WidgetRepository(db);
         Exception? caught = null;
         try
@@ -191,8 +192,8 @@ async Task VerifyCanceledDeleteRangeAsync()
         factoryCaught is OperationCanceledException
             && interceptor.TotalSqlCommands == 0
             && factoryRepo.SaveCalls == 0
-            && factory.Made.All(c => c.IsDisposed),
-        $"ex={factoryCaught?.GetType().Name ?? "none"}, sql={interceptor.TotalSqlCommands}, saves={factoryRepo.SaveCalls}, contexts={factory.Made.Count}, allDisposed={factory.Made.All(c => c.IsDisposed)}");
+            && factory.Made.Count == 0,
+        $"ex={factoryCaught?.GetType().Name ?? "none"}, sql={interceptor.TotalSqlCommands}, saves={factoryRepo.SaveCalls}, contexts={factory.Made.Count}");
     CheckCondition("factory-delete-range-canceled-rows", await CountWidgetsAsync() == 3, $"remaining={await CountWidgetsAsync()}");
 
     // InMemoryRepository<T>

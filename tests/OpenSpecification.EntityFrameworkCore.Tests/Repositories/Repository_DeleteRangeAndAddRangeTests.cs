@@ -67,15 +67,37 @@ public class Repository_DeleteRangeAndAddRangeTests(TestFactory factory) : Integ
         var (context, interceptor) = CreateInterceptedContext();
         await using (context)
         {
+            await context.Database.OpenConnectionAsync();
+            interceptor.Reset();
             var repo = new TrackingRepository<Country>(context);
+            var targetId = new Lazy<int>(() => DbContext.Countries.Where(c => c.Name == "Alpha").Select(c => c.Id).Single());
+            var spec = new Specification<Country>();
+            spec.Query.Where(c => c.Id == targetId.Value);
+
+            await FluentActions.Awaiting(() => repo.DeleteRangeAsync(spec, cts.Token))
+                .Should().ThrowAsync<OperationCanceledException>();
+
+            targetId.IsValueCreated.Should().BeFalse();
+            interceptor.TotalSqlCommands.Should().Be(0);
+            repo.SaveChangesCalls.Should().Be(0);
+        }
+
+        // Also inside an ambient open transaction
+        var (txContext, txInterceptor) = CreateInterceptedContext();
+        await using (txContext)
+        {
+            await using var tx = await txContext.Database.BeginTransactionAsync();
+            txInterceptor.Reset();
+            var repo = new TrackingRepository<Country>(txContext);
             var spec = new Specification<Country>();
             spec.Query.Where(c => c.Name == "Alpha");
 
             await FluentActions.Awaiting(() => repo.DeleteRangeAsync(spec, cts.Token))
                 .Should().ThrowAsync<OperationCanceledException>();
 
-            interceptor.TotalSqlCommands.Should().Be(0);
+            txInterceptor.TotalSqlCommands.Should().Be(0);
             repo.SaveChangesCalls.Should().Be(0);
+            await tx.RollbackAsync();
         }
 
         (await ReadCountriesFreshAsync()).Select(c => c.Name).Should().Equal("Alpha", "Beta");

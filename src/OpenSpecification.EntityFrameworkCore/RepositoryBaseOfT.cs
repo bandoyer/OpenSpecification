@@ -135,6 +135,7 @@ public abstract class RepositoryBase<T> : IRepositoryBase<T>, IUnitOfWork where 
         ArgumentNullException.ThrowIfNull(specification);
         PostProcessingGuard.EnsureNotSet(specification, nameof(DeleteRangeAsync));
         BulkSpecificationGuard.EnsureEntitySpecification(specification);
+        cancellationToken.ThrowIfCancellationRequested();
 
         var entities = await ApplySpecification(specification).ToListAsync(cancellationToken);
         DbContext.Set<T>().RemoveRange(entities);

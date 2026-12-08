@@ -359,6 +359,7 @@ public abstract class ContextFactoryRepositoryBaseOfT<TEntity, TContext> : IRepo
         ArgumentNullException.ThrowIfNull(specification);
         PostProcessingGuard.EnsureNotSet(specification, nameof(DeleteRangeAsync));
         BulkSpecificationGuard.EnsureEntitySpecification(specification);
+        cancellationToken.ThrowIfCancellationRequested();
         await using var dbContext = _dbContextFactory.CreateDbContext();
         var entities = await ApplySpecification(specification, dbContext).ToListAsync(cancellationToken);
         dbContext.Set<TEntity>().RemoveRange(entities);
