@@ -384,7 +384,7 @@ public class Repository_PagedListTests(TestFactory factory) : IntegrationTest(fa
     private static void AssertZeroCountSingleSql<T>(PagedResult<T> result, List<string> commands, int expectedPageSize)
     {
         commands.Should().ContainSingle();
-        commands[0].Should().ContainEquivalentOf("COUNT");
+        commands[0].Should().ContainEquivalentOf("COUNT(");
         result.Items.Should().BeEmpty();
         Details(result.Pagination).Should().Be(new Expected(1, expectedPageSize, 0, 1, false, false));
     }
@@ -434,7 +434,7 @@ public class Repository_PagedListTests(TestFactory factory) : IntegrationTest(fa
 
         public override async ValueTask<DbDataReader> ReaderExecutedAsync(DbCommand command, CommandExecutedEventData eventData, DbDataReader result, CancellationToken cancellationToken = default)
         {
-            if (!_inserted && command.CommandText.Contains("COUNT", StringComparison.OrdinalIgnoreCase))
+            if (!_inserted && command.CommandText.Contains("COUNT(", StringComparison.OrdinalIgnoreCase))
             {
                 _inserted = true;
                 await using var other = new TestDbContext(insertOptions);
@@ -453,7 +453,7 @@ public class Repository_PagedListTests(TestFactory factory) : IntegrationTest(fa
 
         public override async ValueTask<object?> ScalarExecutedAsync(DbCommand command, CommandExecutedEventData eventData, object? result, CancellationToken cancellationToken = default)
         {
-            if (!_inserted && command.CommandText.Contains("COUNT", StringComparison.OrdinalIgnoreCase))
+            if (!_inserted && command.CommandText.Contains("COUNT(", StringComparison.OrdinalIgnoreCase))
             {
                 _inserted = true;
                 await using var other = new TestDbContext(insertOptions);

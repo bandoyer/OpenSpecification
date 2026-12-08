@@ -44,7 +44,7 @@ void CheckZeroResult<T>(string name, PagedResult<T> result, List<string> command
 {
     var p = result.Pagination;
     var ok = commands.Count == 1
-        && commands[0].Contains("COUNT", StringComparison.OrdinalIgnoreCase)
+        && commands[0].Contains("COUNT(", StringComparison.OrdinalIgnoreCase)
         && result.Items.Count == 0
         && p.Page == 1
         && p.PageSize == expectedPageSize
@@ -372,7 +372,7 @@ public sealed class InsertAfterCountInterceptor(DbContextOptions<ZeroCountContex
 
     public override async ValueTask<DbDataReader> ReaderExecutedAsync(DbCommand command, CommandExecutedEventData eventData, DbDataReader result, CancellationToken cancellationToken = default)
     {
-        if (!_inserted && command.CommandText.Contains("COUNT", StringComparison.OrdinalIgnoreCase))
+        if (!_inserted && command.CommandText.Contains("COUNT(", StringComparison.OrdinalIgnoreCase))
         {
             _inserted = true;
             await using var other = new ZeroCountContext(insertOptions);
@@ -391,7 +391,7 @@ public sealed class InsertAfterCountInterceptor(DbContextOptions<ZeroCountContex
 
     public override async ValueTask<object?> ScalarExecutedAsync(DbCommand command, CommandExecutedEventData eventData, object? result, CancellationToken cancellationToken = default)
     {
-        if (!_inserted && command.CommandText.Contains("COUNT", StringComparison.OrdinalIgnoreCase))
+        if (!_inserted && command.CommandText.Contains("COUNT(", StringComparison.OrdinalIgnoreCase))
         {
             _inserted = true;
             await using var other = new ZeroCountContext(insertOptions);

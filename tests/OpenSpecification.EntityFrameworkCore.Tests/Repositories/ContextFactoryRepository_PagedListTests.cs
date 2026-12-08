@@ -66,7 +66,7 @@ public class ContextFactoryRepository_PagedListTests(TestFactory factory) : Inte
         var result = await repo.PagedListAsync(spec, new PagingFilter { Page = 2, PageSize = 10 });
 
         sql.Commands.Should().ContainSingle();
-        sql.Commands[0].Should().ContainEquivalentOf("COUNT");
+        sql.Commands[0].Should().ContainEquivalentOf("COUNT(");
         result.Items.Should().BeEmpty();
         result.Pagination.Page.Should().Be(1);
         result.Pagination.PageSize.Should().Be(10);
@@ -89,7 +89,7 @@ public class ContextFactoryRepository_PagedListTests(TestFactory factory) : Inte
         var result = await repo.PagedListAsync(spec, new PagingFilter { Page = 3, PageSize = 5 });
 
         sql.Commands.Should().ContainSingle();
-        sql.Commands[0].Should().ContainEquivalentOf("COUNT");
+        sql.Commands[0].Should().ContainEquivalentOf("COUNT(");
         result.Items.Should().BeEmpty();
         result.Pagination.Page.Should().Be(1);
         result.Pagination.PageSize.Should().Be(5);

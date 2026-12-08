@@ -199,7 +199,7 @@ public class Extensions_ToPagedList(TestFactory factory) : IntegrationTest(facto
     private static void AssertZeroCountSingleSql<T>(PagedResult<T> result, List<string> commands, int expectedPageSize)
     {
         commands.Should().ContainSingle();
-        commands[0].Should().ContainEquivalentOf("COUNT");
+        commands[0].Should().ContainEquivalentOf("COUNT(");
         result.Items.Should().BeEmpty();
         result.Pagination.Page.Should().Be(1);
         result.Pagination.PageSize.Should().Be(expectedPageSize);

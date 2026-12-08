@@ -22,7 +22,7 @@ Preconditions:
 - `verify doctor` passes.
 - `T` is a tree from `verify tree <commit>` containing #180, and `S` is `.agents/skills/verify-specification/pagedquery-zero-count`.
 
-- **EF Core self-checking driver (`net11.0` and `net10.0`).** Replace an EF Core consumer's `.cs` files with `"$S"/efcore/PagedQueryZeroCountDriver.cs`, build (0 warnings, `build: exit 0`), and run:
+- **EF Core self-checking driver (`net11.0` and `net10.0`).** Replace an EF Core consumer's `.cs` files with `"$S"/efcore/PagedQueryZeroCountDriver.cs`, build (`warnings: 0` on `net11.0`, `build: exit 0` on both frameworks; see Gotchas for `net10.0` transitive NuGet advisories), and run:
 
   ```bash
   for fw in net10.0 net11.0; do
@@ -47,3 +47,4 @@ Preconditions:
 ## Gotchas
 
 - `PagedQueryZeroCountDriver.cs` uses its own database (`VerifySpecificationPagedQueryZeroCountEFCore`) and drops it in `finally`.
+- Standalone `net10.0` consumers restoring `Microsoft.EntityFrameworkCore.SqlServer 10.0.14` may emit transitive `NU1902`/`NU1903` advisories for `System.Security.Cryptography.Pkcs 9.0.11`; library builds (`verify warnings`) still report 0 warnings.
