@@ -10,7 +10,9 @@
 // 4. Builder_ApplyCriteria across EF Core SQL Server and InMemorySpecificationEvaluator for 0-Search
 //    (0/1/2+ Where, exact and named subclass), 1-Search, 2+-Search, self-application, custom ISpecification<T>,
 //    explicitly re-implemented WhereExpressions/SearchCriterias, null guards, and atomic int.MaxValue overflow.
+using System.Collections;
 using System.Linq.Expressions;
+using System.Reflection;
 using Microsoft.EntityFrameworkCore;
 using OpenSpecification;
 using OpenSpecification.EntityFrameworkCore;
@@ -89,12 +91,12 @@ async Task ResetAndSeedAsync()
 
 async Task VerifyOneOrManyValuesCachingAsync()
 {
-    // Populate one item in each of the 8 OneOrMany-backed collections on Specification<T, TResult>.
+    // Populate one item in each public IEnumerable<T> collection property on Specification<T, TResult>.
     var spec = new Specification<CatalogItem, string>();
-    spec.Query
+    var entityOrder = spec.Query.OrderBy(x => x.Group);
+    var resultOrder = spec.Query
         .Where(x => x.Group > 0)
-        .Search(x => x.Name, "%a%")
-        .OrderBy(x => x.Group)
+        .Search(x => x.Name, "%a%", 1)
         .Include(x => x.Tags)
         .Include("Tags")
         .TagWith("tag-1")
@@ -102,22 +104,123 @@ async Task VerifyOneOrManyValuesCachingAsync()
         .Select(x => x.Name)
         .OrderBy(n => n);
 
-    // Concurrent reads across threads must all observe the exact same cached reference for every collection.
-    await AssertConcurrentStableRefAsync("values-where-stable", () => spec.WhereExpressions);
-    await AssertConcurrentStableRefAsync("values-search-stable", () => spec.SearchCriterias);
-    await AssertConcurrentStableRefAsync("values-order-stable", () => spec.OrderExpressions);
-    await AssertConcurrentStableRefAsync("values-include-stable", () => spec.IncludeExpressions);
-    await AssertConcurrentStableRefAsync("values-includestring-stable", () => spec.IncludeStrings);
-    await AssertConcurrentStableRefAsync("values-querytags-with-metadata-stable", () => spec.QueryTags);
-    await AssertConcurrentStableRefAsync("values-ignoredfilters-stable", () => spec.IgnoredQueryFilters);
-    await AssertConcurrentStableRefAsync("values-resultorder-stable", () => spec.ResultOrderExpressions);
+    CollectionLifecycleCase[] cases =
+    [
+        new(
+            nameof(Specification<CatalogItem, string>.WhereExpressions),
+            s => s.WhereExpressions,
+            () => spec.Query.Where(x => x.Name != ""),
+            () => spec.Query.Where(x => x.Id > 0),
+            (sourceClone, _) => sourceClone.WhereExpressions),
+        new(
+            nameof(Specification<CatalogItem, string>.SearchCriterias),
+            s => s.SearchCriterias,
+            () => spec.Query.Search(x => x.Code, "%1%", 2),
+            () => spec.Query.Search(x => x.Name, "%third%", 0),
+            (sourceClone, _) => sourceClone.SearchCriterias),
+        new(
+            nameof(Specification<CatalogItem, string>.OrderExpressions),
+            s => s.OrderExpressions,
+            () => entityOrder.ThenBy(x => x.Name),
+            () => entityOrder.ThenBy(x => x.Id),
+            (sourceClone, _) => sourceClone.OrderExpressions),
+        new(
+            nameof(Specification<CatalogItem, string>.IncludeExpressions),
+            s => s.IncludeExpressions,
+            () => spec.Query.Include(x => x.Tags),
+            () => spec.Query.Include(x => x.Tags),
+            (sourceClone, _) => sourceClone.IncludeExpressions),
+        new(
+            nameof(Specification<CatalogItem, string>.IncludeStrings),
+            s => s.IncludeStrings,
+            () => spec.Query.Include("Tags2"),
+            () => spec.Query.Include("Tags3"),
+            (sourceClone, _) => sourceClone.IncludeStrings),
+        new(
+            nameof(Specification<CatalogItem, string>.QueryTags),
+            s => s.QueryTags,
+            () => spec.Query.TagWith("tag-2"),
+            () => spec.Query.TagWith("tag-3"),
+            (sourceClone, _) => sourceClone.QueryTags),
+        new(
+            nameof(Specification<CatalogItem, string>.IgnoredQueryFilters),
+            s => s.IgnoredQueryFilters,
+            () => spec.Query.IgnoreQueryFilters("MultiTenant"),
+            () => spec.Query.IgnoreQueryFilters("Third"),
+            (sourceClone, _) => sourceClone.IgnoredQueryFilters),
+        new(
+            nameof(Specification<CatalogItem, string>.ResultOrderExpressions),
+            s => s.ResultOrderExpressions,
+            () => resultOrder.ThenBy(n => n.Length),
+            () => resultOrder.ThenBy(n => n.ToUpper()),
+            (_, resultClone) => resultClone.ResultOrderExpressions),
+    ];
 
-    // QueryTags without IgnoredQueryFilters (stored directly in _queryMetadata, without QueryMetadata box).
+    // Completeness check: fail if any public IEnumerable<T> collection property on Specification<T, TResult> is missing or extra.
+    var expectedProperties = typeof(Specification<CatalogItem, string>)
+        .GetProperties(BindingFlags.Public | BindingFlags.Instance)
+        .Where(p => p.PropertyType.IsGenericType && p.PropertyType.GetGenericTypeDefinition() == typeof(IEnumerable<>))
+        .Select(p => p.Name)
+        .Order(StringComparer.Ordinal)
+        .ToArray();
+    var coveredProperties = cases.Select(c => c.Name).Order(StringComparer.Ordinal).ToArray();
+    var missing = expectedProperties.Except(coveredProperties, StringComparer.Ordinal).ToArray();
+    var extra = coveredProperties.Except(expectedProperties, StringComparer.Ordinal).ToArray();
+    Check("values-collection-cases-complete",
+        missing.Length == 0 && extra.Length == 0 && cases.Length == expectedProperties.Length,
+        $"expected={expectedProperties.Length}, covered={cases.Length}, missing=[{string.Join(",", missing)}], extra=[{string.Join(",", extra)}]");
+
+    // Phase 1: concurrent single-item reads must all observe the exact same cached reference for every collection.
+    var singleRefs = new IEnumerable[cases.Length];
+    for (var i = 0; i < cases.Length; i++)
+    {
+        var c = cases[i];
+        singleRefs[i] = await AssertConcurrentStableEnumerableRefAsync($"values-{c.Name}-stable-1", () => c.Read(spec), expectedCount: 1);
+    }
+
+    // Phase 2: clone after single-item caching, add a second item to every collection, and verify 1->2 transition + clone isolation.
+    var projTemplate = Specification.For<CatalogItem, string>(q => q.Select(x => x.Name));
+    var sourceCloneAfterOne = spec.WithProjectionOf(projTemplate);
+    var resultCloneAfterOne = new Specification<CatalogItem>().WithProjectionOf(spec);
+
+    for (var i = 0; i < cases.Length; i++)
+    {
+        var c = cases[i];
+        c.AddSecond();
+        var afterTwo = c.Read(spec);
+        var afterTwoAgain = c.Read(spec);
+        var clonedAfterOne = c.ReadClone(sourceCloneAfterOne, resultCloneAfterOne);
+
+        var origCount = CountItems(afterTwo);
+        var cloneCount = CountItems(clonedAfterOne);
+        var stableAfterTwo = ReferenceEquals(afterTwo, afterTwoAgain) && !ReferenceEquals(afterTwo, singleRefs[i]);
+        Check($"values-{c.Name}-transition-2-and-clone-1",
+            origCount == 2 && cloneCount == 1 && stableAfterTwo,
+            $"original={origCount}, clone={cloneCount}, stableNewRef={stableAfterTwo}");
+    }
+
+    // Phase 3: clone after 2-item transition, add a third item to every collection, and verify 2->3 transition + clone isolation.
+    var cloneAfterTwo = spec.WithProjectionOf(spec);
+    for (var i = 0; i < cases.Length; i++)
+    {
+        var c = cases[i];
+        c.AddThird();
+        var origCount = CountItems(c.Read(spec));
+        var cloneCount = CountItems(c.Read(cloneAfterTwo));
+        Check($"values-{c.Name}-transition-3-and-clone-2",
+            origCount == 3 && cloneCount == 2,
+            $"original={origCount}, clone={cloneCount}");
+    }
+
+    Check("values-addsorted-from-cached",
+        spec.SearchCriterias.Select(x => x.SearchGroup).SequenceEqual([0, 1, 2]),
+        $"groups=[{string.Join(",", spec.SearchCriterias.Select(x => x.SearchGroup))}]");
+
+    // Direct _queryMetadata storage for QueryTags (without IgnoredQueryFilters / QueryMetadata box).
     var tagOnlySpec = new Specification<CatalogItem>();
     tagOnlySpec.Query.TagWith("solo-tag");
-    await AssertConcurrentStableRefAsync("values-querytags-direct-stable", () => tagOnlySpec.QueryTags);
+    await AssertConcurrentStableEnumerableRefAsync("values-querytags-direct-stable", () => tagOnlySpec.QueryTags, expectedCount: 1);
 
-    // Transition from cached single-item array to 2 items on QueryTags (direct _queryMetadata) and then add IgnoredQueryFilters.
     tagOnlySpec.Query.TagWith("second-tag");
     Check("values-querytags-direct-transition-2",
         tagOnlySpec.QueryTags.SequenceEqual(["solo-tag", "second-tag"]),
@@ -130,44 +233,13 @@ async Task VerifyOneOrManyValuesCachingAsync()
     Check("values-querytags-preserved-after-filter",
         ReferenceEquals(cachedTagRef, tagThenFilterSpec.QueryTags) && tagThenFilterSpec.QueryTags.SequenceEqual(["solo-tag"]),
         $"sameRef={ReferenceEquals(cachedTagRef, tagThenFilterSpec.QueryTags)}");
-
-    // Clone isolation after single-item caching: WithProjectionOf clones the source Specification<T>.
-    var projTemplate = Specification.For<CatalogItem, string>(q => q.Select(x => x.Name));
-    var cloned = spec.WithProjectionOf(projTemplate);
-
-    // Add a second item to every collection on spec after caching and cloning.
-    spec.Query
-        .Where(x => x.Name != "")
-        .Search(x => x.Code, "%1%", 2)
-        .Include(x => x.Tags)
-        .Include("Tags2")
-        .TagWith("tag-2")
-        .IgnoreQueryFilters("MultiTenant");
-    spec.Query.OrderBy(x => x.Group).ThenBy(x => x.Name);
-
-    Check("values-transition-where-2", spec.WhereExpressions.Count() == 2, $"count={spec.WhereExpressions.Count()}");
-    Check("values-transition-search-2", spec.SearchCriterias.Count() == 2, $"count={spec.SearchCriterias.Count()}");
-    Check("values-transition-include-2", spec.IncludeExpressions.Count() == 2, $"count={spec.IncludeExpressions.Count()}");
-    Check("values-transition-includestring-2", spec.IncludeStrings.SequenceEqual(["Tags", "Tags2"]), $"count={spec.IncludeStrings.Count()}");
-    Check("values-transition-querytags-2", spec.QueryTags.SequenceEqual(["tag-1", "tag-2"]), $"count={spec.QueryTags.Count()}");
-    Check("values-transition-ignoredfilters-2", spec.IgnoredQueryFilters.SequenceEqual(["SoftDelete", "MultiTenant"]), $"count={spec.IgnoredQueryFilters.Count()}");
-
-    // Cloned spec must remain isolated with 1 item in each copied collection.
-    Check("values-clone-isolation",
-        cloned.WhereExpressions.Count() == 1
-        && cloned.SearchCriterias.Count() == 1
-        && cloned.IncludeExpressions.Count() == 1
-        && cloned.IncludeStrings.SequenceEqual(["Tags"])
-        && cloned.QueryTags.SequenceEqual(["tag-1"])
-        && cloned.IgnoredQueryFilters.SequenceEqual(["SoftDelete"]),
-        $"where={cloned.WhereExpressions.Count()}, tags={cloned.QueryTags.Count()}, filters={cloned.IgnoredQueryFilters.Count()}");
 }
 
-async Task AssertConcurrentStableRefAsync<T>(string label, Func<IEnumerable<T>> getter)
+async Task<IEnumerable> AssertConcurrentStableEnumerableRefAsync(string label, Func<IEnumerable> getter, int expectedCount)
 {
     const int threads = 8;
     using var barrier = new Barrier(threads);
-    var results = new IEnumerable<T>[threads];
+    var results = new IEnumerable[threads];
 
     var tasks = Enumerable.Range(0, threads).Select(i => Task.Run(() =>
     {
@@ -178,8 +250,20 @@ async Task AssertConcurrentStableRefAsync<T>(string label, Func<IEnumerable<T>> 
     await Task.WhenAll(tasks);
 
     var first = results[0];
+    var count = CountItems(first);
     var allSame = results.All(r => ReferenceEquals(r, first)) && ReferenceEquals(getter(), first);
-    Check(label, allSame, $"sameRef={allSame}, count={first.Count()}");
+    Check(label, allSame && count == expectedCount, $"sameRef={allSame}, count={count}");
+    return first;
+}
+
+static int CountItems(IEnumerable sequence)
+{
+    var count = 0;
+    foreach (var _ in sequence)
+    {
+        count++;
+    }
+    return count;
 }
 
 async Task VerifyIgnoreQueryFiltersAsync()
@@ -474,6 +558,13 @@ sealed class CatalogItem
     public int TenantId { get; set; }
     public List<CatalogTag> Tags { get; set; } = [];
 }
+
+sealed record CollectionLifecycleCase(
+    string Name,
+    Func<Specification<CatalogItem, string>, IEnumerable> Read,
+    Action AddSecond,
+    Action AddThird,
+    Func<Specification<CatalogItem, string>, Specification<CatalogItem, string>, IEnumerable> ReadClone);
 
 sealed class CatalogTag
 {
