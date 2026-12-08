@@ -2,7 +2,7 @@
 
 The notes for versions up to 9.3.1 are in [ardalis/Specification's GitHub Releases](https://github.com/ardalis/Specification/releases).
 
-## Unreleased
+## 11.0.0 (2026-12-08)
 
 ### Breaking changes
 
