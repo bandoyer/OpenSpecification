@@ -232,8 +232,9 @@ async Task VerifyEvaluation(CustomerRepository repo, List<Customer> rows)
     }
 
     commands.Reset();
-    var bulk = new ActiveNamesSpec();
-    Check("eval-bulk-projection", Describe(await CatchAsync(() => repo.ExecuteDeleteAsync(bulk)), nameof(ActiveNamesSpec), "ISpecification<T>"), Expect(nameof(NotSupportedException)));
+    // A projection with no PostProcessingAction, so the bulk guard, not the PostProcessingAction guard, answers.
+    var bulk = new NoSelectorSpec();
+    Check("eval-bulk-projection", Describe(await CatchAsync(() => repo.ExecuteDeleteAsync(bulk)), nameof(NoSelectorSpec), "ISpecification<T>"), Expect(nameof(NotSupportedException)));
     Check("eval-bulk-projection-commands", commands.Count.ToString(), "0");
 }
 
