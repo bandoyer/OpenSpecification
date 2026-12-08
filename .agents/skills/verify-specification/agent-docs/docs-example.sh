@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 # Copies every ```csharp block of one agent-facing doc in a tree (readme-nuget.md or skills/openspecification/SKILL.md)
 # into a consumer, one file per block beside Model.cs, so `verify build` compiles the doc's examples as written.
-# A block whose first line after its using directives declares a type (or an attribute, namespace or comment-led
-# declaration) is a file of its own. Any other block is statements: its using directives move to the file's top and
+# A block whose first line after its using directives and comments declares a type, an attribute or a namespace
+# is a file of its own. Any other block is statements: its using directives move to the file's top and
 # its body goes into a method whose parameters are the names the docs use without declaring them:
 #   AppDbContext dbContext, IRepositoryBase<Customer> repository, IUnitOfWork unitOfWork,
 #   List<Customer> customers, IPagingFilter filter, CancellationToken cancellationToken
 # Blocks fenced as anything but ```csharp, such as the pitfalls' "don't" lines, are not copied. The files are written
 # to a staging folder and handed to `verify replace-sources`, which refuses any folder but a consumer bin/verify made.
-# Usage: docs-example.sh <tree> <consumer> <doc path inside the tree>
+# Usage: docs-example.sh <tree> <consumer> [<doc path inside the tree>, default readme-nuget.md]
 set -euo pipefail
-tree=$1 consumer=$2 doc=$3
+tree=$1 consumer=$2 doc=${3:-readme-nuget.md}
 here=$(dirname "$(realpath "${BASH_SOURCE[0]}")")
 verify=$here/../bin/verify
 page="$tree/$doc"
