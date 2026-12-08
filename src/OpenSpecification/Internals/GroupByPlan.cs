@@ -184,6 +184,7 @@ internal sealed class GroupingStagePlan<T, TKey, TResult> : IGroupByPlan<T, TRes
 
     public void SetSkip(int skip, object specification)
     {
+        ArgumentOutOfRangeException.ThrowIfNegative(skip);
         if (_hasSkip) throw SpecificationErrors.DuplicateGroupSkip(specification);
         _hasSkip = true;
         Skip = skip;
@@ -191,6 +192,7 @@ internal sealed class GroupingStagePlan<T, TKey, TResult> : IGroupByPlan<T, TRes
 
     public void SetTake(int take, object specification)
     {
+        ArgumentOutOfRangeException.ThrowIfNegative(take);
         if (_hasTake) throw SpecificationErrors.DuplicateGroupTake(specification);
         _hasTake = true;
         Take = take;
@@ -417,7 +419,7 @@ internal static class GroupByHelper
         if (ResultOrderHelper.HasEntityOrdering(specification))
             throw SpecificationErrors.NotSupported(specification, "orders entities before GroupBy", "Remove entity OrderBy from the specification.");
 
-        if (specification.Skip != -1 || specification.Take != -1)
+        if (specification.Skip >= 0 || specification.Take >= 0)
             throw SpecificationErrors.NotSupported(specification, "applies entity Skip or Take before GroupBy", "Remove entity Skip and Take from the specification.");
 
         if (DistinctEvaluator.IsDistinctSpecification(specification) && plan.HasOrdering)

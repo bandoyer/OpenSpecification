@@ -809,6 +809,8 @@ public sealed class HybridCustomProjectionPostSpec : Specification<Company>, ISp
     Func<IEnumerable<string>, IEnumerable<string>>? ISpecification<Company, string>.PostProcessingAction => items => items.Reverse();
     IEnumerable<string> ISpecification<Company, string>.Evaluate(IEnumerable<Company> entities) => entities.Select(c => c.Name);
     public IEnumerable<OrderExpressionInfo<string>> ResultOrderExpressions => [];
+    public int ResultSkip => -1;
+    public int ResultTake => -1;
     public bool IsGrouped => false;
     PagedResult<string> ISpecification<Company, string>.EvaluatePaged(IEnumerable<Company> entities, IPagingFilter filter) => throw new NotImplementedException();
     PagedResult<string> ISpecification<Company, string>.EvaluatePaged(IEnumerable<Company> entities, IPagingFilter filter, PaginationSettings settings) => throw new NotImplementedException();
@@ -843,6 +845,8 @@ public sealed class CustomUpcastProjectionPostSpec : ISpecification<Company, str
     public PagedResult<Company> EvaluatePaged(IEnumerable<Company> entities, IPagingFilter filter) => throw new NotImplementedException();
     public PagedResult<Company> EvaluatePaged(IEnumerable<Company> entities, IPagingFilter filter, PaginationSettings settings) => throw new NotImplementedException();
     public IEnumerable<OrderExpressionInfo<string>> ResultOrderExpressions => [];
+    public int ResultSkip => -1;
+    public int ResultTake => -1;
     public bool IsGrouped => false;
     PagedResult<string> ISpecification<Company, string>.EvaluatePaged(IEnumerable<Company> entities, IPagingFilter filter) => throw new NotImplementedException();
     PagedResult<string> ISpecification<Company, string>.EvaluatePaged(IEnumerable<Company> entities, IPagingFilter filter, PaginationSettings settings) => throw new NotImplementedException();

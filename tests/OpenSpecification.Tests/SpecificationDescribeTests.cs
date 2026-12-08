@@ -55,8 +55,8 @@ public class SpecificationDescribeTests
     {
         public ActiveNamesSpec()
         {
-            Query.Where(c => c.Id > 0).Take(5);
-            Query.Select(c => c.Name).Distinct().OrderBy(n => n).ThenByDescending(n => n.Length).PostProcessingAction(names => names);
+            Query.Where(c => c.Id > 0);
+            Query.Select(c => c.Name).Distinct().OrderBy(n => n).ThenByDescending(n => n.Length).Skip(1).Take(5).PostProcessingAction(names => names);
         }
     }
 
@@ -117,7 +117,9 @@ public class SpecificationDescribeTests
     public void Describe_ListsProjection()
     {
         new ActiveNamesSpec().Describe().Should().Be(
-            "ActiveNamesSpec: Where(1), Select, Distinct, ResultOrderBy(2), Take(5), PostProcessingAction(result)");
+            "ActiveNamesSpec: Where(1), Select, Distinct, ResultOrderBy(2), ResultSkip(1), ResultTake(5), PostProcessingAction(result)");
+        Specification.For<Customer, string>(q => q.Where(c => c.Id > 0).Skip(2).Take(5).Select(c => c.Name)).Describe().Should().Be(
+            "Specification<Customer, String>: Where(1), Skip(2), Take(5), Select");
         Specification.For<Customer, Order>(q => q.SelectMany(c => c.Orders)).Describe().Should().Be(
             "Specification<Customer, Order>: SelectMany");
     }

@@ -67,4 +67,38 @@ public class Builder_Take
         sut1.Should().Throw<DuplicateTakeException>();
         sut2.Should().Throw<DuplicateTakeException>();
     }
+
+    [Fact]
+    public void ThrowsArgumentOutOfRangeExceptionAtomically_GivenNegativeTakeWhenConditionIsTrue()
+    {
+        var spec1 = new Specification<Customer>();
+        FluentActions.Invoking(() => spec1.Query.Take(-1))
+            .Should().Throw<ArgumentOutOfRangeException>().WithParameterName("take");
+        spec1.Take.Should().Be(-1);
+        spec1.Query.Take(2);
+        spec1.Take.Should().Be(2);
+
+        var spec2 = new Specification<Customer, string>();
+        FluentActions.Invoking(() => spec2.Query.Take(-5, true))
+            .Should().Throw<ArgumentOutOfRangeException>().WithParameterName("take");
+        spec2.Take.Should().Be(-1);
+        spec2.Query.Take(0);
+        spec2.Take.Should().Be(0);
+    }
+
+    [Fact]
+    public void DoesNothing_GivenNegativeTakeWhenConditionIsFalse()
+    {
+        var spec1 = new Specification<Customer>();
+        spec1.Query.Take(-1, false);
+        spec1.Take.Should().Be(-1);
+        spec1.Query.Take(3);
+        spec1.Take.Should().Be(3);
+
+        var spec2 = new Specification<Customer, string>();
+        spec2.Query.Take(-5, false);
+        spec2.Take.Should().Be(-1);
+        spec2.Query.Take(1);
+        spec2.Take.Should().Be(1);
+    }
 }

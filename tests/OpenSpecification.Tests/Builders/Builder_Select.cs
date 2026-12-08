@@ -87,8 +87,10 @@ public class Builder_Select
         ordered.PostProcessingAction(postAction).Should().NotBeAssignableTo<IOrderedProjectedSpecificationBuilder<Customer, string>>();
 
         spec.IsDistinct.Should().BeTrue();
-        spec.Skip.Should().Be(1);
-        spec.Take.Should().Be(2);
+        spec.Skip.Should().Be(-1);
+        spec.Take.Should().Be(-1);
+        spec.ResultSkip.Should().Be(1);
+        spec.ResultTake.Should().Be(2);
         spec.PostProcessingAction.Should().BeSameAs(postAction);
     }
 
@@ -105,6 +107,8 @@ public class Builder_Select
         spec.IsDistinct.Should().BeFalse();
         spec.Skip.Should().Be(-1);
         spec.Take.Should().Be(-1);
+        spec.ResultSkip.Should().Be(-1);
+        spec.ResultTake.Should().Be(-1);
     }
 
     [Fact]
@@ -114,9 +118,17 @@ public class Builder_Select
         var actSkip = () => skipSpec.Query.Skip(1).Select(x => x.FirstName).Skip(2);
         actSkip.Should().Throw<DuplicateSkipException>();
 
+        var skipRevSpec = new Specification<Customer, string>();
+        skipRevSpec.Query.Select(x => x.FirstName).Skip(2);
+        FluentActions.Invoking(() => skipRevSpec.Query.Skip(1)).Should().Throw<DuplicateSkipException>();
+
         var takeSpec = new Specification<Customer, string>();
         var actTake = () => takeSpec.Query.Take(1).Select(x => x.FirstName).Take(2);
         actTake.Should().Throw<DuplicateTakeException>();
+
+        var takeRevSpec = new Specification<Customer, string>();
+        takeRevSpec.Query.Select(x => x.FirstName).Take(2);
+        FluentActions.Invoking(() => takeRevSpec.Query.Take(1)).Should().Throw<DuplicateTakeException>();
 
         var postSkipSpec = new Specification<Customer, string>();
         var actPostSkip = () => postSkipSpec.Query.Select(x => x.FirstName).Skip(1).Skip(2);
@@ -128,46 +140,38 @@ public class Builder_Select
     }
 
     [Fact]
-    public void ProjectedBuilder_ActiveNegativeOneSkipOrTake_TriggersDuplicateGuardsAndPreservesCloneState()
+    public void ProjectedBuilder_NegativeSkipOrTake_ThrowsAtomicallyWhenTrue_AndIsNoOpWhenFalse()
     {
-        var selectSkip = new Specification<Customer, string>();
-        FluentActions.Invoking(() => selectSkip.Query.Skip(-1, true).Select(x => x.FirstName).Skip(1))
-            .Should().Throw<DuplicateSkipException>();
+        var spec = new Specification<Customer, string>();
+        var ordered = spec.Query.Select(x => x.FirstName).OrderBy(n => n);
 
-        var selectTake = new Specification<Customer, string>();
-        FluentActions.Invoking(() => selectTake.Query.Take(-1, true).Select(x => x.FirstName).Take(1))
-            .Should().Throw<DuplicateTakeException>();
+        FluentActions.Invoking(() => ordered.Skip(-1))
+            .Should().Throw<ArgumentOutOfRangeException>().WithParameterName("skip");
+        FluentActions.Invoking(() => ordered.Take(-1))
+            .Should().Throw<ArgumentOutOfRangeException>().WithParameterName("take");
+        spec.ResultSkip.Should().Be(-1);
+        spec.ResultTake.Should().Be(-1);
 
-        var selectManySkip = new Specification<Customer, char>();
-        FluentActions.Invoking(() => selectManySkip.Query.Skip(-1, true).SelectMany(x => x.FirstName).Skip(1))
-            .Should().Throw<DuplicateSkipException>();
+        // False condition is a no-op and still strips the ordered projected builder.
+        var strippedSkip = ordered.Skip(-1, false);
+        var strippedTake = ordered.Take(-1, false);
+        strippedSkip.Should().NotBeAssignableTo<IOrderedProjectedSpecificationBuilder<Customer, string>>();
+        strippedTake.Should().NotBeAssignableTo<IOrderedProjectedSpecificationBuilder<Customer, string>>();
 
-        var selectManyTake = new Specification<Customer, char>();
-        FluentActions.Invoking(() => selectManyTake.Query.Take(-1, true).SelectMany(x => x.FirstName).Take(1))
-            .Should().Throw<DuplicateTakeException>();
+        // Atomic: valid Skip/Take still succeed after rejected negative calls and false-condition calls.
+        strippedSkip.Skip(1).Take(2);
+        spec.ResultSkip.Should().Be(1);
+        spec.ResultTake.Should().Be(2);
+        spec.Skip.Should().Be(-1);
+        spec.Take.Should().Be(-1);
 
-        var postThenPostSkip = new Specification<Customer, string>();
-        FluentActions.Invoking(() => postThenPostSkip.Query.Select(x => x.FirstName).Skip(-1).Skip(1))
-            .Should().Throw<DuplicateSkipException>();
-
-        var postThenPostTake = new Specification<Customer, string>();
-        FluentActions.Invoking(() => postThenPostTake.Query.Select(x => x.FirstName).Take(-1).Take(1))
-            .Should().Throw<DuplicateTakeException>();
-
-        // Inactive -1 must not mark Skip/Take as set.
-        var inactiveNegOne = new Specification<Customer, string>();
-        inactiveNegOne.Query.Skip(-1, false).Take(-1, false).Select(x => x.FirstName).Skip(1).Take(2);
-        inactiveNegOne.Skip.Should().Be(1);
-        inactiveNegOne.Take.Should().Be(2);
-
-        // Clone / WithProjectionOf preserves active -1 guard state.
-        var source = new Specification<Customer>();
-        source.Query.Skip(-1).Take(-1);
-        var proj = new Specification<Customer, string>();
-        proj.Query.Select(x => x.FirstName);
-        var combined = source.WithProjectionOf(proj);
-        FluentActions.Invoking(() => combined.Query.Skip(1)).Should().Throw<DuplicateSkipException>();
-        FluentActions.Invoking(() => combined.Query.Take(1)).Should().Throw<DuplicateTakeException>();
+        // Zero active Skip/Take still trigger duplicate guards and preserve clone state.
+        var zeroSpec = new Specification<Customer, string>();
+        zeroSpec.Query.Select(x => x.FirstName).Skip(0).Take(0);
+        FluentActions.Invoking(() => zeroSpec.Query.Select(x => x.FirstName).Skip(1)).Should().Throw<DuplicateSkipException>();
+        FluentActions.Invoking(() => zeroSpec.Query.Select(x => x.FirstName).Take(1)).Should().Throw<DuplicateTakeException>();
+        FluentActions.Invoking(() => zeroSpec.Query.Skip(1)).Should().Throw<DuplicateSkipException>();
+        FluentActions.Invoking(() => zeroSpec.Query.Take(1)).Should().Throw<DuplicateTakeException>();
     }
 
     [Fact]

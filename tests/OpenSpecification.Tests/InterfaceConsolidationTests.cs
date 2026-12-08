@@ -25,7 +25,7 @@ public class InterfaceConsolidationTests
         var entity = new Specification<City>();
         entity.Query.Distinct().IgnoreQueryFilters("Tenant");
         var ordered = new Specification<City, string>();
-        ordered.Query.Select(c => c.Name).OrderBy(n => n.Length).ThenByDescending(n => n);
+        ordered.Query.Select(c => c.Name).OrderBy(n => n.Length).ThenByDescending(n => n).Skip(1).Take(2);
         var grouped = new Specification<City, string>();
         grouped.Query.GroupBy(c => c.Continent).Select(g => g.Key);
         var plain = new Specification<City, string>();
@@ -42,10 +42,14 @@ public class InterfaceConsolidationTests
             (OrderTypeEnum.OrderBy, typeof(int)),
             (OrderTypeEnum.ThenByDescending, typeof(string)));
         orderedInterface.IsGrouped.Should().BeFalse();
+        orderedInterface.ResultSkip.Should().Be(1);
+        orderedInterface.ResultTake.Should().Be(2);
         groupedInterface.IsGrouped.Should().BeTrue();
         plainInterface.IsDistinct.Should().BeFalse();
         plainInterface.IgnoredQueryFilters.Should().BeEmpty();
         plainInterface.ResultOrderExpressions.Should().BeEmpty();
+        plainInterface.ResultSkip.Should().Be(-1);
+        plainInterface.ResultTake.Should().Be(-1);
         plainInterface.IsGrouped.Should().BeFalse();
     }
 
@@ -184,7 +188,7 @@ public class InterfaceConsolidationTests
 
     [Theory]
     [InlineData(typeof(ISpecification<>), "IsDistinct", "IgnoredQueryFilters", "EvaluatePaged(IEnumerable`1,IPagingFilter)", "EvaluatePaged(IEnumerable`1,IPagingFilter,PaginationSettings)")]
-    [InlineData(typeof(ISpecification<,>), "ResultOrderExpressions", "IsGrouped", "EvaluatePaged(IEnumerable`1,IPagingFilter)", "EvaluatePaged(IEnumerable`1,IPagingFilter,PaginationSettings)")]
+    [InlineData(typeof(ISpecification<,>), "ResultOrderExpressions", "ResultSkip", "ResultTake", "IsGrouped", "EvaluatePaged(IEnumerable`1,IPagingFilter)", "EvaluatePaged(IEnumerable`1,IPagingFilter,PaginationSettings)")]
     [InlineData(typeof(IInMemorySpecificationEvaluator), "EvaluatePaged(IEnumerable`1,ISpecification`2,IPagingFilter)", "EvaluatePaged(IEnumerable`1,ISpecification`2,IPagingFilter,PaginationSettings)", "EvaluatePaged(IEnumerable`1,ISpecification`1,IPagingFilter)", "EvaluatePaged(IEnumerable`1,ISpecification`1,IPagingFilter,PaginationSettings)")]
     [InlineData(typeof(IReadRepositoryBase<>), "CountAsync(ISpecification`2,CancellationToken)", "AnyAsync(ISpecification`2,CancellationToken)", "PagedListAsync(ISpecification`1,IPagingFilter,CancellationToken)", "PagedListAsync(ISpecification`2,IPagingFilter,CancellationToken)")]
     [InlineData(typeof(IRepositoryBase<>), "ExecuteDeleteAsync(ISpecification`1,CancellationToken)")]
@@ -226,6 +230,8 @@ public class InterfaceConsolidationTests
         public bool IsDistinct { get; init; }
         public IEnumerable<string> IgnoredQueryFilters { get; init; } = [];
         public IEnumerable<OrderExpressionInfo<TResult>> ResultOrderExpressions { get; init; } = [];
+        public int ResultSkip { get; init; } = -1;
+        public int ResultTake { get; init; } = -1;
         public bool IsGrouped { get; init; }
 
         public Expression<Func<T, TResult>>? Selector => Inner.Selector;

@@ -290,7 +290,7 @@ public class Repository_DistinctPositionalRecordPagingTests(TestFactory factory)
 
         // 4. Skip/Take on a positional-record Distinct() spec throws ArgumentException with 0 SQL commands sent.
         var skipSpec = new Specification<Store, CityCompanyRecord>();
-        skipSpec.Query.Distinct().Skip(1).Select(s => new CityCompanyRecord(s.City, s.CompanyId));
+        skipSpec.Query.Select(s => new CityCompanyRecord(s.City, s.CompanyId)).Distinct().Skip(1);
 
         sqlLog.Clear();
         var skipAct = () => repo.PagedListAsync(skipSpec, new PagingFilter { Page = 1, PageSize = 2 });

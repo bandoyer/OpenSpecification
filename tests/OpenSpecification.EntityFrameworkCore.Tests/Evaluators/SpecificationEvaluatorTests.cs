@@ -393,10 +393,10 @@ public class SpecificationEvaluatorTests(TestFactory factory) : IntegrationTest(
         var spec = new Specification<Store, string?>();
         spec.Query
             .Where(x => x.Id > 0)
+            .Select(x => x.Name)
             .Distinct()
             .Skip(1)
-            .Take(5)
-            .Select(x => x.Name);
+            .Take(5);
 
         var actual = _evaluator.GetQuery(DbContext.Stores, spec).ToQueryString();
         var expected = DbContext.Stores
@@ -412,10 +412,10 @@ public class SpecificationEvaluatorTests(TestFactory factory) : IntegrationTest(
         var skipZeroSpec = new Specification<Store, string?>();
         skipZeroSpec.Query
             .Where(x => x.Id > 0)
+            .Select(x => x.Name)
             .Distinct()
             .Skip(0)
-            .Take(5)
-            .Select(x => x.Name);
+            .Take(5);
 
         var skipZeroActual = _evaluator.GetQuery(DbContext.Stores, skipZeroSpec).ToQueryString();
         var skipZeroExpected = DbContext.Stores
@@ -434,10 +434,10 @@ public class SpecificationEvaluatorTests(TestFactory factory) : IntegrationTest(
         var spec = new Specification<Store, string?>();
         spec.Query
             .Where(x => x.Id > 0)
+            .SelectMany(x => x.Products.Select(p => p.Name))
             .Distinct()
             .Skip(1)
-            .Take(5)
-            .SelectMany(x => x.Products.Select(p => p.Name));
+            .Take(5);
 
         var actual = _evaluator.GetQuery(DbContext.Stores, spec).ToQueryString();
         var expected = DbContext.Stores
@@ -449,6 +449,74 @@ public class SpecificationEvaluatorTests(TestFactory factory) : IntegrationTest(
             .ToQueryString();
 
         actual.Should().Be(expected);
+    }
+
+    [Fact]
+    public void GivenSelectManyPostProjectionPaging_SlicesProjectedRowsRegardlessOfOrderByCondition()
+    {
+        var condFalse = new Specification<Store, string?>();
+        condFalse.Query
+            .SelectMany(x => x.Products.Select(p => p.Name))
+            .OrderBy(n => n, false)
+            .Skip(1)
+            .Take(2);
+
+        var expectedPost = DbContext.Stores
+            .SelectMany(x => x.Products.Select(p => p.Name))
+            .Skip(1)
+            .Take(2)
+            .ToQueryString();
+
+        _evaluator.GetQuery(DbContext.Stores, condFalse).ToQueryString().Should().Be(expectedPost);
+
+        var preTake = new Specification<Store, string?>();
+        preTake.Query
+            .OrderBy(x => x.Name)
+            .Take(2)
+            .SelectMany(x => x.Products.Select(p => p.Name));
+
+        var expectedPre = DbContext.Stores
+            .OrderBy(x => x.Name)
+            .Take(2)
+            .SelectMany(x => x.Products.Select(p => p.Name))
+            .ToQueryString();
+
+        _evaluator.GetQuery(DbContext.Stores, preTake).ToQueryString().Should().Be(expectedPre);
+
+        var entityOrderPostTake = new Specification<Store, string?>();
+        entityOrderPostTake.Query
+            .OrderBy(x => x.Name)
+            .Select(x => x.Name)
+            .OrderBy(n => n, false)
+            .Take(2);
+
+        var expectedEntityOrderPostTake = DbContext.Stores
+            .OrderBy(x => x.Name)
+            .Select(x => x.Name)
+            .Take(2)
+            .ToQueryString();
+
+        _evaluator.GetQuery(DbContext.Stores, entityOrderPostTake).ToQueryString().Should().Be(expectedEntityOrderPostTake);
+    }
+
+    [Fact]
+    public void GivenConflictingEntityAndPostProjectionPagingOrDistinctOrOrder_ThrowsNotSupportedException()
+    {
+        var entitySkipDistinct = new Specification<Store, string?>();
+        entitySkipDistinct.Query.Skip(1).Select(x => x.Name).Distinct();
+
+        var entityTakeResultOrder = new Specification<Store, string?>();
+        entityTakeResultOrder.Query.Take(2).Select(x => x.Name).OrderBy(n => n);
+
+        var mixedCrossStage = new Specification<Store, string?>();
+        mixedCrossStage.Query.Skip(1).Select(x => x.Name).Take(2);
+
+        FluentActions.Invoking(() => _evaluator.GetQuery(DbContext.Stores, entitySkipDistinct))
+            .Should().Throw<NotSupportedException>().WithMessage("*entity Skip or Take before a distinct projection*");
+        FluentActions.Invoking(() => _evaluator.GetQuery(DbContext.Stores, entityTakeResultOrder))
+            .Should().Throw<NotSupportedException>().WithMessage("*entity Skip or Take before post-projection OrderBy*");
+        FluentActions.Invoking(() => _evaluator.GetQuery(DbContext.Stores, mixedCrossStage))
+            .Should().Throw<NotSupportedException>().WithMessage("*combines entity Skip or Take with post-projection Skip or Take*");
     }
 
     [Fact]

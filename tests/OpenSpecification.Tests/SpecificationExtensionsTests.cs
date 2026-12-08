@@ -121,4 +121,89 @@ public class SpecificationExtensionsTests
         source.IgnoredQueryFilters.Should().Equal("SoftDelete");
         combined.IgnoredQueryFilters.Should().Equal("SoftDelete", "MultiTenant");
     }
+
+    [Fact]
+    public void WithProjectionOf_ThrowsArgumentNullException_GivenNullSourceOrProjectionSpec()
+    {
+        Specification<Person> nullSource = null!;
+        Specification<Person, string> nullProjection = null!;
+        var validSource = new Specification<Person>();
+        var validProjection = new Specification<Person, string>();
+        validProjection.Query.Select(x => x.Name);
+
+        FluentActions.Invoking(() => nullSource.WithProjectionOf(validProjection))
+            .Should().Throw<ArgumentNullException>().WithParameterName("source");
+        FluentActions.Invoking(() => validSource.WithProjectionOf(nullProjection))
+            .Should().Throw<ArgumentNullException>().WithParameterName("projectionSpec");
+    }
+
+    [Fact]
+    public void WithProjectionOf_CopiesAndIsolatesPostProjectionPaging_AndRejectsConflictingEntityPagingOnEvaluate()
+    {
+        List<Person> people =
+        [
+            new(1, "A", ["a1", "a2", "a3"], new(1, "S1")),
+            new(2, "B", ["b1", "b2"], new(2, "S2")),
+        ];
+
+        var source = new Specification<Person>();
+        source.Query.Where(x => x.Id > 0);
+
+        var projection = new Specification<Person, string>();
+        projection.Query.SelectMany(x => x.Names).Skip(1).Take(2);
+
+        var combined = source.WithProjectionOf(projection);
+        combined.Skip.Should().Be(-1);
+        combined.Take.Should().Be(-1);
+        combined.ResultSkip.Should().Be(1);
+        combined.ResultTake.Should().Be(2);
+        combined.Evaluate(people).Should().Equal("a2", "a3");
+
+        // Duplicate-guard state copied from projectionSpec
+        FluentActions.Invoking(() => combined.Query.Select(x => x.Name).Skip(5)).Should().Throw<DuplicateSkipException>();
+        FluentActions.Invoking(() => combined.Query.Select(x => x.Name).Take(5)).Should().Throw<DuplicateTakeException>();
+
+        // Isolated from later mutations on projectionSpec
+        var partialProj = new Specification<Person, string>();
+        partialProj.Query.Select(x => x.Name);
+        var isolated = source.WithProjectionOf(partialProj);
+        partialProj.Query.Select(x => x.Name).Skip(1).Take(1);
+        isolated.ResultSkip.Should().Be(-1);
+        isolated.ResultTake.Should().Be(-1);
+
+        // Source entity paging + projection post-projection paging fails fast on evaluation
+        var pagedSource = new Specification<Person>();
+        pagedSource.Query.Take(1);
+        var conflicting = pagedSource.WithProjectionOf(projection);
+        FluentActions.Invoking(() => conflicting.Evaluate(people).ToList())
+            .Should().Throw<NotSupportedException>()
+            .WithMessage("*combines entity Skip or Take with post-projection Skip or Take*");
+    }
+
+    private sealed class ReimplementedResultPagingSpec : Specification<Person, string>, ISpecification<Person, string>
+    {
+        public ReimplementedResultPagingSpec() => Query.Select(x => x.Name);
+
+        int ISpecification<Person, string>.ResultSkip => 1;
+        int ISpecification<Person, string>.ResultTake => 0;
+    }
+
+    [Fact]
+    public void WithProjectionOf_CopiesExplicitlyReimplementedResultSkipAndResultTake()
+    {
+        List<Person> people =
+        [
+            new(1, "A", ["a1"], new(1, "S1")),
+            new(2, "B", ["b1"], new(2, "S2")),
+        ];
+
+        var projection = new ReimplementedResultPagingSpec();
+        var composed = new Specification<Person>().WithProjectionOf(projection);
+
+        composed.ResultSkip.Should().Be(1);
+        composed.ResultTake.Should().Be(0);
+        composed.Evaluate(people).Should().BeEmpty();
+        FluentActions.Invoking(() => composed.Query.Select(x => x.Name).Skip(2)).Should().Throw<DuplicateSkipException>();
+        FluentActions.Invoking(() => composed.Query.Select(x => x.Name).Take(2)).Should().Throw<DuplicateTakeException>();
+    }
 }
