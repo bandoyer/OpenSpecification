@@ -20,28 +20,25 @@ public class SearchMemoryEvaluator : IInMemoryEvaluator
     /// <inheritdoc/>
     public IEnumerable<T> Evaluate<T>(IEnumerable<T> query, ISpecification<T> specification)
     {
-        if (specification is Specification<T> spec)
+        if (Specification<T>.TryGetOwnSearchExpressions(specification, out var ownSearch, out var fallbackSearch))
         {
-            if (spec.OneOrManySearchExpressions.IsEmpty) return query;
+            if (ownSearch.IsEmpty) return query;
 
-            if (spec.OneOrManySearchExpressions.SingleOrDefault is { } searchExpression)
+            if (ownSearch.SingleOrDefault is { } searchExpression)
             {
                 return new SpecSingleLikeIterator<T>(query, searchExpression);
             }
 
             // The search expressions are already sorted by SearchGroup.
-            return new SpecLikeIterator<T>(query, spec.OneOrManySearchExpressions.List);
+            return new SpecLikeIterator<T>(query, ownSearch.List);
         }
 
-        // We'll never reach this point for our specifications.
-        // This is just to cover the case where users have custom ISpecification<T> implementation but use our evaluator.
-        // We'll fall back to LINQ for this case.
+        // Fallback for custom ISpecification<T> implementations or subclasses re-implementing SearchCriterias.
+        return Fallback(query, fallbackSearch!);
 
-        return Fallback(query, specification);
-
-        static IEnumerable<T> Fallback(IEnumerable<T> query, ISpecification<T> specification)
+        static IEnumerable<T> Fallback(IEnumerable<T> query, IEnumerable<SearchExpressionInfo<T>> searchCriterias)
         {
-            foreach (var searchGroup in specification.SearchCriterias.GroupBy(x => x.SearchGroup))
+            foreach (var searchGroup in searchCriterias.GroupBy(x => x.SearchGroup))
             {
                 query = query.Where(x => searchGroup.Any(c => c.SelectorFunc(x)?.Like(c.SearchTerm) ?? false));
             }

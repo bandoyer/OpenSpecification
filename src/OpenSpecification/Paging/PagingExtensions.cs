@@ -26,21 +26,20 @@ internal static class PagingExtensions
 
         if (GroupByHelper.GetPlan(specification) is { } plan)
         {
-            GroupByHelper.Validate(specification, plan);
-
-            if (plan.Skip > 0 || plan.Take >= 0 || specification.ResultSkip > 0 || specification.ResultTake >= 0)
+            if (specification.Skip >= 0 || specification.Take >= 0 || plan.Skip > 0 || plan.Take >= 0 || specification.ResultSkip > 0 || specification.ResultTake >= 0)
+            {
+                GroupByHelper.Validate(specification, plan);
                 throw SpecificationErrors.PagedWithSkipOrTake(specification);
+            }
 
             return;
         }
 
-        if (specification.Skip >= 0 || specification.Take >= 0 || specification.ResultSkip > 0 || specification.ResultTake >= 0)
+        if (specification.Skip > 0 || specification.Take >= 0 || specification.ResultSkip > 0 || specification.ResultTake >= 0)
         {
             ResultOrderHelper.ValidateNonGroupedProjection(specification);
-        }
-
-        if (specification.Skip > 0 || specification.Take >= 0 || specification.ResultSkip > 0 || specification.ResultTake >= 0)
             throw SpecificationErrors.PagedWithSkipOrTake(specification);
+        }
     }
 
     internal static IQueryable<T> ApplyPage<T>(this IQueryable<T> query, Pagination pagination)

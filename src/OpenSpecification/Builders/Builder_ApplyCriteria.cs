@@ -92,7 +92,7 @@ public static partial class SpecificationBuilderExtensions
 
         var target = builder.Specification;
 
-        if (TryGetOwnSearchExpressions(specification, out var ownSearch, out var fallbackSearch))
+        if (Specification<T>.TryGetOwnSearchExpressions(specification, out var ownSearch, out var fallbackSearch))
         {
             if (ownSearch.IsEmpty)
             {
@@ -197,7 +197,7 @@ public static partial class SpecificationBuilderExtensions
 
     private static void AddWhereExpressions<T>(Specification<T> target, ISpecification<T> specification)
     {
-        if (TryGetOwnWhereExpressions(specification, out var ownWhere, out var fallbackWhere))
+        if (Specification<T>.TryGetOwnWhereExpressions(specification, out var ownWhere, out var fallbackWhere))
         {
             if (ownWhere.IsEmpty)
             {
@@ -230,70 +230,6 @@ public static partial class SpecificationBuilderExtensions
         {
             target.Add(snapshot[i]);
         }
-    }
-
-    private static bool TryGetOwnWhereExpressions<T>(
-        ISpecification<T> specification,
-        out OneOrMany<WhereExpressionInfo<T>> ownWhere,
-        out IEnumerable<WhereExpressionInfo<T>>? fallbackWhere)
-    {
-        if (specification is Specification<T> sourceSpec)
-        {
-            if (sourceSpec.IsExactBuiltInType)
-            {
-                ownWhere = sourceSpec.OneOrManyWhereExpressions;
-                fallbackWhere = null;
-                return true;
-            }
-
-            var interfaceWhere = specification.WhereExpressions;
-            if (ReferenceEquals(interfaceWhere, sourceSpec.WhereExpressions))
-            {
-                ownWhere = sourceSpec.OneOrManyWhereExpressions;
-                fallbackWhere = null;
-                return true;
-            }
-
-            ownWhere = default;
-            fallbackWhere = interfaceWhere;
-            return false;
-        }
-
-        ownWhere = default;
-        fallbackWhere = specification.WhereExpressions;
-        return false;
-    }
-
-    private static bool TryGetOwnSearchExpressions<T>(
-        ISpecification<T> specification,
-        out OneOrMany<SearchExpressionInfo<T>> ownSearch,
-        out IEnumerable<SearchExpressionInfo<T>>? fallbackSearch)
-    {
-        if (specification is Specification<T> sourceSpec)
-        {
-            if (sourceSpec.IsExactBuiltInType)
-            {
-                ownSearch = sourceSpec.OneOrManySearchExpressions;
-                fallbackSearch = null;
-                return true;
-            }
-
-            var interfaceSearch = specification.SearchCriterias;
-            if (ReferenceEquals(interfaceSearch, sourceSpec.SearchCriterias))
-            {
-                ownSearch = sourceSpec.OneOrManySearchExpressions;
-                fallbackSearch = null;
-                return true;
-            }
-
-            ownSearch = default;
-            fallbackSearch = interfaceSearch;
-            return false;
-        }
-
-        ownSearch = default;
-        fallbackSearch = specification.SearchCriterias;
-        return false;
     }
 
     private static bool IsKnownEmpty<TItem>(IEnumerable<TItem> sequence)

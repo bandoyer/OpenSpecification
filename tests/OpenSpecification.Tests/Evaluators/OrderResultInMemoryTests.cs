@@ -302,7 +302,7 @@ public class OrderResultInMemoryTests
         FluentActions.Invoking(() => new ReimplOrderWithGroupBySpec().Evaluate(SampleStores).ToList())
             .Should().Throw<NotSupportedException>().WithMessage("*orders entities before GroupBy*");
 
-        new ReimplOrderClearWithDistinctSpec().Evaluate(SampleStores).OrderBy(x => x).Should().Equal("A", "B", "C");
+        new ReimplOrderClearWithDistinctSpec().Evaluate(SampleStores).OrderBy(x => x).Should().Equal("Austin", "Boston");
     }
 
     [Fact]
@@ -313,7 +313,7 @@ public class OrderResultInMemoryTests
         entityOrderSpec.OrderEnumerations.Should().Be(1);
 
         var groupOrderedSpec = new StrictSinglePassGroupOrderedSpec();
-        groupOrderedSpec.Evaluate(SampleStores).Should().Equal("C", "B", "A");
+        groupOrderedSpec.Evaluate(SampleStores).Should().Equal("Boston", "Austin");
         groupOrderedSpec.OrderEnumerations.Should().BeLessThanOrEqualTo(1);
         groupOrderedSpec.ResultOrderEnumerations.Should().BeLessThanOrEqualTo(1);
     }

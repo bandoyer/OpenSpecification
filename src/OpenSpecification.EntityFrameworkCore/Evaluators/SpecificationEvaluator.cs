@@ -45,12 +45,12 @@ public class SpecificationEvaluator : ISpecificationEvaluator
 
         if (GroupByHelper.GetPlan(specification) is { } groupByPlan)
         {
-            GroupByHelper.Validate(specification, groupByPlan);
+            var resultOrderSteps = GroupByHelper.ValidateAndGetResultOrderSteps(specification, groupByPlan);
             query = GetQuery(query, (ISpecification<T>)specification, SpecificationEvaluationStage.CriteriaOnly);
             return groupByPlan.Apply(
                 query,
                 DistinctEvaluator.IsDistinctSpecification(specification),
-                ResultOrderHelper.GetSteps(specification),
+                resultOrderSteps,
                 specification);
         }
 

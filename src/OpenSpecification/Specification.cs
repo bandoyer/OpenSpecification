@@ -132,21 +132,81 @@ public class Specification<T, TResult> : Specification<T>, ISpecification<T, TRe
             return;
         }
 
-        description.Flag("Select", Selector is not null);
-        description.Flag("SelectMany", SelectorMany is not null);
+        if (IsExactBuiltInType)
+        {
+            description.Flag("Select", Selector is not null);
+            description.Flag("SelectMany", SelectorMany is not null);
+            return;
+        }
+
+        ISpecification<T, TResult> iface = this;
+        description.Flag("Select", iface.Selector is not null);
+        description.Flag("SelectMany", iface.SelectorMany is not null);
     }
 
     internal override void DescribeResultOrdering(SpecificationDescription description)
-        => description.Count("ResultOrderBy", _resultOrderSteps.Count);
+    {
+        var count = TryGetOwnResultOrderExpressions(this, out var own, out var fallback)
+            ? own.Count
+            : CountSequence(fallback);
+        description.Count("ResultOrderBy", count);
+    }
 
     internal override void DescribeResultPaging(SpecificationDescription description)
     {
-        description.Count("ResultSkip", ResultSkip, _hasResultSkip);
-        description.Count("ResultTake", ResultTake, _hasResultTake);
+        if (IsExactBuiltInType)
+        {
+            description.Count("ResultSkip", ResultSkip, _hasResultSkip);
+            description.Count("ResultTake", ResultTake, _hasResultTake);
+            return;
+        }
+
+        ISpecification<T, TResult> iface = this;
+        var resultSkip = iface.ResultSkip;
+        var resultTake = iface.ResultTake;
+        description.Count("ResultSkip", resultSkip, resultSkip >= 0);
+        description.Count("ResultTake", resultTake, resultTake >= 0);
     }
 
     internal override void DescribeResultPostProcessing(SpecificationDescription description)
-        => description.Flag("PostProcessingAction(result)", PostProcessingAction is not null);
+    {
+        var hasPostProcessing = IsExactBuiltInType
+            ? PostProcessingAction is not null
+            : ((ISpecification<T, TResult>)this).PostProcessingAction is not null;
+        description.Flag("PostProcessingAction(result)", hasPostProcessing);
+    }
+
+    internal static bool TryGetOwnResultOrderExpressions(
+        ISpecification<T, TResult> specification,
+        out OneOrMany<OrderExpressionInfo<TResult>> own,
+        out IEnumerable<OrderExpressionInfo<TResult>>? fallback)
+    {
+        if (specification is Specification<T, TResult> spec)
+        {
+            if (spec.IsExactBuiltInType)
+            {
+                own = spec._resultOrderSteps;
+                fallback = null;
+                return true;
+            }
+
+            var interfaceSteps = specification.ResultOrderExpressions;
+            if (ReferenceEquals(interfaceSteps, spec.ResultOrderExpressions))
+            {
+                own = spec._resultOrderSteps;
+                fallback = null;
+                return true;
+            }
+
+            own = default;
+            fallback = interfaceSteps;
+            return false;
+        }
+
+        own = default;
+        fallback = specification.ResultOrderExpressions;
+        return false;
+    }
 
     internal override bool HasPostProcessingAction
         => ((ISpecification<T, TResult>)this).PostProcessingAction is not null
@@ -379,9 +439,28 @@ public class Specification<T> : ISpecification<T>
         var builder = new StringBuilder(SpecificationErrors.TypeName(this)).Append(':');
         var description = new SpecificationDescription(builder);
 
+        if (IsExactBuiltInType)
+        {
+            DescribeOwn(description);
+        }
+        else
+        {
+            DescribeViaInterface(description);
+        }
+
+        if (!description.HasClauses)
+        {
+            builder.Append(" (empty)");
+        }
+
+        return builder.ToString();
+    }
+
+    private void DescribeOwn(SpecificationDescription description)
+    {
         description.Count("Where", _whereExpressions.Count);
         description.Count("Search", _searchExpressions.Count);
-        var thenIncludes = CountThenIncludes();
+        var thenIncludes = CountThenIncludes(_includeExpressions);
         description.Count("Include", _includeExpressions.Count - thenIncludes);
         description.Count("ThenInclude", thenIncludes);
         description.Count("IncludeString", _includeStrings.Count);
@@ -412,34 +491,114 @@ public class Specification<T> : ISpecification<T>
         description.Flag("IgnoreAutoIncludes", IgnoreAutoIncludes);
         description.Count("TagWith", OneOrManyQueryTags.Count);
         description.Count("Items", _items?.Count ?? 0);
-
-        if (!description.HasClauses)
-        {
-            builder.Append(" (empty)");
-        }
-
-        return builder.ToString();
     }
 
-    private int CountThenIncludes()
+    private void DescribeViaInterface(SpecificationDescription description)
     {
-        if (_includeExpressions.IsEmpty)
+        ISpecification<T> iface = this;
+
+        description.Count("Where", TryGetOwnWhereExpressions(this, out var ownWhere, out var fallbackWhere) ? ownWhere.Count : CountSequence(fallbackWhere));
+        description.Count("Search", TryGetOwnSearchExpressions(this, out var ownSearch, out var fallbackSearch) ? ownSearch.Count : CountSequence(fallbackSearch));
+
+        if (TryGetOwnIncludeExpressions(this, out var ownIncludes, out var fallbackIncludes))
+        {
+            var thenIncludes = CountThenIncludes(ownIncludes);
+            description.Count("Include", ownIncludes.Count - thenIncludes);
+            description.Count("ThenInclude", thenIncludes);
+        }
+        else
+        {
+            var totalIncludes = 0;
+            var thenIncludes = 0;
+            if (fallbackIncludes is not null)
+            {
+                foreach (var include in fallbackIncludes)
+                {
+                    totalIncludes++;
+                    if (include.Type == IncludeTypeEnum.ThenInclude) thenIncludes++;
+                }
+            }
+
+            description.Count("Include", totalIncludes - thenIncludes);
+            description.Count("ThenInclude", thenIncludes);
+        }
+
+        description.Count("IncludeString", TryGetOwnIncludeStrings(this, out var ownIncludeStrings, out var fallbackIncludeStrings) ? ownIncludeStrings.Count : CountSequence(fallbackIncludeStrings));
+        description.Count("OrderBy", TryGetOwnOrderExpressions(this, out var ownOrders, out var fallbackOrders) ? ownOrders.Count : CountSequence(fallbackOrders));
+
+        var skip = iface.Skip;
+        var take = iface.Take;
+        var isDistinct = iface.IsDistinct;
+
+        if (IsProjection)
+        {
+            description.Count("Skip", skip, skip >= 0);
+            description.Count("Take", take, take >= 0);
+            DescribeProjection(description);
+            description.Flag("Distinct", isDistinct);
+            DescribeResultOrdering(description);
+            DescribeResultPaging(description);
+        }
+        else
+        {
+            description.Flag("Distinct", isDistinct);
+            description.Count("Skip", skip, skip >= 0);
+            description.Count("Take", take, take >= 0);
+        }
+
+        description.Flag("PostProcessingAction(entity)", iface.PostProcessingAction is not null);
+        DescribeResultPostProcessing(description);
+        description.Flag("AsTracking", iface.AsTracking);
+        description.Flag("AsNoTracking", iface.AsNoTracking);
+        description.Flag("AsNoTrackingWithIdentityResolution", iface.AsNoTrackingWithIdentityResolution);
+        description.Flag("AsSplitQuery", iface.AsSplitQuery);
+        description.Flag("IgnoreQueryFilters", iface.IgnoreQueryFilters);
+        description.Count("IgnoreQueryFilters", TryGetOwnIgnoredQueryFilters(this, out var ownIgnoredFilters, out var fallbackIgnoredFilters) ? ownIgnoredFilters.Count : CountSequence(fallbackIgnoredFilters));
+        description.Flag("IgnoreAutoIncludes", iface.IgnoreAutoIncludes);
+        description.Count("TagWith", TryGetOwnQueryTags(this, out var ownTags, out var fallbackTags) ? ownTags.Count : CountSequence(fallbackTags));
+        description.Count("Items", iface.Items?.Count ?? 0);
+    }
+
+    private static int CountThenIncludes(OneOrMany<IncludeExpressionInfo<T>> includeExpressions)
+    {
+        if (includeExpressions.IsEmpty)
         {
             return 0;
         }
 
-        if (_includeExpressions.HasSingleItem)
+        if (includeExpressions.HasSingleItem)
         {
-            return _includeExpressions.Single.Type == IncludeTypeEnum.ThenInclude ? 1 : 0;
+            return includeExpressions.Single.Type == IncludeTypeEnum.ThenInclude ? 1 : 0;
         }
 
         var count = 0;
-        foreach (var include in _includeExpressions.List)
+        foreach (var include in includeExpressions.List)
         {
             if (include.Type == IncludeTypeEnum.ThenInclude) count++;
         }
 
         return count;
+    }
+
+    private protected static int CountSequence<TItem>(IEnumerable<TItem>? sequence)
+    {
+        if (sequence is null)
+        {
+            return 0;
+        }
+
+        if (sequence.TryGetNonEnumeratedCount(out var count))
+        {
+            return count;
+        }
+
+        var total = 0;
+        foreach (var _ in sequence)
+        {
+            total++;
+        }
+
+        return total;
     }
 
     internal virtual void DescribeProjection(SpecificationDescription description)
@@ -499,6 +658,235 @@ public class Specification<T> : ISpecification<T>
         => _queryMetadata is QueryMetadata metadata
             ? metadata.QueryTags
             : OneOrMany<string>.FromRaw(_queryMetadata);
+
+    internal OneOrMany<string> OneOrManyIgnoredQueryFilters
+        => _queryMetadata is QueryMetadata metadata
+            ? metadata.IgnoredQueryFilters
+            : default;
+
+    internal static bool TryGetOwnWhereExpressions(
+        ISpecification<T> specification,
+        out OneOrMany<WhereExpressionInfo<T>> own,
+        out IEnumerable<WhereExpressionInfo<T>>? fallback)
+    {
+        if (specification is Specification<T> spec)
+        {
+            if (spec.IsExactBuiltInType)
+            {
+                own = spec._whereExpressions;
+                fallback = null;
+                return true;
+            }
+
+            var interfaceValue = specification.WhereExpressions;
+            if (ReferenceEquals(interfaceValue, spec.WhereExpressions))
+            {
+                own = spec._whereExpressions;
+                fallback = null;
+                return true;
+            }
+
+            own = default;
+            fallback = interfaceValue;
+            return false;
+        }
+
+        own = default;
+        fallback = specification.WhereExpressions;
+        return false;
+    }
+
+    internal static bool TryGetOwnSearchExpressions(
+        ISpecification<T> specification,
+        out OneOrMany<SearchExpressionInfo<T>> own,
+        out IEnumerable<SearchExpressionInfo<T>>? fallback)
+    {
+        if (specification is Specification<T> spec)
+        {
+            if (spec.IsExactBuiltInType)
+            {
+                own = spec._searchExpressions;
+                fallback = null;
+                return true;
+            }
+
+            var interfaceValue = specification.SearchCriterias;
+            if (ReferenceEquals(interfaceValue, spec.SearchCriterias))
+            {
+                own = spec._searchExpressions;
+                fallback = null;
+                return true;
+            }
+
+            own = default;
+            fallback = interfaceValue;
+            return false;
+        }
+
+        own = default;
+        fallback = specification.SearchCriterias;
+        return false;
+    }
+
+    internal static bool TryGetOwnOrderExpressions(
+        ISpecification<T> specification,
+        out OneOrMany<OrderExpressionInfo<T>> own,
+        out IEnumerable<OrderExpressionInfo<T>>? fallback)
+    {
+        if (specification is Specification<T> spec)
+        {
+            if (spec.IsExactBuiltInType)
+            {
+                own = spec._orderExpressions;
+                fallback = null;
+                return true;
+            }
+
+            var interfaceValue = specification.OrderExpressions;
+            if (ReferenceEquals(interfaceValue, spec.OrderExpressions))
+            {
+                own = spec._orderExpressions;
+                fallback = null;
+                return true;
+            }
+
+            own = default;
+            fallback = interfaceValue;
+            return false;
+        }
+
+        own = default;
+        fallback = specification.OrderExpressions;
+        return false;
+    }
+
+    internal static bool TryGetOwnIncludeExpressions(
+        ISpecification<T> specification,
+        out OneOrMany<IncludeExpressionInfo<T>> own,
+        out IEnumerable<IncludeExpressionInfo<T>>? fallback)
+    {
+        if (specification is Specification<T> spec)
+        {
+            if (spec.IsExactBuiltInType)
+            {
+                own = spec._includeExpressions;
+                fallback = null;
+                return true;
+            }
+
+            var interfaceValue = specification.IncludeExpressions;
+            if (ReferenceEquals(interfaceValue, spec.IncludeExpressions))
+            {
+                own = spec._includeExpressions;
+                fallback = null;
+                return true;
+            }
+
+            own = default;
+            fallback = interfaceValue;
+            return false;
+        }
+
+        own = default;
+        fallback = specification.IncludeExpressions;
+        return false;
+    }
+
+    internal static bool TryGetOwnIncludeStrings(
+        ISpecification<T> specification,
+        out OneOrMany<string> own,
+        out IEnumerable<string>? fallback)
+    {
+        if (specification is Specification<T> spec)
+        {
+            if (spec.IsExactBuiltInType)
+            {
+                own = spec._includeStrings;
+                fallback = null;
+                return true;
+            }
+
+            var interfaceValue = specification.IncludeStrings;
+            if (ReferenceEquals(interfaceValue, spec.IncludeStrings))
+            {
+                own = spec._includeStrings;
+                fallback = null;
+                return true;
+            }
+
+            own = default;
+            fallback = interfaceValue;
+            return false;
+        }
+
+        own = default;
+        fallback = specification.IncludeStrings;
+        return false;
+    }
+
+    internal static bool TryGetOwnQueryTags(
+        ISpecification<T> specification,
+        out OneOrMany<string> own,
+        out IEnumerable<string>? fallback)
+    {
+        if (specification is Specification<T> spec)
+        {
+            if (spec.IsExactBuiltInType)
+            {
+                own = spec.OneOrManyQueryTags;
+                fallback = null;
+                return true;
+            }
+
+            var interfaceValue = specification.QueryTags;
+            if (ReferenceEquals(interfaceValue, spec.QueryTags))
+            {
+                own = spec.OneOrManyQueryTags;
+                fallback = null;
+                return true;
+            }
+
+            own = default;
+            fallback = interfaceValue;
+            return false;
+        }
+
+        own = default;
+        fallback = specification.QueryTags;
+        return false;
+    }
+
+    internal static bool TryGetOwnIgnoredQueryFilters(
+        ISpecification<T> specification,
+        out OneOrMany<string> own,
+        out IEnumerable<string>? fallback)
+    {
+        if (specification is Specification<T> spec)
+        {
+            if (spec.IsExactBuiltInType)
+            {
+                own = spec.OneOrManyIgnoredQueryFilters;
+                fallback = null;
+                return true;
+            }
+
+            var interfaceValue = specification.IgnoredQueryFilters;
+            if (ReferenceEquals(interfaceValue, spec.IgnoredQueryFilters))
+            {
+                own = spec.OneOrManyIgnoredQueryFilters;
+                fallback = null;
+                return true;
+            }
+
+            own = default;
+            fallback = interfaceValue;
+            return false;
+        }
+
+        own = default;
+        fallback = specification.IgnoredQueryFilters;
+        return false;
+    }
 
     internal void Add(WhereExpressionInfo<T> whereExpression) => _whereExpressions.Add(whereExpression);
     internal void Add(SearchExpressionInfo<T> searchExpression) => _searchExpressions.AddSorted(searchExpression, SearchExpressionComparer<T>.Default);

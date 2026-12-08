@@ -18,36 +18,22 @@ public class OrderEvaluator : IEvaluator, IInMemoryEvaluator
     /// <inheritdoc/>
     public IQueryable<T> GetQuery<T>(IQueryable<T> query, ISpecification<T> specification) where T : class
     {
-        IEnumerable<OrderExpressionInfo<T>> orderExpressions;
-        if (specification is Specification<T> spec)
+        if (Specification<T>.TryGetOwnOrderExpressions(specification, out var ownOrders, out var fallbackOrders))
         {
-            if (spec.OneOrManyOrderExpressions.IsEmpty) return query;
-            if (spec.OneOrManyOrderExpressions.SingleOrDefault is { } orderExpression)
+            if (ownOrders.IsEmpty) return query;
+            if (ownOrders.SingleOrDefault is { } orderExpression)
             {
                 return orderExpression.OrderType is OrderTypeEnum.OrderBy or OrderTypeEnum.OrderByDescending
                     ? orderExpression.ApplyPrimary(query)
                     : query;
             }
 
-            if (spec.IsExactBuiltInType)
-            {
-                return ApplyOrderList(query, spec.OneOrManyOrderExpressions.List, specification);
-            }
-
-            orderExpressions = specification.OrderExpressions;
-            if (ReferenceEquals(orderExpressions, spec.OrderExpressions))
-            {
-                return ApplyOrderList(query, spec.OneOrManyOrderExpressions.List, specification);
-            }
-        }
-        else
-        {
-            orderExpressions = specification.OrderExpressions;
+            return ApplyOrderList(query, ownOrders.List, specification);
         }
 
         IOrderedQueryable<T>? orderedQuery = null;
         var chainCount = 0;
-        foreach (var orderExpression in orderExpressions)
+        foreach (var orderExpression in fallbackOrders!)
         {
             ApplyOrderStep(query, ref orderedQuery, ref chainCount, orderExpression, specification);
         }
@@ -58,36 +44,22 @@ public class OrderEvaluator : IEvaluator, IInMemoryEvaluator
     /// <inheritdoc/>
     public IEnumerable<T> Evaluate<T>(IEnumerable<T> query, ISpecification<T> specification)
     {
-        IEnumerable<OrderExpressionInfo<T>> orderExpressions;
-        if (specification is Specification<T> spec)
+        if (Specification<T>.TryGetOwnOrderExpressions(specification, out var ownOrders, out var fallbackOrders))
         {
-            if (spec.OneOrManyOrderExpressions.IsEmpty) return query;
-            if (spec.OneOrManyOrderExpressions.SingleOrDefault is { } orderExpression)
+            if (ownOrders.IsEmpty) return query;
+            if (ownOrders.SingleOrDefault is { } orderExpression)
             {
                 return orderExpression.OrderType is OrderTypeEnum.OrderBy or OrderTypeEnum.OrderByDescending
                     ? orderExpression.ApplyPrimary(query)
                     : query;
             }
 
-            if (spec.IsExactBuiltInType)
-            {
-                return ApplyOrderList(query, spec.OneOrManyOrderExpressions.List, specification);
-            }
-
-            orderExpressions = specification.OrderExpressions;
-            if (ReferenceEquals(orderExpressions, spec.OrderExpressions))
-            {
-                return ApplyOrderList(query, spec.OneOrManyOrderExpressions.List, specification);
-            }
-        }
-        else
-        {
-            orderExpressions = specification.OrderExpressions;
+            return ApplyOrderList(query, ownOrders.List, specification);
         }
 
         IOrderedEnumerable<T>? orderedQuery = null;
         var chainCount = 0;
-        foreach (var orderExpression in orderExpressions)
+        foreach (var orderExpression in fallbackOrders!)
         {
             ApplyOrderStep(query, ref orderedQuery, ref chainCount, orderExpression, specification);
         }
