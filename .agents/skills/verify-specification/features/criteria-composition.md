@@ -26,7 +26,7 @@ Recipe:
 
 ```bash
 C=$(verify efcore-consumer "$T" "$(basename "$T")-criteria-composition")
-rm "${C:?}"/*.cs && cp "$S"/efcore/*.cs "$C/"
+verify replace-sources "$C" "$S"/efcore/*.cs
 verify build "$C" 2>&1
 verify run "$C"
 ```

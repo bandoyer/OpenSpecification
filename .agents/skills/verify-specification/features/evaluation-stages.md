@@ -28,7 +28,7 @@ Preconditions:
 
   ```bash
   C=$(verify efcore-consumer "$T" "$(basename "$T")-stages-net11")
-  rm "$C"/*.cs && cp "$S"/efcore/EvaluationStagesDriver.cs "$C/"
+  verify replace-sources "$C" "$S"/efcore/EvaluationStagesDriver.cs
   verify build "$C" 2>&1
   verify run "$C"
   ```
@@ -53,7 +53,7 @@ Preconditions:
 
   for fw in net10.0 net11.0; do
     CP=$(verify efcore-consumer --package --framework "$fw" "$T" "$(basename "$T")-stages-pkg-$fw")
-    rm "$CP"/*.cs && cp "$S"/efcore/EvaluationStagesDriver.cs "$CP/"
+    verify replace-sources "$CP" "$S"/efcore/EvaluationStagesDriver.cs
     verify build "$CP" 2>&1
     verify run "$CP"
   done

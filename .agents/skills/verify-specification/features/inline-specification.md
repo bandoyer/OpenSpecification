@@ -29,7 +29,7 @@ Recipes:
 
   ```bash
   C=$(verify efcore-consumer "$T" "$(basename "$T")-inline-specification")
-  rm "${C:?}"/*.cs && cp "$S"/efcore/*.cs "$S"/probes/*.cs "$C/"
+  verify replace-sources "$C" "$S"/efcore/*.cs "$S"/probes/*.cs
   verify build "$C" 2>&1
   verify run "$C"
   ```

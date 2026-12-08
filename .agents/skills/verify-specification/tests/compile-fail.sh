@@ -77,9 +77,11 @@ cp "$CONSUMER"/*.cs "$SNAP/"
 failed=0
 for f in "${SELECTED[@]}"; do
     rel=${f#"$SOURCE_DIR"/}
-    rm -f "$CONSUMER"/*.cs
-    cp "$SNAP"/*.cs "$CONSUMER/"
-    cp "$f" "$CONSUMER/"
+    if ! "$V" replace-sources "$CONSUMER" "$SNAP"/*.cs "$f" >/dev/null; then
+        echo "FAIL: $rel: replace-sources failed" >&2
+        failed=1
+        continue
+    fi
 
     OUT_FILE="$SCRATCH/build.out"
     "$V" build "$CONSUMER" >"$OUT_FILE" 2>&1

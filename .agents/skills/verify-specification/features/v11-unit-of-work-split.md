@@ -32,7 +32,7 @@ Preconditions:
 
   ```bash
   C=$(verify efcore-consumer "$T" "$(basename "$T")-unit-of-work-split")
-  rm "$C"/*.cs && cp "$S"/efcore/*.cs "$C/"
+  verify replace-sources "$C" "$S"/efcore/*.cs
   verify build "$C" 2>&1
   verify run "$C"
   ```
