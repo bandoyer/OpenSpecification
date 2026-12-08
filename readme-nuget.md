@@ -90,4 +90,4 @@ The bundled analyzer reports most of these at build time as warnings OSPEC001 to
 - Entity `OrderBy` can't be combined with `Distinct()` or ordering after `Select` (OSPEC002); order after the projection.
 - `CountAsync`/`AnyAsync` on a projection specification count projected results (distinct values, groups, flattened rows), as `PagedListAsync` reports `TotalItems`.
 - `UpdateAsync` on a detached entity marks only the root `Modified`.
-- Removed from Ardalis.Specification and 10.x: `GetBySpecAsync` (use `FirstOrDefaultAsync`), `SingleResultSpecification` (use `Specification<T>`), `OrderByResult` (use `Select(...).OrderBy(...)`), `EnableCache`/`WithCacheKey`, `EFRepositoryFactory` (inject `IDbContextFactory<TContext>`).
+- Removed from Ardalis.Specification and 10.x: `GetBySpecAsync` (use `FirstOrDefaultAsync`), `SingleResultSpecification` (use `Specification<T>`), `OrderByResult` (use `Select(...).OrderBy(...)`), `EnableCache`/`WithCacheKey` (they never cached; cache in your own layer, e.g. `HybridCache`), `EFRepositoryFactory` (inject `IDbContextFactory<TContext>`).
