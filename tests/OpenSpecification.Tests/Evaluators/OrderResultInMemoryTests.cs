@@ -289,4 +289,98 @@ public class OrderResultInMemoryTests
         // Highest Id in SampleStores is Id=5 ("B-2").
         spec.Evaluate(SampleStores).Should().Equal("B-2");
     }
+
+    [Fact]
+    public void ReimplementedEntityOrderExpressions_HasEntityOrderingConflictsAndClear_HonorsInterface()
+    {
+        FluentActions.Invoking(() => new ReimplOrderWithDistinctSpec().Evaluate(SampleStores).ToList())
+            .Should().Throw<NotSupportedException>().WithMessage("*orders entities before a distinct projection*");
+
+        FluentActions.Invoking(() => new ReimplOrderWithResultOrderSpec().Evaluate(SampleStores).ToList())
+            .Should().Throw<NotSupportedException>().WithMessage("*combines entity OrderBy with post-projection OrderBy*");
+
+        FluentActions.Invoking(() => new ReimplOrderWithGroupBySpec().Evaluate(SampleStores).ToList())
+            .Should().Throw<NotSupportedException>().WithMessage("*orders entities before GroupBy*");
+
+        new ReimplOrderClearWithDistinctSpec().Evaluate(SampleStores).OrderBy(x => x).Should().Equal("A", "B", "C");
+    }
+
+    [Fact]
+    public void SinglePassReimplementedEntityOrder_AndGroupByOrdering_EnumeratedAtMostOnce()
+    {
+        var entityOrderSpec = new StrictSinglePassReimplEntityOrderSpec();
+        entityOrderSpec.Evaluate(SampleStores).Should().Equal(5, 4, 3, 2, 1);
+        entityOrderSpec.OrderEnumerations.Should().Be(1);
+
+        var groupOrderedSpec = new StrictSinglePassGroupOrderedSpec();
+        groupOrderedSpec.Evaluate(SampleStores).Should().Equal("C", "B", "A");
+        groupOrderedSpec.OrderEnumerations.Should().BeLessThanOrEqualTo(1);
+        groupOrderedSpec.ResultOrderEnumerations.Should().BeLessThanOrEqualTo(1);
+    }
+
+    private sealed class StrictSinglePassEnumerable<T>(params T[] items) : IEnumerable<T>
+    {
+        public int Enumerations { get; private set; }
+
+        public IEnumerator<T> GetEnumerator()
+        {
+            Enumerations++;
+            if (Enumerations > 1)
+                throw new InvalidOperationException($"Enumerated {Enumerations} times.");
+
+            foreach (var item in items)
+                yield return item;
+        }
+
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
+    private sealed class ReimplOrderWithDistinctSpec : Specification<Store, string>, ISpecification<Store>
+    {
+        public ReimplOrderWithDistinctSpec() => Query.Select(s => s.City).Distinct();
+        IEnumerable<OrderExpressionInfo<Store>> ISpecification<Store>.OrderExpressions =>
+            [OrderExpressionInfo<Store>.Create(s => s.Id, OrderTypeEnum.OrderBy)];
+    }
+
+    private sealed class ReimplOrderWithResultOrderSpec : Specification<Store, int>, ISpecification<Store>
+    {
+        public ReimplOrderWithResultOrderSpec() => Query.Select(s => s.Id).OrderBy(x => x);
+        IEnumerable<OrderExpressionInfo<Store>> ISpecification<Store>.OrderExpressions =>
+            [OrderExpressionInfo<Store>.Create(s => s.Id, OrderTypeEnum.OrderBy)];
+    }
+
+    private sealed class ReimplOrderWithGroupBySpec : Specification<Store, string>, ISpecification<Store>
+    {
+        public ReimplOrderWithGroupBySpec() => Query.GroupBy(s => s.City).Select(g => g.Key);
+        IEnumerable<OrderExpressionInfo<Store>> ISpecification<Store>.OrderExpressions =>
+            [OrderExpressionInfo<Store>.Create(s => s.Id, OrderTypeEnum.OrderBy)];
+    }
+
+    private sealed class ReimplOrderClearWithDistinctSpec : Specification<Store, string>, ISpecification<Store>
+    {
+        public ReimplOrderClearWithDistinctSpec() => Query.OrderBy(s => s.Id).Select(s => s.City).Distinct();
+        IEnumerable<OrderExpressionInfo<Store>> ISpecification<Store>.OrderExpressions => [];
+    }
+
+    private sealed class StrictSinglePassReimplEntityOrderSpec : Specification<Store, int>, ISpecification<Store>
+    {
+        private readonly StrictSinglePassEnumerable<OrderExpressionInfo<Store>> _orders =
+            new(OrderExpressionInfo<Store>.Create(s => s.Id, OrderTypeEnum.OrderByDescending));
+
+        public StrictSinglePassReimplEntityOrderSpec() => Query.Select(s => s.Id);
+        public int OrderEnumerations => _orders.Enumerations;
+        IEnumerable<OrderExpressionInfo<Store>> ISpecification<Store>.OrderExpressions => _orders;
+    }
+
+    private sealed class StrictSinglePassGroupOrderedSpec : Specification<Store, string>, ISpecification<Store, string>
+    {
+        private readonly StrictSinglePassEnumerable<OrderExpressionInfo<Store>> _orders = new();
+        private readonly StrictSinglePassEnumerable<OrderExpressionInfo<string>> _resultOrders = new();
+
+        public StrictSinglePassGroupOrderedSpec() => Query.GroupBy(s => s.City).OrderByDescending(g => g.Key).Select(g => g.Key);
+        public int OrderEnumerations => _orders.Enumerations;
+        public int ResultOrderEnumerations => _resultOrders.Enumerations;
+        IEnumerable<OrderExpressionInfo<Store>> ISpecification<Store>.OrderExpressions => _orders;
+        IEnumerable<OrderExpressionInfo<string>> ISpecification<Store, string>.ResultOrderExpressions => _resultOrders;
+    }
 }

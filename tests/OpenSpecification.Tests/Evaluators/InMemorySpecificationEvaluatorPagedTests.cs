@@ -905,4 +905,113 @@ public class InMemorySpecificationEvaluatorPagedTests
             public void Dispose() { }
         }
     }
+
+    [Fact]
+    public void SinglePassOrdering_EvaluatePaged_EnumeratedAtMostOnce()
+    {
+        var source = new Customer[]
+        {
+            new(1, "A", "x", "G1"),
+            new(2, "B", "y", "G1"),
+            new(3, "C", "z", "G2"),
+        };
+        var filter = new PagingFilter { Page = 1, PageSize = 2 };
+
+        var reimplEntity = new SinglePassReimplOrderPagedSpec();
+        reimplEntity.EvaluatePaged(source, filter).Items.Should().Equal(3, 2);
+        reimplEntity.OrderEnumerations.Should().Be(1);
+
+        var reimplGroup = new SinglePassReimplGroupedPagedSpec();
+        reimplGroup.EvaluatePaged(source, filter).Items.Should().Equal("G2", "G1");
+        reimplGroup.OrderEnumerations.Should().BeLessThanOrEqualTo(1);
+        reimplGroup.ResultOrderEnumerations.Should().Be(1);
+
+        var customSkipZero = new CustomSinglePassSkipZeroPagedSpec();
+        customSkipZero.EvaluatePaged(source, filter).Items.Should().Equal(3, 2);
+        customSkipZero.OrderEnumerations.Should().Be(1);
+        customSkipZero.ResultOrderEnumerations.Should().BeLessThanOrEqualTo(1);
+    }
+
+    private sealed class StrictOnceEnumerable<T>(params T[] items) : IEnumerable<T>
+    {
+        public int Enumerations { get; private set; }
+
+        public IEnumerator<T> GetEnumerator()
+        {
+            Enumerations++;
+            if (Enumerations > 1)
+                throw new InvalidOperationException($"Enumerated {Enumerations} times.");
+
+            foreach (var item in items)
+                yield return item;
+        }
+
+        IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
+    private sealed class SinglePassReimplOrderPagedSpec : Specification<Customer, int>, ISpecification<Customer>
+    {
+        private readonly StrictOnceEnumerable<OrderExpressionInfo<Customer>> _orders =
+            new(OrderExpressionInfo<Customer>.Create(c => c.Id, OrderTypeEnum.OrderByDescending));
+
+        public SinglePassReimplOrderPagedSpec() => Query.Select(c => c.Id);
+        public int OrderEnumerations => _orders.Enumerations;
+        IEnumerable<OrderExpressionInfo<Customer>> ISpecification<Customer>.OrderExpressions => _orders;
+    }
+
+    private sealed class SinglePassReimplGroupedPagedSpec : Specification<Customer, string>, ISpecification<Customer, string>
+    {
+        private readonly StrictOnceEnumerable<OrderExpressionInfo<Customer>> _orders = new();
+        private readonly StrictOnceEnumerable<OrderExpressionInfo<string>> _resultOrders =
+            new(OrderExpressionInfo<string>.Create(k => k, OrderTypeEnum.OrderByDescending));
+
+        public SinglePassReimplGroupedPagedSpec() => Query.GroupBy(c => c.Group).Select(g => g.Key);
+        public int OrderEnumerations => _orders.Enumerations;
+        public int ResultOrderEnumerations => _resultOrders.Enumerations;
+        IEnumerable<OrderExpressionInfo<Customer>> ISpecification<Customer>.OrderExpressions => _orders;
+        IEnumerable<OrderExpressionInfo<string>> ISpecification<Customer, string>.ResultOrderExpressions => _resultOrders;
+    }
+
+    private sealed class CustomSinglePassSkipZeroPagedSpec : ISpecification<Customer, int>
+    {
+        private readonly StrictOnceEnumerable<OrderExpressionInfo<Customer>> _orders =
+            new(OrderExpressionInfo<Customer>.Create(c => c.Id, OrderTypeEnum.OrderByDescending));
+        private readonly StrictOnceEnumerable<OrderExpressionInfo<int>> _resultOrders = new();
+
+        public int OrderEnumerations => _orders.Enumerations;
+        public int ResultOrderEnumerations => _resultOrders.Enumerations;
+
+        public Expression<Func<Customer, int>>? Selector => c => c.Id;
+        public Expression<Func<Customer, IEnumerable<int>>>? SelectorMany => null;
+        public Func<IEnumerable<int>, IEnumerable<int>>? PostProcessingAction => null;
+        Func<IEnumerable<Customer>, IEnumerable<Customer>>? ISpecification<Customer>.PostProcessingAction => null;
+        public IEnumerable<OrderExpressionInfo<int>> ResultOrderExpressions => _resultOrders;
+        public int ResultSkip => -1;
+        public int ResultTake => -1;
+        public bool IsGrouped => false;
+        public Dictionary<string, object> Items { get; } = [];
+        public IEnumerable<WhereExpressionInfo<Customer>> WhereExpressions => [];
+        public IEnumerable<OrderExpressionInfo<Customer>> OrderExpressions => _orders;
+        public IEnumerable<IncludeExpressionInfo<Customer>> IncludeExpressions => [];
+        public IEnumerable<string> IncludeStrings => [];
+        public IEnumerable<SearchExpressionInfo<Customer>> SearchCriterias => [];
+        public int Take => -1;
+        public int Skip => 0;
+        public IEnumerable<string> QueryTags => [];
+        public bool AsTracking => false;
+        public bool AsNoTracking => false;
+        public bool AsSplitQuery => false;
+        public bool AsNoTrackingWithIdentityResolution => false;
+        public bool IgnoreQueryFilters => false;
+        public bool IgnoreAutoIncludes => false;
+        public IEnumerable<string> IgnoredQueryFilters => [];
+        public bool IsDistinct => false;
+        public IEnumerable<int> Evaluate(IEnumerable<Customer> entities) => InMemorySpecificationEvaluator.Default.Evaluate(entities, this);
+        IEnumerable<Customer> ISpecification<Customer>.Evaluate(IEnumerable<Customer> entities) => InMemorySpecificationEvaluator.Default.Evaluate(entities, (ISpecification<Customer>)this);
+        public bool IsSatisfiedBy(Customer entity) => true;
+        public PagedResult<int> EvaluatePaged(IEnumerable<Customer> entities, IPagingFilter filter) => InMemorySpecificationEvaluator.Default.EvaluatePaged(entities, this, filter);
+        public PagedResult<int> EvaluatePaged(IEnumerable<Customer> entities, IPagingFilter filter, PaginationSettings settings) => InMemorySpecificationEvaluator.Default.EvaluatePaged(entities, this, filter, settings);
+        PagedResult<Customer> ISpecification<Customer>.EvaluatePaged(IEnumerable<Customer> entities, IPagingFilter filter) => InMemorySpecificationEvaluator.Default.EvaluatePaged(entities, (ISpecification<Customer>)this, filter);
+        PagedResult<Customer> ISpecification<Customer>.EvaluatePaged(IEnumerable<Customer> entities, IPagingFilter filter, PaginationSettings settings) => InMemorySpecificationEvaluator.Default.EvaluatePaged(entities, (ISpecification<Customer>)this, filter, settings);
+    }
 }
