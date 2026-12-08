@@ -605,4 +605,339 @@ public class Repository_UpdateTrackingTests(TestFactory factory) : IntegrationTe
             await teardown.Database.EnsureDeletedAsync();
         }
     }
+
+    private sealed class ObservingContextFactory(DbContextOptions<TestDbContext> options, Action<TestDbContext> onCreate)
+        : IDbContextFactory<TestDbContext>
+    {
+        public TestDbContext CreateDbContext()
+        {
+            var ctx = new TestDbContext(options);
+            onCreate(ctx);
+            return ctx;
+        }
+    }
+
+    private sealed class FactoryCountryRepository(IDbContextFactory<TestDbContext> contextFactory)
+        : ContextFactoryRepositoryBaseOfT<Country, TestDbContext>(contextFactory);
+
+    [Fact]
+    public async Task RepositoryBase_UpdateRangeAsync_TrackedSharedPrincipalThresholdTwo_DoesNotDetectDuringStaging()
+    {
+        var country = new Country { Name = "North", No = 1 };
+        await SeedAsync(country);
+        var company = new Company { Name = "Acme", CountryId = country.Id };
+        await SeedAsync(company);
+        await SeedRangeAsync([
+            new Store { Name = "S1", City = "BOS", CompanyId = company.Id },
+            new Store { Name = "S2", City = "NYC", CompanyId = company.Id },
+        ]);
+
+        var (context, sql) = CreateCapturedContext();
+        await using var contextScope = context;
+        var deferredRepo = new DeferredRepository<Store>(context);
+
+        var loadedCompany = await context.Companies.Include(c => c.Stores).SingleAsync(c => c.Id == company.Id);
+        var stores = loadedCompany.Stores.OrderBy(s => s.Id).ToList();
+        stores[0].Name = "S1-Mod";
+
+        var allDetects = 0;
+        var companyDetects = 0;
+        var totalEntityDetects = 0;
+        context.ChangeTracker.DetectingAllChanges += (_, _) => allDetects++;
+        context.ChangeTracker.DetectingEntityChanges += (_, e) =>
+        {
+            totalEntityDetects++;
+            if (e.Entry.Entity is Company)
+            {
+                companyDetects++;
+            }
+        };
+
+        sql.Clear();
+        var staged = await deferredRepo.UpdateRangeAsync(stores);
+        var stagingAll = allDetects;
+        var stagingCompany = companyDetects;
+        var stagingEntity = totalEntityDetects;
+        var autoDetectAfterStaging = context.ChangeTracker.AutoDetectChangesEnabled;
+
+        staged.Should().Be(0);
+        sql.Commands.Should().BeEmpty();
+        stagingAll.Should().Be(0);
+        stagingCompany.Should().Be(0);
+        stagingEntity.Should().Be(0);
+        autoDetectAfterStaging.Should().BeTrue();
+
+        var written = await deferredRepo.SaveChangesAsync();
+        written.Should().Be(1);
+        allDetects.Should().Be(1);
+        companyDetects.Should().Be(1);
+        totalEntityDetects.Should().Be(3);
+
+        var updates = sql.Commands.Where(c => c.Contains("UPDATE ", StringComparison.OrdinalIgnoreCase)).ToList();
+        updates.Should().ContainSingle();
+        updates[0].Should().Contain("[Stores]").And.Contain("[Name]").And.NotContain("[City]").And.NotContain("[Companies]");
+    }
+
+    [Fact]
+    public async Task RepositoryBase_UpdateRangeAsync_TrackedSharedPrincipalBatch50_DetectsPrincipalOnce()
+    {
+        var country = new Country { Name = "North", No = 1 };
+        await SeedAsync(country);
+        var company = new Company { Name = "Acme", CountryId = country.Id };
+        await SeedAsync(company);
+        await SeedRangeAsync(Enumerable.Range(1, 50)
+            .Select(i => new Store { Name = $"S{i}", City = $"C{i}", CompanyId = company.Id })
+            .ToList());
+
+        var (context, sql) = CreateCapturedContext();
+        await using var contextScope = context;
+        var repo = new Repository<Store>(context);
+
+        var loadedCompany = await context.Companies.Include(c => c.Stores).SingleAsync(c => c.Id == company.Id);
+        var stores = loadedCompany.Stores.OrderBy(s => s.Id).ToList();
+        for (var i = 0; i < 25; i++)
+        {
+            stores[i].Name = $"S{i + 1}-Updated";
+        }
+
+        var allDetects = 0;
+        var companyDetects = 0;
+        var totalEntityDetects = 0;
+        context.ChangeTracker.DetectingAllChanges += (_, _) => allDetects++;
+        context.ChangeTracker.DetectingEntityChanges += (_, e) =>
+        {
+            totalEntityDetects++;
+            if (e.Entry.Entity is Company)
+            {
+                companyDetects++;
+            }
+        };
+
+        sql.Clear();
+        var written = await repo.UpdateRangeAsync(stores);
+
+        written.Should().Be(25);
+        allDetects.Should().Be(1);
+        companyDetects.Should().Be(1);
+        totalEntityDetects.Should().Be(51);
+        context.ChangeTracker.AutoDetectChangesEnabled.Should().BeTrue();
+
+        await using var fresh = new TestDbContext(_factory.DbContextOptions);
+        (await fresh.Stores.CountAsync(s => s.Name != null && s.Name.EndsWith("-Updated"))).Should().Be(25);
+    }
+
+    [Fact]
+    public async Task RepositoryBase_UpdateRangeAsync_TrackedFlatBatch50_DoesNotDoubleDetect()
+    {
+        await SeedRangeAsync(Enumerable.Range(1, 50)
+            .Select(i => new Country { Name = $"Country-{i}", No = i })
+            .ToList());
+
+        var (context, _) = CreateCapturedContext();
+        await using var contextScope = context;
+        var repo = new Repository<Country>(context);
+
+        var countries = await context.Countries.OrderBy(c => c.Id).ToListAsync();
+        for (var i = 0; i < 25; i++)
+        {
+            countries[i].Name = $"Country-{i + 1}-Mod";
+        }
+
+        var allDetects = 0;
+        var entityDetects = 0;
+        context.ChangeTracker.DetectingAllChanges += (_, _) => allDetects++;
+        context.ChangeTracker.DetectingEntityChanges += (_, _) => entityDetects++;
+
+        var written = await repo.UpdateRangeAsync(countries);
+
+        written.Should().Be(25);
+        allDetects.Should().Be(1);
+        entityDetects.Should().Be(50);
+        context.ChangeTracker.AutoDetectChangesEnabled.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task RepositoryBase_UpdateRangeAsync_DetachedBatch50_DetectsOnceOnSaveAndPersistsAll()
+    {
+        await SeedRangeAsync(Enumerable.Range(1, 50)
+            .Select(i => new Country { Name = $"DetRepo-{i}", No = i })
+            .ToList());
+
+        List<Country> detached;
+        await using (var reader = new TestDbContext(_factory.DbContextOptions))
+        {
+            detached = await reader.Countries.AsNoTracking().OrderBy(c => c.Id).ToListAsync();
+        }
+        foreach (var c in detached)
+        {
+            c.Name += "-Updated";
+        }
+
+        var (context, _) = CreateCapturedContext();
+        await using var contextScope = context;
+        var repo = new Repository<Country>(context);
+
+        var allDetects = 0;
+        var entityDetects = 0;
+        context.ChangeTracker.DetectingAllChanges += (_, _) => allDetects++;
+        context.ChangeTracker.DetectingEntityChanges += (_, _) => entityDetects++;
+
+        var written = await repo.UpdateRangeAsync(detached);
+
+        written.Should().Be(50);
+        allDetects.Should().Be(1);
+        entityDetects.Should().Be(50);
+        context.ChangeTracker.AutoDetectChangesEnabled.Should().BeTrue();
+
+        await using var fresh = new TestDbContext(_factory.DbContextOptions);
+        (await fresh.Countries.CountAsync(c => c.Name != null && c.Name.EndsWith("-Updated"))).Should().Be(50);
+    }
+
+    [Fact]
+    public async Task ContextFactoryRepository_UpdateRangeAsync_DetachedBatch50_DetectsOnceOnSaveAndPersistsAll()
+    {
+        await SeedRangeAsync(Enumerable.Range(1, 50)
+            .Select(i => new Country { Name = $"DetFac-{i}", No = i })
+            .ToList());
+
+        List<Country> detached;
+        await using (var reader = new TestDbContext(_factory.DbContextOptions))
+        {
+            detached = await reader.Countries.AsNoTracking().OrderBy(c => c.Id).ToListAsync();
+        }
+        foreach (var c in detached)
+        {
+            c.Name += "-Factory";
+        }
+
+        var allDetects = 0;
+        var entityDetects = 0;
+        var factoryRepo = new FactoryCountryRepository(new ObservingContextFactory(_factory.DbContextOptions, ctx =>
+        {
+            ctx.ChangeTracker.DetectingAllChanges += (_, _) => allDetects++;
+            ctx.ChangeTracker.DetectingEntityChanges += (_, _) => entityDetects++;
+        }));
+
+        var written = await factoryRepo.UpdateRangeAsync(detached);
+
+        written.Should().Be(50);
+        allDetects.Should().Be(1);
+        entityDetects.Should().Be(50);
+
+        await using var fresh = new TestDbContext(_factory.DbContextOptions);
+        (await fresh.Countries.CountAsync(c => c.Name != null && c.Name.EndsWith("-Factory"))).Should().Be(50);
+    }
+
+    [Fact]
+    public async Task RepositoryBase_UpdateRangeAsync_MixedTrackedAndDetached_DoesNotDetectDuringStagingAndPersists()
+    {
+        await SeedRangeAsync([
+            new Country { Name = "One", No = 1 },
+            new Country { Name = "Two", No = 2 },
+            new Country { Name = "Three", No = 3 },
+        ]);
+
+        List<Country> seeded;
+        await using (var reader = new TestDbContext(_factory.DbContextOptions))
+        {
+            seeded = await reader.Countries.AsNoTracking().OrderBy(c => c.No).ToListAsync();
+        }
+
+        var (context, _) = CreateCapturedContext();
+        await using var contextScope = context;
+        var deferredRepo = new DeferredRepository<Country>(context);
+
+        var trackedMod = await context.Countries.SingleAsync(c => c.Id == seeded[0].Id);
+        var trackedUnchanged = await context.Countries.SingleAsync(c => c.Id == seeded[1].Id);
+        trackedMod.Name = "One-Mod";
+        var trackedAdded = new Country { Name = "Four-New", No = 4 };
+        context.Countries.Add(trackedAdded);
+        var detached = new Country { Id = seeded[2].Id, Name = "Three-Det", No = 3 };
+
+        var entityDetects = 0;
+        context.ChangeTracker.DetectingEntityChanges += (_, _) => entityDetects++;
+
+        await deferredRepo.UpdateRangeAsync([trackedMod, trackedUnchanged, trackedAdded, detached]);
+        var stagingDetects = entityDetects;
+        var autoDetect = context.ChangeTracker.AutoDetectChangesEnabled;
+
+        stagingDetects.Should().Be(0);
+        autoDetect.Should().BeTrue();
+
+        var written = await deferredRepo.SaveChangesAsync();
+        written.Should().Be(3);
+
+        await using var fresh = new TestDbContext(_factory.DbContextOptions);
+        var names = await fresh.Countries.AsNoTracking().OrderBy(c => c.No).Select(c => c.Name).ToListAsync();
+        names.Should().Equal("One-Mod", "Two", "Three-Det", "Four-New");
+    }
+
+    [Fact]
+    public async Task RepositoryBase_UpdateRangeAsync_AutoDetectChangesDisabled_PreservesFlagAndSkipsGlobalScan()
+    {
+        await SeedRangeAsync([
+            new Country { Name = "BatchMod", No = 1 },
+            new Country { Name = "BatchSame", No = 2 },
+            new Country { Name = "Unrelated", No = 3 },
+        ]);
+
+        var (context, _) = CreateCapturedContext();
+        await using var contextScope = context;
+        var deferredRepo = new DeferredRepository<Country>(context);
+
+        var countries = await context.Countries.OrderBy(c => c.No).ToListAsync();
+        context.ChangeTracker.AutoDetectChangesEnabled = false;
+        countries[0].Name = "BatchMod-New";
+        countries[2].Name = "Unrelated-OutsideBatch";
+
+        var allDetects = 0;
+        var entityDetects = 0;
+        context.ChangeTracker.DetectingAllChanges += (_, _) => allDetects++;
+        context.ChangeTracker.DetectingEntityChanges += (_, _) => entityDetects++;
+
+        await deferredRepo.UpdateRangeAsync([countries[0], countries[1]]);
+
+        allDetects.Should().Be(0);
+        entityDetects.Should().Be(2);
+        context.ChangeTracker.AutoDetectChangesEnabled.Should().BeFalse();
+        context.Entry(countries[0]).State.Should().Be(EntityState.Modified);
+        context.Entry(countries[1]).State.Should().Be(EntityState.Unchanged);
+        context.Entry(countries[2]).State.Should().Be(EntityState.Unchanged);
+
+        var written = await deferredRepo.SaveChangesAsync();
+        written.Should().Be(1);
+
+        await using var fresh = new TestDbContext(_factory.DbContextOptions);
+        var names = await fresh.Countries.AsNoTracking().OrderBy(c => c.No).Select(c => c.Name).ToListAsync();
+        names.Should().Equal("BatchMod-New", "BatchSame", "Unrelated");
+    }
+
+    [Fact]
+    public async Task RepositoryBase_UpdateRangeAsync_DuplicateKeyException_RestoresAutoDetectChangesEnabled()
+    {
+        var (contextTrue, sqlTrue) = CreateCapturedContext();
+        await using var scopeTrue = contextTrue;
+        var repoTrue = new DeferredRepository<Country>(contextTrue);
+
+        sqlTrue.Clear();
+        await repoTrue.Invoking(r => r.UpdateRangeAsync([
+            new Country { Id = 999, Name = "A", No = 1 },
+            new Country { Id = 999, Name = "B", No = 2 },
+        ])).Should().ThrowAsync<InvalidOperationException>();
+        contextTrue.ChangeTracker.AutoDetectChangesEnabled.Should().BeTrue();
+        sqlTrue.Commands.Should().BeEmpty();
+
+        var (contextFalse, sqlFalse) = CreateCapturedContext();
+        await using var scopeFalse = contextFalse;
+        contextFalse.ChangeTracker.AutoDetectChangesEnabled = false;
+        var repoFalse = new DeferredRepository<Country>(contextFalse);
+
+        sqlFalse.Clear();
+        await repoFalse.Invoking(r => r.UpdateRangeAsync([
+            new Country { Id = 999, Name = "A", No = 1 },
+            new Country { Id = 999, Name = "B", No = 2 },
+        ])).Should().ThrowAsync<InvalidOperationException>();
+        contextFalse.ChangeTracker.AutoDetectChangesEnabled.Should().BeFalse();
+        sqlFalse.Commands.Should().BeEmpty();
+    }
 }
