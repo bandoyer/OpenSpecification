@@ -29,11 +29,13 @@ public interface IRepositoryBase<T> : IReadRepositoryBase<T> where T : class
     /// <summary>
     /// Adds the given entities in the database
     /// </summary>
-    /// <param name="entities"></param>
+    /// <param name="entities">The entities to add.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>
-    /// A task that represents the asynchronous operation.
+    /// A task that represents the asynchronous operation. The task result contains the added entities
+    /// (materialized once if <paramref name="entities"/> was a deferred sequence).
     /// </returns>
+    /// <exception cref="ArgumentNullException">If <paramref name="entities" /> is <see langword="null" />.</exception>
     Task<IEnumerable<T>> AddRangeAsync(IEnumerable<T> entities, CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -71,14 +73,15 @@ public interface IRepositoryBase<T> : IReadRepositoryBase<T> where T : class
     Task<int> DeleteRangeAsync(IEnumerable<T> entities, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Removes the all entities of <typeparamref name="T" />, that matches the encapsulated query logic of the
-    /// <paramref name="specification"/>, from the database.
+    /// Removes all entities of <typeparamref name="T" /> that match the encapsulated query logic of the
+    /// <paramref name="specification"/> from the database.
     /// </summary>
-    /// <param name="specification">The encapsulated query logic.</param>
+    /// <param name="specification">The encapsulated query logic: an entity specification without a <c>PostProcessingAction</c>.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>A task that represents the asynchronous operation. The task result contains the number of state entries written to the database.</returns>
-    /// <remarks>It loads the matching entities, then removes them. <c>ExecuteDeleteAsync</c> deletes them in one statement without loading them.</remarks>
-    /// <exception cref="NotSupportedException">If <paramref name="specification"/> defines a <c>PostProcessingAction</c>, before any query runs: only <c>ListAsync</c>, the <c>DbSet</c> extensions <c>ToListAsync</c> and <c>ToEnumerableAsync</c>, and <c>Evaluate</c> apply one (analyzer rule OSPEC004). Express a filter in <c>Where</c>.</exception>
+    /// <remarks>It loads the matching entities asynchronously, then removes them. <c>ExecuteDeleteAsync</c> deletes them in one statement without loading them.</remarks>
+    /// <exception cref="ArgumentNullException">If <paramref name="specification" /> is <see langword="null" />.</exception>
+    /// <exception cref="NotSupportedException">If <paramref name="specification"/> is a projection specification (<see cref="ISpecification{T, TResult}"/>) or defines a <c>PostProcessingAction</c>, before any query runs: only <c>ListAsync</c>, the <c>DbSet</c> extensions <c>ToListAsync</c> and <c>ToEnumerableAsync</c>, and <c>Evaluate</c> apply one (analyzer rule OSPEC004). Use an entity specification (<see cref="ISpecification{T}"/>) and express a filter in <c>Where</c>.</exception>
     Task<int> DeleteRangeAsync(ISpecification<T> specification, CancellationToken cancellationToken = default);
 
     /// <summary>
