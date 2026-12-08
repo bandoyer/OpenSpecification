@@ -51,6 +51,33 @@ internal static class EntityUpdateHelper
 
     internal static void StageUpdateRange<T>(DbContext dbContext, IReadOnlyList<T> entities) where T : class
     {
+        if (entities.Count == 0)
+        {
+            return;
+        }
+
+        if (dbContext.ChangeTracker.AutoDetectChangesEnabled)
+        {
+            dbContext.ChangeTracker.AutoDetectChangesEnabled = false;
+            try
+            {
+                for (var i = 0; i < entities.Count; i++)
+                {
+                    var entry = dbContext.Entry(entities[i]);
+                    if (entry.State == EntityState.Detached)
+                    {
+                        entry.State = EntityState.Modified;
+                    }
+                }
+            }
+            finally
+            {
+                dbContext.ChangeTracker.AutoDetectChangesEnabled = true;
+            }
+
+            return;
+        }
+
         for (var i = 0; i < entities.Count; i++)
         {
             StageUpdate(dbContext, entities[i]);
