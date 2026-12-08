@@ -518,11 +518,13 @@ sealed class ReimplOrderWithGroupBySpec : Specification<Row, string>, ISpecifica
         [OrderExpressionInfo<Row>.Create(r => r.Code, OrderTypeEnum.OrderBy)];
 }
 
+#pragma warning disable OSPEC002 // Deliberately clears builder OrderBy via explicit ISpecification<Row>.OrderExpressions => []
 sealed class ReimplOrderClearWithDistinctSpec : Specification<Row, string>, ISpecification<Row>
 {
     public ReimplOrderClearWithDistinctSpec() => Query.OrderBy(r => r.Code).Select(r => r.Group).Distinct();
     IEnumerable<OrderExpressionInfo<Row>> ISpecification<Row>.OrderExpressions => [];
 }
+#pragma warning restore OSPEC002
 
 sealed class ReimplWhereEmptyBuilderSpec : Specification<Row>, ISpecification<Row>
 {
@@ -610,6 +612,7 @@ sealed class ReimplAllDescribeEntitySpec : Specification<Parent>, ISpecification
     Dictionary<string, object> ISpecification<Parent>.Items => _customItems;
 }
 
+#pragma warning disable OSPEC001 // Deliberately supplies Selector via explicit ISpecification<Row, int>.Selector
 sealed class ReimplAllDescribeProjectedSpec : Specification<Row, int>, ISpecification<Row, int>
 {
     Expression<Func<Row, int>>? ISpecification<Row, int>.Selector => r => r.Code;
@@ -618,6 +621,7 @@ sealed class ReimplAllDescribeProjectedSpec : Specification<Row, int>, ISpecific
     int ISpecification<Row, int>.ResultTake => 2;
     Func<IEnumerable<int>, IEnumerable<int>>? ISpecification<Row, int>.PostProcessingAction => xs => xs;
 }
+#pragma warning restore OSPEC001
 
 sealed class ReimplNullCollectionDescribeSpec : Specification<Parent>, ISpecification<Parent>
 {

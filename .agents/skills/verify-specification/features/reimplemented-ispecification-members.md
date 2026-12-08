@@ -32,7 +32,7 @@ Preconditions:
   verify run "$C"
   ```
 
-  `verify build` ends `build: exit 0` with `warnings: 0`. `verify run` exits `0` and prints `reimplemented-ispecification-members: ALL PASS`. Pass `--framework net10.0` to `verify efcore-consumer` for the EF Core 10 check.
+  `verify build` ends `build: exit 0` with `warnings: 0` on `net11.0` (on `net10.0`, only pre-existing transitive `NU1902`/`NU1903` advisories from `System.Security.Cryptography.Pkcs` 9.0.11 appear, with zero C#/OSPEC warnings). `verify run` exits `0` and prints `reimplemented-ispecification-members: ALL PASS`. Pass `--framework net10.0` to `verify efcore-consumer` for the EF Core 10 check.
 
 - **Package consumer check (`net11.0` and `net10.0`):**
 
@@ -44,7 +44,7 @@ Preconditions:
   verify run "$C"
   ```
 
-  `verify build` ends `build: exit 0` with `warnings: 0` and `verify run` prints `reimplemented-ispecification-members: ALL PASS`.
+  `verify build` ends `build: exit 0` with `warnings: 0` on `net11.0` (zero C#/OSPEC warnings on `net10.0`) and `verify run` prints `reimplemented-ispecification-members: ALL PASS`.
 
 ## Gotchas
 
