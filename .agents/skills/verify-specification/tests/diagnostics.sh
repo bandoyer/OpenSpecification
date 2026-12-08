@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Checks that `verify` build commands (`build`, `warnings`, `pack`, and `run`'s build phase) set MSBUILDDEBUGPATH
-# and retain both the complete build log and any MSBuild failure files outside disposable scratch/sandbox storage on
-# failure, while leaving no diagnostics behind on passing builds. The [pr] suite in skillflow.toml runs it.
+# Checks that `verify` build commands (`build`, `warnings`, `pack`, and `run`'s build phase) disable MSBuild node reuse
+# and build servers, set MSBUILDDEBUGPATH, and retain both the complete build log and any MSBuild failure files outside
+# disposable scratch/sandbox storage on failure, while leaving no diagnostics behind on passing builds. The [pr] suite
+# in skillflow.toml runs it.
 # Usage: diagnostics.sh [<helper>], where the helper defaults to ../bin/verify; exits 1 on a failure.
 set -uo pipefail
 
@@ -21,15 +22,30 @@ failed=0
 pass() { echo "ok: $1"; }
 fail() { echo "FAIL: $1"; failed=1; }
 
-# Stand-in dotnet: requires MSBUILDDEBUGPATH to be set to an existing writable folder.
-# When STANDIN_FAIL=1, writes a simulated MSBuild failure file into MSBUILDDEBUGPATH, prints a multi-line MSB4166
-# build log (including non-error context lines), and exits 1. Otherwise prints a passing line and exits 0.
+# Stand-in dotnet: requires MSBUILDDEBUGPATH to be set to an existing writable folder and requires worker isolation
+# (MSBUILDDISABLENODEREUSE=1, DOTNET_CLI_USE_MSBUILD_SERVER=0, UseSharedCompilation=false, --disable-build-servers, and
+# -p:UseSharedCompilation=false). When STANDIN_FAIL=1, writes a simulated MSBuild failure file into MSBUILDDEBUGPATH,
+# prints a multi-line MSB4166 build log (including non-error context lines), and exits 1. Otherwise exits 0.
 cat > "$STANDIN/dotnet" <<'EOF'
 #!/usr/bin/env bash
 set -eu
 if [[ -z ${MSBUILDDEBUGPATH:-} || ! -d $MSBUILDDEBUGPATH ]]; then
     echo "stand-in dotnet: MSBUILDDEBUGPATH unset or missing: '${MSBUILDDEBUGPATH:-}'" >&2
     exit 99
+fi
+if [[ ${MSBUILDDISABLENODEREUSE:-} != 1 || ${DOTNET_CLI_USE_MSBUILD_SERVER:-} != 0 || ${UseSharedCompilation:-} != false ]]; then
+    echo "stand-in dotnet: missing worker isolation env (MSBUILDDISABLENODEREUSE='${MSBUILDDISABLENODEREUSE:-}' DOTNET_CLI_USE_MSBUILD_SERVER='${DOTNET_CLI_USE_MSBUILD_SERVER:-}' UseSharedCompilation='${UseSharedCompilation:-}')" >&2
+    exit 98
+fi
+has_disable_servers=0
+has_no_shared_comp=0
+for arg in "$@"; do
+    [[ $arg == --disable-build-servers ]] && has_disable_servers=1
+    [[ $arg == -p:UseSharedCompilation=false ]] && has_no_shared_comp=1
+done
+if [[ $has_disable_servers -ne 1 || $has_no_shared_comp -ne 1 ]]; then
+    echo "stand-in dotnet: missing --disable-build-servers or -p:UseSharedCompilation=false in args: $*" >&2
+    exit 98
 fi
 cmd=${1:-unknown}
 if [[ ${STANDIN_FAIL:-0} -eq 1 ]]; then
@@ -71,7 +87,7 @@ for case_name in build warnings pack; do
     esac
     leftover=$(find "$DIAG_ROOT" -mindepth 1 -maxdepth 1)
     if [[ $status -eq 0 && -z $leftover && $out != *"retained build diagnostics"* ]]; then
-        pass "passing $case_name sets MSBUILDDEBUGPATH and retains no diagnostics"
+        pass "passing $case_name disables build servers, sets MSBUILDDEBUGPATH, and retains no diagnostics"
     else
         fail "passing $case_name: exit $status, leftover='$leftover', output='${out//$'\n'/ | }'"
     fi
