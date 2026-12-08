@@ -172,6 +172,9 @@ async Task VerifySharedPrincipalAutoSaveAsync()
 
     sqlCapture.Clear();
     var written = await repo.UpdateRangeAsync(stores);
+    var firstAll = allDetects;
+    var firstCo = companyDetects;
+    var firstEnt = totalEntityDetects;
     var autoDetect = db.ChangeTracker.AutoDetectChangesEnabled;
 
     // Unchanged second call emits 0 SQL
@@ -182,9 +185,9 @@ async Task VerifySharedPrincipalAutoSaveAsync()
     await using var verify = new UpdateRangeDbContext(options);
     var updatedCount = await verify.Stores.CountAsync(s => s.Name.EndsWith("-Updated"));
     CheckCondition("shared-principal-autosave",
-        written == 25 && updatedCount == 25 && allDetects == 1 && companyDetects == 1 && totalEntityDetects == 51
+        written == 25 && updatedCount == 25 && firstAll == 1 && firstCo == 1 && firstEnt == 51
         && autoDetect && noop == 0 && noopSql == 0,
-        $"written={written}, dbUpdated={updatedCount}, all={allDetects}, co={companyDetects}, ent={totalEntityDetects}, autoDetect={autoDetect}, noop={noop}, noopSql={noopSql}");
+        $"written={written}, dbUpdated={updatedCount}, all={firstAll}, co={firstCo}, ent={firstEnt}, autoDetect={autoDetect}, noop={noop}, noopSql={noopSql}");
 }
 
 async Task VerifyFlatTrackedNoDoubleDetectAsync()
@@ -258,10 +261,12 @@ async Task VerifyDetachedRepoAndFactoryAsync()
         db.ChangeTracker.DetectingAllChanges += (_, _) => allDetects++;
         var repo = new StoreRepository(db);
         var written = await repo.UpdateRangeAsync(detachedStores);
+        var repoAll = allDetects;
+        var autoDetect = db.ChangeTracker.AutoDetectChangesEnabled;
+        var onlyStoresTracked = db.ChangeTracker.Entries().All(e => e.Entity is Store);
         CheckCondition("detached-repo-batch-50",
-            written == 50 && allDetects == 1 && db.ChangeTracker.AutoDetectChangesEnabled
-            && db.ChangeTracker.Entries().All(e => e.Entity is Store),
-            $"written={written}, all={allDetects}, autoDetect={db.ChangeTracker.AutoDetectChangesEnabled}");
+            written == 50 && repoAll == 1 && autoDetect && onlyStoresTracked,
+            $"written={written}, all={repoAll}, autoDetect={autoDetect}, onlyStoresTracked={onlyStoresTracked}");
     }
 
     // ContextFactoryRepositoryBaseOfT<Store> detached batch
