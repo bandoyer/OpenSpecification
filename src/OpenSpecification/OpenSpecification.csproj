@@ -24,4 +24,20 @@
     <InternalsVisibleTo Include="OpenSpecification.EntityFrameworkCore.Tests" />
   </ItemGroup>
 
+  <!-- The package carries OpenSpecification.Analyzers under analyzers/dotnet/cs/, so every project that references it,
+       directly or through the EF Core provider, gets the OSPECxxx build diagnostics. The analyzer runs only in those
+       projects' builds, not in this one, and isn't a package dependency. -->
+  <ItemGroup>
+    <ProjectReference Include="..\OpenSpecification.Analyzers\OpenSpecification.Analyzers.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" />
+  </ItemGroup>
+
+  <Target Name="PackAnalyzer" BeforeTargets="_GetPackageFiles">
+    <MSBuild Projects="..\OpenSpecification.Analyzers\OpenSpecification.Analyzers.csproj" Targets="GetTargetPath" Properties="Configuration=$(Configuration)">
+      <Output TaskParameter="TargetOutputs" ItemName="_OpenSpecificationAnalyzer" />
+    </MSBuild>
+    <ItemGroup>
+      <None Include="@(_OpenSpecificationAnalyzer)" Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
+    </ItemGroup>
+  </Target>
+
 </Project>

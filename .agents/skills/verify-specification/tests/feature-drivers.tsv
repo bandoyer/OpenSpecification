@@ -11,6 +11,7 @@
 #
 # Every directory matching */efcore or */inmemory under .agents/skills/verify-specification/ must be
 # listed here; tests/feature-compatibility.sh fails on any unlisted driver directory.
+analyzers-efcore	replace	analyzers/efcore	-	HEAD
 aot-include-evaluator-efcore	replace	aot-include-evaluator/efcore	-	HEAD
 auto-save-changes-efcore	replace	auto-save-changes/efcore	-	HEAD,94a3f00
 auto-save-changes-compat	overlay	auto-save-changes/compat	-	HEAD,94a3f00
