@@ -5,8 +5,8 @@ A developer who references `OpenSpecification`, or only `OpenSpecification.Entit
 ## Sub-features
 
 - `pack`: `OpenSpecification.nupkg` holds `analyzers/dotnet/cs/OpenSpecification.Analyzers.dll`; the EF Core provider's package holds no analyzer and its dependency on `OpenSpecification` doesn't exclude analyzers.
-- `rules`: OSPEC001 (projection without a selector), OSPEC002 (entity `OrderBy` with `Distinct()` or post-projection ordering), OSPEC003 (`Skip`/`Take` on a paged query), OSPEC004 (`PostProcessingAction` on a path that rejects it), OSPEC005 (duplicate `Skip`, `Take`, `GroupBy` or primary `OrderBy`), OSPEC006 (`Select` with `SelectMany`), on subclasses and `Specification.For` lambdas, through `RepositoryBase<T>`, `InMemoryRepository<T>`, the `DbSet` extensions and `EvaluatePaged`.
-- `quiet`: `bool condition` overloads, `if`/`else` flags, helper methods, `ApplyCriteria`, valid `Specification.For<T, TResult>`, grouped specs, post-projection ordering, `ISpecification<T>` arguments and supported `PostProcessingAction` paths give no warning.
+- `rules`: OSPEC001 (projection without a selector, including 1-arg `GroupBy` without a grouped `Select`), OSPEC002 (entity `OrderBy` with `Distinct()` or post-projection ordering), OSPEC003 (`Skip`/`Take` on a paged query), OSPEC004 (`PostProcessingAction` on a path that rejects it), OSPEC005 (duplicate `Skip`, `Take`, `GroupBy` or primary `OrderBy`), OSPEC006 (`Select` with `SelectMany`), on subclasses and `Specification.For` lambdas, through `RepositoryBase<T>`, `InMemoryRepository<T>`, the `DbSet` extensions and `EvaluatePaged`.
+- `quiet`: `bool condition` overloads, `if`/`else` flags, helper methods, `ApplyCriteria`, valid `Specification.For<T, TResult>`, grouped specs (including 2-arg `GroupBy(key, result)`), post-projection ordering, `ISpecification<T>` arguments and supported `PostProcessingAction` paths give no warning.
 - `severity`: `#pragma warning disable`, `.editorconfig` `dotnet_diagnostic.OSPEC00n.severity`, and a spec declared in a referenced class library.
 
 ## How to get to it (user POV)
@@ -32,7 +32,7 @@ Recipes:
   verify build "$C" 2>&1
   ```
 
-  It ends `build: exit 0` with `warnings: 32`, every one an OSPEC code in `RuleProbes.cs`, each line's message naming the specification, the method and the fix, followed by its help link. Every `probe` line's `got` equals what it expects: OSPEC001 to OSPEC006 for the `ospec*` probes in `RuleProbes.cs`, and `none` for the `quiet-*` probes in `QuietProbes.cs`. No warning names `QuietProbes.cs`.
+  It ends `build: exit 0` with `warnings: 34`, every one an OSPEC code in `RuleProbes.cs`, each line's message naming the specification, the method and the fix, followed by its help link. Every `probe` line's `got` equals what it expects: OSPEC001 to OSPEC006 for the `ospec*` probes in `RuleProbes.cs`, and `none` for the `quiet-*` probes in `QuietProbes.cs`. No warning names `QuietProbes.cs`.
 
 - **Severity.** In the same consumer, wrap `NoSelector` in `#pragma warning disable OSPEC001` / `restore`: the build loses only that warning. Add an `.editorconfig` beside `Consumer.csproj` with `[*.cs]` and `dotnet_diagnostic.OSPEC003.severity = none`: the five OSPEC003 warnings go. Set `dotnet_diagnostic.OSPEC004.severity = error` instead: the build ends `build: exit 1` with `error OSPEC004` lines.
 
