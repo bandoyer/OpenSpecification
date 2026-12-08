@@ -16,6 +16,12 @@ If you like or are using this project, please give it a star. Thanks!
 
 ### [Read the Documentation](https://bandoyer.github.io/OpenSpecification/)
 
+## For coding agents
+
+- [`docs/llms.txt`](docs/llms.txt), served at [bandoyer.github.io/OpenSpecification/llms.txt](https://bandoyer.github.io/OpenSpecification/llms.txt): a link map of the documentation.
+- [`skills/openspecification/SKILL.md`](skills/openspecification/SKILL.md): a drop-in skill for projects that consume the packages. Copy `skills/openspecification/` into the project's `.claude/skills/` or `.agents/skills/` folder.
+- [`readme-nuget.md`](readme-nuget.md): the quick reference packed into each NuGet package.
+
 ## Releases
 
 [CHANGELOG.md](CHANGELOG.md) lists each version's changes and breaking changes.

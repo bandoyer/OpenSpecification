@@ -3,8 +3,18 @@ using OpenSpecification.Paging;
 
 namespace OpenSpecification.EntityFrameworkCore;
 
+/// <summary>
+/// Runs a specification directly on an EF Core <c>DbSet</c>, without a repository: the same rules as <c>RepositoryBase&lt;T&gt;</c>'s methods of the same names.
+/// </summary>
 public static class DbSetExtensions
 {
+    /// <summary>
+    /// Applies the <paramref name="specification"/> to <paramref name="source"/> and returns the matching entities, after its <c>PostProcessingAction</c>, if any, as <c>RepositoryBase&lt;T&gt;.ListAsync</c> does.
+    /// </summary>
+    /// <param name="source">The <c>DbSet</c> to query.</param>
+    /// <param name="specification">The encapsulated query logic.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The matching entities.</returns>
     public static async Task<List<TSource>> ToListAsync<TSource>(
       this DbSet<TSource> source,
       ISpecification<TSource> specification,
@@ -20,6 +30,14 @@ public static class DbSetExtensions
             : specification.PostProcessingAction(result).AsList();
     }
 
+    /// <summary>
+    /// Applies the projection <paramref name="specification"/> to <paramref name="source"/> and returns the projected rows, after its projection-level <c>PostProcessingAction</c>, if any.
+    /// </summary>
+    /// <param name="source">The <c>DbSet</c> to query.</param>
+    /// <param name="specification">The encapsulated query logic, with its projection.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The projected rows.</returns>
+    /// <exception cref="NotSupportedException">If <paramref name="specification"/> also defines an entity-level <c>PostProcessingAction</c> (as <c>WithProjectionOf</c> can copy), which a projected query can't run because it never materializes the entities.</exception>
     public static async Task<List<TResult>> ToListAsync<TSource, TResult>(
       this DbSet<TSource> source,
       ISpecification<TSource, TResult> specification,
@@ -37,6 +55,13 @@ public static class DbSetExtensions
             : specification.PostProcessingAction(result).AsList();
     }
 
+    /// <summary>
+    /// Applies the <paramref name="specification"/> to <paramref name="source"/> and returns the matching entities, after its <c>PostProcessingAction</c>, if any.
+    /// </summary>
+    /// <param name="source">The <c>DbSet</c> to query.</param>
+    /// <param name="specification">The encapsulated query logic.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The matching entities.</returns>
     public static async Task<IEnumerable<TSource>> ToEnumerableAsync<TSource>(
       this DbSet<TSource> source,
       ISpecification<TSource> specification,
@@ -52,6 +77,14 @@ public static class DbSetExtensions
             : specification.PostProcessingAction(result);
     }
 
+    /// <summary>
+    /// Applies the projection <paramref name="specification"/> to <paramref name="source"/> and returns the projected rows, after its projection-level <c>PostProcessingAction</c>, if any.
+    /// </summary>
+    /// <param name="source">The <c>DbSet</c> to query.</param>
+    /// <param name="specification">The encapsulated query logic, with its projection.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The projected rows.</returns>
+    /// <exception cref="NotSupportedException">If <paramref name="specification"/> also defines an entity-level <c>PostProcessingAction</c> (as <c>WithProjectionOf</c> can copy), which a projected query can't run because it never materializes the entities.</exception>
     public static async Task<IEnumerable<TResult>> ToEnumerableAsync<TSource, TResult>(
       this DbSet<TSource> source,
       ISpecification<TSource, TResult> specification,
@@ -69,6 +102,15 @@ public static class DbSetExtensions
             : specification.PostProcessingAction(result);
     }
 
+    /// <summary>
+    /// Returns the first entity the <paramref name="specification"/> selects from <paramref name="source"/>, or <see langword="null"/>.
+    /// </summary>
+    /// <param name="source">The <c>DbSet</c> to query.</param>
+    /// <param name="specification">The encapsulated query logic.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The first matching entity, or <see langword="null"/>.</returns>
+    /// <remarks>It reads the first row in the specification's order, so give it an <c>OrderBy</c> when several rows can match.</remarks>
+    /// <exception cref="NotSupportedException">If <paramref name="specification"/> defines a <c>PostProcessingAction</c>, before any query runs: only <c>ListAsync</c>, the <c>DbSet</c> extensions <c>ToListAsync</c> and <c>ToEnumerableAsync</c>, and <c>Evaluate</c> apply one (analyzer rule OSPEC004). Express a filter in <c>Where</c>.</exception>
     public static async Task<TSource?> FirstOrDefaultAsync<TSource>(
       this DbSet<TSource> source,
       ISpecification<TSource> specification,
@@ -81,6 +123,15 @@ public static class DbSetExtensions
         return await SpecificationEvaluator.Default.GetQuery(source, specification).FirstOrDefaultAsync(cancellationToken);
     }
 
+    /// <summary>
+    /// Returns the first projected row the <paramref name="specification"/> selects from <paramref name="source"/>, or the default value.
+    /// </summary>
+    /// <param name="source">The <c>DbSet</c> to query.</param>
+    /// <param name="specification">The encapsulated query logic, with its projection.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The first projected row, or the default value.</returns>
+    /// <remarks>It reads the first row in the specification's order, so give it an <c>OrderBy</c> when several rows can match.</remarks>
+    /// <exception cref="NotSupportedException">If <paramref name="specification"/> defines an entity-level or projection-level <c>PostProcessingAction</c>, before any query runs: only <c>ListAsync</c>, the <c>DbSet</c> extensions <c>ToListAsync</c> and <c>ToEnumerableAsync</c>, and <c>Evaluate</c> apply one (analyzer rule OSPEC004).</exception>
     public static async Task<TResult?> FirstOrDefaultAsync<TSource, TResult>(
       this DbSet<TSource> source,
       ISpecification<TSource, TResult> specification,
@@ -93,6 +144,15 @@ public static class DbSetExtensions
         return await SpecificationEvaluator.Default.GetQuery(source, specification).FirstOrDefaultAsync(cancellationToken);
     }
 
+    /// <summary>
+    /// Returns the only entity the <paramref name="specification"/> selects from <paramref name="source"/>, or <see langword="null"/>.
+    /// </summary>
+    /// <param name="source">The <c>DbSet</c> to query.</param>
+    /// <param name="specification">The encapsulated query logic.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The matching entity, or <see langword="null"/>.</returns>
+    /// <exception cref="InvalidOperationException">If more than one row matches.</exception>
+    /// <exception cref="NotSupportedException">If <paramref name="specification"/> defines a <c>PostProcessingAction</c>, before any query runs: only <c>ListAsync</c>, the <c>DbSet</c> extensions <c>ToListAsync</c> and <c>ToEnumerableAsync</c>, and <c>Evaluate</c> apply one (analyzer rule OSPEC004). Express a filter in <c>Where</c>.</exception>
     public static async Task<TSource?> SingleOrDefaultAsync<TSource>(
       this DbSet<TSource> source,
       ISpecification<TSource> specification,
@@ -105,6 +165,15 @@ public static class DbSetExtensions
         return await SpecificationEvaluator.Default.GetQuery(source, specification).SingleOrDefaultAsync(cancellationToken);
     }
 
+    /// <summary>
+    /// Returns the only projected row the <paramref name="specification"/> selects from <paramref name="source"/>, or the default value.
+    /// </summary>
+    /// <param name="source">The <c>DbSet</c> to query.</param>
+    /// <param name="specification">The encapsulated query logic, with its projection.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The projected row, or the default value.</returns>
+    /// <exception cref="InvalidOperationException">If more than one row matches.</exception>
+    /// <exception cref="NotSupportedException">If <paramref name="specification"/> defines an entity-level or projection-level <c>PostProcessingAction</c>, before any query runs: only <c>ListAsync</c>, the <c>DbSet</c> extensions <c>ToListAsync</c> and <c>ToEnumerableAsync</c>, and <c>Evaluate</c> apply one (analyzer rule OSPEC004).</exception>
     public static async Task<TResult?> SingleOrDefaultAsync<TSource, TResult>(
       this DbSet<TSource> source,
       ISpecification<TSource, TResult> specification,
@@ -117,6 +186,15 @@ public static class DbSetExtensions
         return await SpecificationEvaluator.Default.GetQuery(source, specification).SingleOrDefaultAsync(cancellationToken);
     }
 
+    /// <summary>
+    /// Returns how many entities in <paramref name="source"/> match the <paramref name="specification"/>'s criteria.
+    /// </summary>
+    /// <param name="source">The <c>DbSet</c> to query.</param>
+    /// <param name="specification">The encapsulated query logic.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The number of matching entities.</returns>
+    /// <remarks>It evaluates the criteria only (<c>Where</c>, <c>Search</c> and entity <c>Distinct()</c>), so <c>Skip</c>, <c>Take</c>, ordering and includes don't change it. A projection specification binds to the <c>CountAsync{TResult}</c> overload, which counts projected results; cast it to <c>ISpecification&lt;T&gt;</c> to ask about its matching entities.</remarks>
+    /// <exception cref="NotSupportedException">If <paramref name="specification"/> defines a <c>PostProcessingAction</c>, before any query runs: only <c>ListAsync</c>, the <c>DbSet</c> extensions <c>ToListAsync</c> and <c>ToEnumerableAsync</c>, and <c>Evaluate</c> apply one (analyzer rule OSPEC004). Express a filter in <c>Where</c>.</exception>
     public static async Task<int> CountAsync<TSource>(
       this DbSet<TSource> source,
       ISpecification<TSource> specification,
@@ -129,6 +207,15 @@ public static class DbSetExtensions
         return await SpecificationEvaluator.Default.GetQuery(source, specification, SpecificationEvaluationStage.CriteriaOnly).CountAsync(cancellationToken);
     }
 
+    /// <summary>
+    /// Returns whether any entity in <paramref name="source"/> matches the <paramref name="specification"/>'s criteria.
+    /// </summary>
+    /// <param name="source">The <c>DbSet</c> to query.</param>
+    /// <param name="specification">The encapsulated query logic.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns><see langword="true"/> if any entity matches.</returns>
+    /// <remarks>It evaluates the criteria only (<c>Where</c>, <c>Search</c> and entity <c>Distinct()</c>), so <c>Skip</c>, <c>Take</c>, ordering and includes don't change it. A projection specification binds to the <c>AnyAsync{TResult}</c> overload, which counts projected results; cast it to <c>ISpecification&lt;T&gt;</c> to ask about its matching entities.</remarks>
+    /// <exception cref="NotSupportedException">If <paramref name="specification"/> defines a <c>PostProcessingAction</c>, before any query runs: only <c>ListAsync</c>, the <c>DbSet</c> extensions <c>ToListAsync</c> and <c>ToEnumerableAsync</c>, and <c>Evaluate</c> apply one (analyzer rule OSPEC004). Express a filter in <c>Where</c>.</exception>
     public static async Task<bool> AnyAsync<TSource>(
       this DbSet<TSource> source,
       ISpecification<TSource> specification,
@@ -188,6 +275,14 @@ public static class DbSetExtensions
         return await PagedQuery.AnyAsync(SpecificationEvaluator.Default.GetQuery(source, specification, SpecificationEvaluationStage.CriteriaOnly), specification, cancellationToken);
     }
 
+    /// <summary>
+    /// Streams the entities the <paramref name="specification"/> selects from <paramref name="source"/>.
+    /// </summary>
+    /// <param name="source">The <c>DbSet</c> to query.</param>
+    /// <param name="specification">The encapsulated query logic.</param>
+    /// <returns>The matching entities, read as they are enumerated.</returns>
+    /// <remarks>It streams rows as the query reads them and doesn't apply a <c>PostProcessingAction</c>: a specification that defines one throws <see cref="NotSupportedException"/> when this method is called, before enumeration starts.</remarks>
+    /// <exception cref="NotSupportedException">If <paramref name="specification"/> defines a <c>PostProcessingAction</c>, before any query runs: only <c>ListAsync</c>, the <c>DbSet</c> extensions <c>ToListAsync</c> and <c>ToEnumerableAsync</c>, and <c>Evaluate</c> apply one (analyzer rule OSPEC004). Express a filter in <c>Where</c>.</exception>
     public static IAsyncEnumerable<TSource> AsAsyncEnumerable<TSource>(
       this DbSet<TSource> source,
       ISpecification<TSource> specification)
@@ -199,6 +294,14 @@ public static class DbSetExtensions
         return SpecificationEvaluator.Default.GetQuery(source, specification).AsAsyncEnumerable();
     }
 
+    /// <summary>
+    /// Streams the projected rows the <paramref name="specification"/> selects from <paramref name="source"/>.
+    /// </summary>
+    /// <param name="source">The <c>DbSet</c> to query.</param>
+    /// <param name="specification">The encapsulated query logic, with its projection.</param>
+    /// <returns>The projected rows, read as they are enumerated.</returns>
+    /// <remarks>It streams rows as the query reads them and doesn't apply a <c>PostProcessingAction</c>: a specification that defines one throws <see cref="NotSupportedException"/> when this method is called, before enumeration starts.</remarks>
+    /// <exception cref="NotSupportedException">If <paramref name="specification"/> defines an entity-level or projection-level <c>PostProcessingAction</c>, before any query runs: only <c>ListAsync</c>, the <c>DbSet</c> extensions <c>ToListAsync</c> and <c>ToEnumerableAsync</c>, and <c>Evaluate</c> apply one (analyzer rule OSPEC004).</exception>
     public static IAsyncEnumerable<TResult> AsAsyncEnumerable<TSource, TResult>(
       this DbSet<TSource> source,
       ISpecification<TSource, TResult> specification)
@@ -403,6 +506,14 @@ public static class DbSetExtensions
         return await SpecificationEvaluator.Default.GetQuery(source, specification).ExecuteUpdateAsync(setPropertyCalls, cancellationToken);
     }
 
+    /// <summary>
+    /// Applies the <paramref name="specification"/> to <paramref name="source"/> and returns the query, without running it.
+    /// </summary>
+    /// <param name="source">The query to extend.</param>
+    /// <param name="specification">The encapsulated query logic.</param>
+    /// <param name="evaluator">The evaluator to apply it with; <c>SpecificationEvaluator.Default</c> when <see langword="null"/>.</param>
+    /// <returns>The query with the specification applied.</returns>
+    /// <remarks>It returns the query for EF Core operators of your own. It ignores <c>PostProcessingAction</c>, which runs only on materialized rows: call <c>ToListAsync(specification)</c> for it.</remarks>
     public static IQueryable<TSource> WithSpecification<TSource>(
       this IQueryable<TSource> source,
       ISpecification<TSource> specification,
@@ -413,6 +524,14 @@ public static class DbSetExtensions
         return evaluator.GetQuery(source, specification);
     }
 
+    /// <summary>
+    /// Applies the projection <paramref name="specification"/> to <paramref name="source"/> and returns the projected query, without running it.
+    /// </summary>
+    /// <param name="source">The query to extend.</param>
+    /// <param name="specification">The encapsulated query logic, with its projection.</param>
+    /// <param name="evaluator">The evaluator to apply it with; <c>SpecificationEvaluator.Default</c> when <see langword="null"/>.</param>
+    /// <returns>The projected query.</returns>
+    /// <remarks>It returns the query for EF Core operators of your own. It ignores <c>PostProcessingAction</c>, which runs only on materialized rows: call <c>ToListAsync(specification)</c> for it.</remarks>
     public static IQueryable<TResult> WithSpecification<TSource, TResult>(
       this IQueryable<TSource> source,
       ISpecification<TSource, TResult> specification,

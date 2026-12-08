@@ -42,6 +42,7 @@ public interface IRepositoryBase<T> : IReadRepositoryBase<T> where T : class
     /// <param name="entity">The entity to update.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>A task that represents the asynchronous operation. The task result contains the number of state entries written to the database.</returns>
+    /// <remarks>In the EF Core repositories, an entity the context already tracks saves only its changed properties. A detached entity has only its root marked <c>Modified</c>: its navigations and <c>OwnsOne</c> owned entries are neither attached nor saved, and it is updated, never inserted. To save changes to a graph, load it tracked, change it, then update it.</remarks>
     Task<int> UpdateAsync(T entity, CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -50,6 +51,7 @@ public interface IRepositoryBase<T> : IReadRepositoryBase<T> where T : class
     /// <param name="entities">The entities to update.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>A task that represents the asynchronous operation. The task result contains the number of state entries written to the database.</returns>
+    /// <remarks>In the EF Core repositories, an entity the context already tracks saves only its changed properties. A detached entity has only its root marked <c>Modified</c>: its navigations and <c>OwnsOne</c> owned entries are neither attached nor saved, and it is updated, never inserted. To save changes to a graph, load it tracked, change it, then update it.</remarks>
     Task<int> UpdateRangeAsync(IEnumerable<T> entities, CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -75,6 +77,8 @@ public interface IRepositoryBase<T> : IReadRepositoryBase<T> where T : class
     /// <param name="specification">The encapsulated query logic.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>A task that represents the asynchronous operation. The task result contains the number of state entries written to the database.</returns>
+    /// <remarks>It loads the matching entities, then removes them. <c>ExecuteDeleteAsync</c> deletes them in one statement without loading them.</remarks>
+    /// <exception cref="NotSupportedException">If <paramref name="specification"/> defines a <c>PostProcessingAction</c>, before any query runs: only <c>ListAsync</c>, the <c>DbSet</c> extensions <c>ToListAsync</c> and <c>ToEnumerableAsync</c>, and <c>Evaluate</c> apply one (analyzer rule OSPEC004). Express a filter in <c>Where</c>.</exception>
     Task<int> DeleteRangeAsync(ISpecification<T> specification, CancellationToken cancellationToken = default);
 
     /// <summary>

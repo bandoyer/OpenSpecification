@@ -11,6 +11,7 @@ public static partial class SpecificationBuilderExtensions
     /// <param name="builder">The specification builder.</param>
     /// <param name="keySelector">The key selector expression.</param>
     /// <returns>The updated ordered specification builder.</returns>
+    /// <remarks>It orders the entities, before any projection, and starts the one primary order chain: a second <c>OrderBy</c> or <c>OrderByDescending</c> throws <see cref="DuplicateOrderChainException"/> (analyzer rule OSPEC005), so add keys with <c>ThenBy</c>. To order a projection, call <c>OrderBy</c> after <c>Select</c> instead; an entity <c>OrderBy</c> together with a projected <c>Distinct()</c> or post-projection <c>OrderBy</c> throws <see cref="NotSupportedException"/> (OSPEC002).</remarks>
     public static IOrderedSpecificationBuilder<T, TResult> OrderBy<T, TResult, TKey>(
         this ISpecificationBuilder<T, TResult> builder,
         Expression<Func<T, TKey>> keySelector)
@@ -26,6 +27,7 @@ public static partial class SpecificationBuilderExtensions
     /// <param name="keySelector">The key selector expression.</param>
     /// <param name="condition">The condition to evaluate.</param>
     /// <returns>The updated ordered specification builder.</returns>
+    /// <remarks>It orders the entities, before any projection, and starts the one primary order chain: a second <c>OrderBy</c> or <c>OrderByDescending</c> throws <see cref="DuplicateOrderChainException"/> (analyzer rule OSPEC005), so add keys with <c>ThenBy</c>. To order a projection, call <c>OrderBy</c> after <c>Select</c> instead; an entity <c>OrderBy</c> together with a projected <c>Distinct()</c> or post-projection <c>OrderBy</c> throws <see cref="NotSupportedException"/> (OSPEC002).</remarks>
     public static IOrderedSpecificationBuilder<T, TResult> OrderBy<T, TResult, TKey>(
         this ISpecificationBuilder<T, TResult> builder,
         Expression<Func<T, TKey>> keySelector,
@@ -40,6 +42,7 @@ public static partial class SpecificationBuilderExtensions
     /// <param name="builder">The specification builder.</param>
     /// <param name="keySelector">The key selector expression.</param>
     /// <returns>The updated ordered specification builder.</returns>
+    /// <remarks>It orders the entities, before any projection, and starts the one primary order chain: a second <c>OrderBy</c> or <c>OrderByDescending</c> throws <see cref="DuplicateOrderChainException"/> (analyzer rule OSPEC005), so add keys with <c>ThenBy</c>. To order a projection, call <c>OrderBy</c> after <c>Select</c> instead; an entity <c>OrderBy</c> together with a projected <c>Distinct()</c> or post-projection <c>OrderBy</c> throws <see cref="NotSupportedException"/> (OSPEC002).</remarks>
     public static IOrderedSpecificationBuilder<T> OrderBy<T, TKey>(
         this ISpecificationBuilder<T> builder,
         Expression<Func<T, TKey>> keySelector)
@@ -54,6 +57,7 @@ public static partial class SpecificationBuilderExtensions
     /// <param name="keySelector">The key selector expression.</param>
     /// <param name="condition">The condition to evaluate.</param>
     /// <returns>The updated ordered specification builder.</returns>
+    /// <remarks>It orders the entities, before any projection, and starts the one primary order chain: a second <c>OrderBy</c> or <c>OrderByDescending</c> throws <see cref="DuplicateOrderChainException"/> (analyzer rule OSPEC005), so add keys with <c>ThenBy</c>. To order a projection, call <c>OrderBy</c> after <c>Select</c> instead; an entity <c>OrderBy</c> together with a projected <c>Distinct()</c> or post-projection <c>OrderBy</c> throws <see cref="NotSupportedException"/> (OSPEC002).</remarks>
     public static IOrderedSpecificationBuilder<T> OrderBy<T, TKey>(
         this ISpecificationBuilder<T> builder,
         Expression<Func<T, TKey>> keySelector,
@@ -69,6 +73,7 @@ public static partial class SpecificationBuilderExtensions
     /// <param name="builder">The specification builder.</param>
     /// <param name="keySelector">The key selector expression.</param>
     /// <returns>The updated ordered specification builder.</returns>
+    /// <remarks>It orders the entities, before any projection, and starts the one primary order chain: a second <c>OrderBy</c> or <c>OrderByDescending</c> throws <see cref="DuplicateOrderChainException"/> (analyzer rule OSPEC005), so add keys with <c>ThenBy</c>. To order a projection, call <c>OrderBy</c> after <c>Select</c> instead; an entity <c>OrderBy</c> together with a projected <c>Distinct()</c> or post-projection <c>OrderBy</c> throws <see cref="NotSupportedException"/> (OSPEC002).</remarks>
     public static IOrderedSpecificationBuilder<T, TResult> OrderByDescending<T, TResult, TKey>(
         this ISpecificationBuilder<T, TResult> builder,
         Expression<Func<T, TKey>> keySelector)
@@ -84,6 +89,7 @@ public static partial class SpecificationBuilderExtensions
     /// <param name="keySelector">The key selector expression.</param>
     /// <param name="condition">The condition to evaluate.</param>
     /// <returns>The updated ordered specification builder.</returns>
+    /// <remarks>It orders the entities, before any projection, and starts the one primary order chain: a second <c>OrderBy</c> or <c>OrderByDescending</c> throws <see cref="DuplicateOrderChainException"/> (analyzer rule OSPEC005), so add keys with <c>ThenBy</c>. To order a projection, call <c>OrderBy</c> after <c>Select</c> instead; an entity <c>OrderBy</c> together with a projected <c>Distinct()</c> or post-projection <c>OrderBy</c> throws <see cref="NotSupportedException"/> (OSPEC002).</remarks>
     public static IOrderedSpecificationBuilder<T, TResult> OrderByDescending<T, TResult, TKey>(
         this ISpecificationBuilder<T, TResult> builder,
         Expression<Func<T, TKey>> keySelector,
@@ -98,6 +104,7 @@ public static partial class SpecificationBuilderExtensions
     /// <param name="builder">The specification builder.</param>
     /// <param name="keySelector">The key selector expression.</param>
     /// <returns>The updated ordered specification builder.</returns>
+    /// <remarks>It orders the entities, before any projection, and starts the one primary order chain: a second <c>OrderBy</c> or <c>OrderByDescending</c> throws <see cref="DuplicateOrderChainException"/> (analyzer rule OSPEC005), so add keys with <c>ThenBy</c>. To order a projection, call <c>OrderBy</c> after <c>Select</c> instead; an entity <c>OrderBy</c> together with a projected <c>Distinct()</c> or post-projection <c>OrderBy</c> throws <see cref="NotSupportedException"/> (OSPEC002).</remarks>
     public static IOrderedSpecificationBuilder<T> OrderByDescending<T, TKey>(
         this ISpecificationBuilder<T> builder,
         Expression<Func<T, TKey>> keySelector)
@@ -112,6 +119,7 @@ public static partial class SpecificationBuilderExtensions
     /// <param name="keySelector">The key selector expression.</param>
     /// <param name="condition">The condition to evaluate.</param>
     /// <returns>The updated ordered specification builder.</returns>
+    /// <remarks>It orders the entities, before any projection, and starts the one primary order chain: a second <c>OrderBy</c> or <c>OrderByDescending</c> throws <see cref="DuplicateOrderChainException"/> (analyzer rule OSPEC005), so add keys with <c>ThenBy</c>. To order a projection, call <c>OrderBy</c> after <c>Select</c> instead; an entity <c>OrderBy</c> together with a projected <c>Distinct()</c> or post-projection <c>OrderBy</c> throws <see cref="NotSupportedException"/> (OSPEC002).</remarks>
     public static IOrderedSpecificationBuilder<T> OrderByDescending<T, TKey>(
         this ISpecificationBuilder<T> builder,
         Expression<Func<T, TKey>> keySelector,

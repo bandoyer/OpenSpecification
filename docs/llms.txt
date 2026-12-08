@@ -1,0 +1,50 @@
+# OpenSpecification
+
+> OpenSpecification is a .NET library for query specifications: reusable, testable query objects (`Specification<T>`, `Specification<T, TResult>`) evaluated by EF Core or in memory. It continues Ardalis.Specification under the MIT license. v11 targets net10.0 (EF Core 10) and net11.0 (EF Core 11); EF6 and older frameworks stay on 10.x.
+
+Packages: `OpenSpecification` (specifications, `Query` builder, repository interfaces, in-memory evaluation, `InMemoryRepository<T>` in `OpenSpecification.Testing`, paging types in `OpenSpecification.Paging`, bundled OSPEC001-OSPEC006 analyzers) and `OpenSpecification.EntityFrameworkCore` (`RepositoryBase<T>`, `ContextFactoryRepositoryBaseOfT<TEntity, TContext>`, `DbSet` extensions). Code remembered from Ardalis.Specification 6-9 often fails here: `GetBySpecAsync`, `SingleResultSpecification`, `OrderByResult`, `EnableCache` and `EFRepositoryFactory` are gone, `PostProcessingAction` runs only in list methods, and paged specifications set no `Skip`/`Take`.
+
+## Start here
+
+- [Consumer agent skill](https://github.com/bandoyer/OpenSpecification/blob/main/skills/openspecification/SKILL.md): the v11 rules, idioms and pitfalls in one file; copy `skills/openspecification/` into a project's agent skills folder.
+- [Package readme](https://github.com/bandoyer/OpenSpecification/blob/main/readme-nuget.md): the quick reference packed into every NuGet package.
+- [Quick Start Guide](https://bandoyer.github.io/OpenSpecification/getting-started/quick-start-guide.html): install, a first specification, and running it.
+- [FAQ](https://bandoyer.github.io/OpenSpecification/getting-started/faq.html): removed APIs (`SingleResultSpecification`, `EnableCache`) and common questions.
+- [CHANGELOG](https://github.com/bandoyer/OpenSpecification/blob/main/CHANGELOG.md): every breaking change with its migration, including from Ardalis.Specification 9.x.
+
+## Usage
+
+- [How to Create Specifications](https://bandoyer.github.io/OpenSpecification/usage/create-specifications.html): `Specification<T>`, projections, `Specification.For` inline specifications, `Query.ApplyCriteria`, `Describe()`.
+- [Repository Pattern](https://bandoyer.github.io/OpenSpecification/usage/use-specification-repository-pattern.html): passing specifications to a repository.
+- [Built In Abstract Repository](https://bandoyer.github.io/OpenSpecification/usage/use-built-in-abstract-repository.html): `RepositoryBase<T>`, `IUnitOfWork`, `AutoSaveChanges`, `ContextFactoryRepositoryBaseOfT`, `UpdateAsync` tracking rules.
+- [Specifications with a DbContext](https://bandoyer.github.io/OpenSpecification/usage/use-specification-dbcontext.html): `DbSet` extensions and `WithSpecification`.
+- [In Memory Collections](https://bandoyer.github.io/OpenSpecification/usage/use-specification-inmemory-collection.html): `Evaluate` and `InMemorySpecificationEvaluator`.
+- [Paged results](https://bandoyer.github.io/OpenSpecification/usage/use-paged-results.html): `PagedListAsync`, `ToPagedListAsync`, `EvaluatePaged`, `PagingFilter`, `PagedResult<T>`, what each shape counts.
+- [Test handlers with InMemoryRepository](https://bandoyer.github.io/OpenSpecification/usage/test-handlers-with-inmemoryrepository.html): `InMemoryRepository<T>` in place of repository mocks.
+- [Validation](https://bandoyer.github.io/OpenSpecification/usage/use-specification-validation.html): `IsSatisfiedBy` for single entities.
+- [Build warnings (OSPEC analyzers)](https://bandoyer.github.io/OpenSpecification/usage/analyzers.html): OSPEC001-OSPEC006, what each catches, and how to fix or silence it.
+
+## Features
+
+- [Where](https://bandoyer.github.io/OpenSpecification/features/where.html): filters, with `bool condition` overloads.
+- [Search](https://bandoyer.github.io/OpenSpecification/features/search.html): SQL `LIKE` patterns, OR within a group and AND across groups.
+- [Include](https://bandoyer.github.io/OpenSpecification/features/include.html): `Include`, `ThenInclude` and string includes.
+- [OrderBy](https://bandoyer.github.io/OpenSpecification/features/orderby.html): entity ordering, `ThenBy`, one primary chain per stage.
+- [Skip](https://bandoyer.github.io/OpenSpecification/features/skip.html) and [Take](https://bandoyer.github.io/OpenSpecification/features/take.html): slicing, and why paged queries leave them unset.
+- [Select](https://bandoyer.github.io/OpenSpecification/features/select.html): `Select`, `SelectMany`, and post-projection `Distinct`/`OrderBy`/`Skip`/`Take`.
+- [Distinct](https://bandoyer.github.io/OpenSpecification/features/distinct.html): entity and projected `Distinct()`, counting, and the entity-`OrderBy` conflict.
+- [GroupBy](https://bandoyer.github.io/OpenSpecification/features/groupby.html): grouped projections, `Having`, group ordering and paging.
+- [PostProcessingAction](https://bandoyer.github.io/OpenSpecification/features/postprocessingaction.html): the in-memory step, the methods that apply it, and the ones that throw.
+- [WithProjectionOf](https://bandoyer.github.io/OpenSpecification/features/withprojectionof.html): combining an entity specification with a projection.
+- [AsNoTracking](https://bandoyer.github.io/OpenSpecification/features/asnotracking.html), [AsNoTrackingWithIdentityResolution](https://bandoyer.github.io/OpenSpecification/features/asnotrackingwithidentityresolution.html), [AsTracking](https://bandoyer.github.io/OpenSpecification/features/astracking.html), [AsSplitQuery](https://bandoyer.github.io/OpenSpecification/features/assplitquery.html), [IgnoreQueryFilters](https://bandoyer.github.io/OpenSpecification/features/ignorequeryfilters.html), [IgnoreAutoIncludes](https://bandoyer.github.io/OpenSpecification/features/ignoreautoincludes.html), [TagWith](https://bandoyer.github.io/OpenSpecification/features/tagwith.html): EF Core query flags.
+
+## Extensions
+
+- [Define your own evaluators](https://bandoyer.github.io/OpenSpecification/extensions/extend-define-evaluators.html): `IEvaluator`, `IInMemoryEvaluator`, `SpecificationEvaluationStage`.
+- [Specification extensions](https://bandoyer.github.io/OpenSpecification/extensions/extensions-for-specifications.html): adding builder methods of your own.
+
+## Optional
+
+- [Overview](https://bandoyer.github.io/OpenSpecification/): the documentation home.
+- [Patterns used](https://bandoyer.github.io/OpenSpecification/related-resources/patterns-used.html), [Articles](https://bandoyer.github.io/OpenSpecification/related-resources/articles.html), [Podcasts](https://bandoyer.github.io/OpenSpecification/related-resources/podcasts.html), [Training](https://bandoyer.github.io/OpenSpecification/related-resources/training.html): background on the Specification pattern.
+- [Source](https://github.com/bandoyer/OpenSpecification): the repository.

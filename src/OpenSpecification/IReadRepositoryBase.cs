@@ -32,6 +32,8 @@ public interface IReadRepositoryBase<T> where T : class
     /// A task that represents the asynchronous operation.
     /// The task result contains the <typeparamref name="T" />, or <see langword="null"/>.
     /// </returns>
+    /// <remarks>It reads the first row in the specification's order, so give it an <c>OrderBy</c> when several rows can match.</remarks>
+    /// <exception cref="NotSupportedException">If <paramref name="specification"/> defines a <c>PostProcessingAction</c>, before any query runs: only <c>ListAsync</c>, the <c>DbSet</c> extensions <c>ToListAsync</c> and <c>ToEnumerableAsync</c>, and <c>Evaluate</c> apply one (analyzer rule OSPEC004). Express a filter in <c>Where</c>.</exception>
     Task<T?> FirstOrDefaultAsync(ISpecification<T> specification, CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -43,6 +45,8 @@ public interface IReadRepositoryBase<T> where T : class
     /// A task that represents the asynchronous operation.
     /// The task result contains the <typeparamref name="TResult" />, or <see langword="null"/>.
     /// </returns>
+    /// <remarks>It reads the first row in the specification's order, so give it an <c>OrderBy</c> when several rows can match.</remarks>
+    /// <exception cref="NotSupportedException">If <paramref name="specification"/> defines an entity-level or projection-level <c>PostProcessingAction</c>, before any query runs: only <c>ListAsync</c>, the <c>DbSet</c> extensions <c>ToListAsync</c> and <c>ToEnumerableAsync</c>, and <c>Evaluate</c> apply one (analyzer rule OSPEC004).</exception>
     Task<TResult?> FirstOrDefaultAsync<TResult>(ISpecification<T, TResult> specification, CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -54,6 +58,8 @@ public interface IReadRepositoryBase<T> where T : class
     /// A task that represents the asynchronous operation.
     /// The task result contains the <typeparamref name="T" />, or <see langword="null"/>.
     /// </returns>
+    /// <exception cref="InvalidOperationException">If more than one row matches.</exception>
+    /// <exception cref="NotSupportedException">If <paramref name="specification"/> defines a <c>PostProcessingAction</c>, before any query runs: only <c>ListAsync</c>, the <c>DbSet</c> extensions <c>ToListAsync</c> and <c>ToEnumerableAsync</c>, and <c>Evaluate</c> apply one (analyzer rule OSPEC004). Express a filter in <c>Where</c>.</exception>
     Task<T?> SingleOrDefaultAsync(ISpecification<T> specification, CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -65,6 +71,8 @@ public interface IReadRepositoryBase<T> where T : class
     /// A task that represents the asynchronous operation.
     /// The task result contains the <typeparamref name="TResult" />, or <see langword="null"/>.
     /// </returns>
+    /// <exception cref="InvalidOperationException">If more than one row matches.</exception>
+    /// <exception cref="NotSupportedException">If <paramref name="specification"/> defines an entity-level or projection-level <c>PostProcessingAction</c>, before any query runs: only <c>ListAsync</c>, the <c>DbSet</c> extensions <c>ToListAsync</c> and <c>ToEnumerableAsync</c>, and <c>Evaluate</c> apply one (analyzer rule OSPEC004).</exception>
     Task<TResult?> SingleOrDefaultAsync<TResult>(ISpecification<T, TResult> specification, CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -87,6 +95,7 @@ public interface IReadRepositoryBase<T> where T : class
     /// A task that represents the asynchronous operation.
     /// The task result contains a <see cref="List{T}" /> that contains elements from the input sequence.
     /// </returns>
+    /// <remarks>It applies the specification's <c>PostProcessingAction</c>, if any, to the rows the query returns. Of the read methods, only <c>ListAsync</c>, the <c>DbSet</c> extensions <c>ToListAsync</c> and <c>ToEnumerableAsync</c>, and <c>Evaluate</c> apply one; the others throw <see cref="NotSupportedException"/> for such a specification.</remarks>
     Task<List<T>> ListAsync(ISpecification<T> specification, CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -103,6 +112,8 @@ public interface IReadRepositoryBase<T> where T : class
     /// A task that represents the asynchronous operation.
     /// The task result contains a <see cref="List{TResult}" /> that contains elements from the input sequence.
     /// </returns>
+    /// <remarks>It applies the projection-level <c>PostProcessingAction</c> (<c>Query.Select(...).PostProcessingAction(...)</c>), if any, to the projected rows.</remarks>
+    /// <exception cref="NotSupportedException">If <paramref name="specification"/> also defines an entity-level <c>PostProcessingAction</c> (as <c>WithProjectionOf</c> can copy), which a projected query can't run because it never materializes the entities.</exception>
     Task<List<TResult>> ListAsync<TResult>(ISpecification<T, TResult> specification, CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -115,6 +126,8 @@ public interface IReadRepositoryBase<T> where T : class
     /// A task that represents the asynchronous operation. The task result contains the
     /// number of elements in the input sequence.
     /// </returns>
+    /// <remarks>It evaluates the criteria only (<c>Where</c>, <c>Search</c> and entity <c>Distinct()</c>), so <c>Skip</c>, <c>Take</c>, ordering and includes don't change it. A projection specification binds to the <c>CountAsync{TResult}</c> overload, which counts projected results; cast it to <c>ISpecification&lt;T&gt;</c> to ask about its matching entities.</remarks>
+    /// <exception cref="NotSupportedException">If <paramref name="specification"/> defines a <c>PostProcessingAction</c>, before any query runs: only <c>ListAsync</c>, the <c>DbSet</c> extensions <c>ToListAsync</c> and <c>ToEnumerableAsync</c>, and <c>Evaluate</c> apply one (analyzer rule OSPEC004). Express a filter in <c>Where</c>.</exception>
     Task<int> CountAsync(ISpecification<T> specification, CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -160,6 +173,8 @@ public interface IReadRepositoryBase<T> where T : class
     /// A task that represents the asynchronous operation. The task result contains true if the 
     /// source sequence contains any elements; otherwise, false.
     /// </returns>
+    /// <remarks>It evaluates the criteria only (<c>Where</c>, <c>Search</c> and entity <c>Distinct()</c>), so <c>Skip</c>, <c>Take</c>, ordering and includes don't change it. A projection specification binds to the <c>AnyAsync{TResult}</c> overload, which counts projected results; cast it to <c>ISpecification&lt;T&gt;</c> to ask about its matching entities.</remarks>
+    /// <exception cref="NotSupportedException">If <paramref name="specification"/> defines a <c>PostProcessingAction</c>, before any query runs: only <c>ListAsync</c>, the <c>DbSet</c> extensions <c>ToListAsync</c> and <c>ToEnumerableAsync</c>, and <c>Evaluate</c> apply one (analyzer rule OSPEC004). Express a filter in <c>Where</c>.</exception>
     Task<bool> AnyAsync(ISpecification<T> specification, CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -208,6 +223,7 @@ public interface IReadRepositoryBase<T> where T : class
     /// <exception cref="ArgumentNullException">If <paramref name="specification"/> or <paramref name="filter"/> is null.</exception>
     /// <exception cref="ArgumentException">If <paramref name="specification"/> has Skip or Take.</exception>
     /// <exception cref="NotSupportedException">If <paramref name="specification"/> defines a <c>PostProcessingAction</c>.</exception>
+    /// <remarks>Give the specification an <c>OrderBy</c>, or rows can move between pages. Leave <c>Skip</c> and <c>Take</c> unset: the <paramref name="filter"/> sets the page (analyzer rule OSPEC003).</remarks>
     Task<PagedResult<T>> PagedListAsync(ISpecification<T> specification, IPagingFilter filter, CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -226,6 +242,7 @@ public interface IReadRepositoryBase<T> where T : class
     /// <exception cref="ArgumentNullException">If <paramref name="specification"/> or <paramref name="filter"/> is null.</exception>
     /// <exception cref="ArgumentException">If <paramref name="specification"/> has Skip or Take.</exception>
     /// <exception cref="NotSupportedException">If <paramref name="specification"/> defines an entity-level or projection-level <c>PostProcessingAction</c>.</exception>
+    /// <remarks>Give the specification an <c>OrderBy</c>, or rows can move between pages. Leave <c>Skip</c> and <c>Take</c> unset: the <paramref name="filter"/> sets the page (analyzer rule OSPEC003).</remarks>
     Task<PagedResult<TResult>> PagedListAsync<TResult>(ISpecification<T, TResult> specification, IPagingFilter filter, CancellationToken cancellationToken = default);
 
 
@@ -237,6 +254,8 @@ public interface IReadRepositoryBase<T> where T : class
     /// <returns>
     ///  Returns an IAsyncEnumerable which can be enumerated asynchronously.
     /// </returns>
+    /// <remarks>It streams rows as the query reads them and doesn't apply a <c>PostProcessingAction</c>: a specification that defines one throws <see cref="NotSupportedException"/> when this method is called, before enumeration starts.</remarks>
+    /// <exception cref="NotSupportedException">If <paramref name="specification"/> defines a <c>PostProcessingAction</c>, before any query runs: only <c>ListAsync</c>, the <c>DbSet</c> extensions <c>ToListAsync</c> and <c>ToEnumerableAsync</c>, and <c>Evaluate</c> apply one (analyzer rule OSPEC004). Express a filter in <c>Where</c>.</exception>
     IAsyncEnumerable<T> AsAsyncEnumerable(ISpecification<T> specification);
 
     /// <summary>
@@ -251,5 +270,7 @@ public interface IReadRepositoryBase<T> where T : class
     /// <returns>
     ///  Returns an IAsyncEnumerable which can be enumerated asynchronously.
     /// </returns>
+    /// <remarks>It streams rows as the query reads them and doesn't apply a <c>PostProcessingAction</c>: a specification that defines one throws <see cref="NotSupportedException"/> when this method is called, before enumeration starts.</remarks>
+    /// <exception cref="NotSupportedException">If <paramref name="specification"/> defines an entity-level or projection-level <c>PostProcessingAction</c>, before any query runs: only <c>ListAsync</c>, the <c>DbSet</c> extensions <c>ToListAsync</c> and <c>ToEnumerableAsync</c>, and <c>Evaluate</c> apply one (analyzer rule OSPEC004).</exception>
     IAsyncEnumerable<TResult> AsAsyncEnumerable<TResult>(ISpecification<T, TResult> specification);
 }

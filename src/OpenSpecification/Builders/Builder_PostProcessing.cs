@@ -12,6 +12,7 @@ public static partial class SpecificationBuilderExtensions
     /// <param name="filter">The post-processing function.</param>
     /// <returns>The updated projected specification builder.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="builder"/> is <see langword="null"/>.</exception>
+    /// <remarks>The function runs in memory on the rows a list method returns: only <c>ListAsync</c>, the <c>DbSet</c> extensions <c>ToListAsync</c> and <c>ToEnumerableAsync</c>, and <c>Evaluate</c> apply one. Every other execution method (<c>FirstOrDefaultAsync</c>, <c>SingleOrDefaultAsync</c>, <c>CountAsync</c>, <c>AnyAsync</c>, <c>AsAsyncEnumerable</c>, <c>PagedListAsync</c>, <c>ToPagedListAsync</c>, <c>EvaluatePaged</c>, <c>DeleteRangeAsync</c>, <c>ExecuteDeleteAsync</c>, <c>ExecuteUpdateAsync</c>) throws <see cref="NotSupportedException"/> for the specification (analyzer rule OSPEC004). Put a filter that must reach the database, or change counts and pages, in <c>Where</c>.</remarks>
     public static IProjectedSpecificationBuilder<T, TResult> PostProcessingAction<T, TResult>(
         this IProjectedSpecificationBuilder<T, TResult> builder,
         Func<IEnumerable<TResult>, IEnumerable<TResult>> filter)
@@ -30,6 +31,7 @@ public static partial class SpecificationBuilderExtensions
     /// <param name="builder">The specification builder.</param>
     /// <param name="filter">The filter function.</param>
     /// <returns>The updated specification builder.</returns>
+    /// <remarks>The function runs in memory on the rows a list method returns: only <c>ListAsync</c>, the <c>DbSet</c> extensions <c>ToListAsync</c> and <c>ToEnumerableAsync</c>, and <c>Evaluate</c> apply one. Every other execution method (<c>FirstOrDefaultAsync</c>, <c>SingleOrDefaultAsync</c>, <c>CountAsync</c>, <c>AnyAsync</c>, <c>AsAsyncEnumerable</c>, <c>PagedListAsync</c>, <c>ToPagedListAsync</c>, <c>EvaluatePaged</c>, <c>DeleteRangeAsync</c>, <c>ExecuteDeleteAsync</c>, <c>ExecuteUpdateAsync</c>) throws <see cref="NotSupportedException"/> for the specification (analyzer rule OSPEC004). Put a filter that must reach the database, or change counts and pages, in <c>Where</c>.</remarks>
     public static ISpecificationBuilder<T, TResult> PostProcessingAction<T, TResult>(
         this ISpecificationBuilder<T, TResult> builder,
         Func<IEnumerable<TResult>, IEnumerable<TResult>> filter)
@@ -47,6 +49,7 @@ public static partial class SpecificationBuilderExtensions
     /// <param name="builder">The specification builder.</param>
     /// <param name="filter">The filter function.</param>
     /// <returns>The updated specification builder.</returns>
+    /// <remarks>The function runs in memory on the rows a list method returns: only <c>ListAsync</c>, the <c>DbSet</c> extensions <c>ToListAsync</c> and <c>ToEnumerableAsync</c>, and <c>Evaluate</c> apply one. Every other execution method (<c>FirstOrDefaultAsync</c>, <c>SingleOrDefaultAsync</c>, <c>CountAsync</c>, <c>AnyAsync</c>, <c>AsAsyncEnumerable</c>, <c>PagedListAsync</c>, <c>ToPagedListAsync</c>, <c>EvaluatePaged</c>, <c>DeleteRangeAsync</c>, <c>ExecuteDeleteAsync</c>, <c>ExecuteUpdateAsync</c>) throws <see cref="NotSupportedException"/> for the specification (analyzer rule OSPEC004). Put a filter that must reach the database, or change counts and pages, in <c>Where</c>.</remarks>
     public static ISpecificationBuilder<T> PostProcessingAction<T>(
         this ISpecificationBuilder<T> builder,
         Func<IEnumerable<T>, IEnumerable<T>> filter)

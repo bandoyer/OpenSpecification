@@ -10,6 +10,7 @@ public static partial class SpecificationBuilderExtensions
     /// <param name="builder">The projected specification builder.</param>
     /// <returns>The updated projected specification builder.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="builder"/> is <see langword="null"/>.</exception>
+    /// <remarks>It runs after the projection and before the post-projection <c>OrderBy</c>, <c>Skip</c> and <c>Take</c>, and <c>CountAsync</c> and <c>PagedListAsync</c> count the distinct values. Order the distinct values with <c>.Distinct().OrderBy(...)</c>: an entity <c>OrderBy</c> before <c>Select</c> makes evaluation throw <see cref="NotSupportedException"/> (analyzer rule OSPEC002).</remarks>
     public static IProjectedSpecificationBuilder<T, TResult> Distinct<T, TResult>(
         this IProjectedSpecificationBuilder<T, TResult> builder)
         => Distinct(builder, true);
@@ -23,6 +24,7 @@ public static partial class SpecificationBuilderExtensions
     /// <param name="condition">The condition to evaluate.</param>
     /// <returns>The updated projected specification builder.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="builder"/> is <see langword="null"/>.</exception>
+    /// <remarks>It runs after the projection and before the post-projection <c>OrderBy</c>, <c>Skip</c> and <c>Take</c>, and <c>CountAsync</c> and <c>PagedListAsync</c> count the distinct values. Order the distinct values with <c>.Distinct().OrderBy(...)</c>: an entity <c>OrderBy</c> before <c>Select</c> makes evaluation throw <see cref="NotSupportedException"/> (analyzer rule OSPEC002).</remarks>
     public static IProjectedSpecificationBuilder<T, TResult> Distinct<T, TResult>(
         this IProjectedSpecificationBuilder<T, TResult> builder,
         bool condition)
@@ -73,6 +75,7 @@ public static partial class SpecificationBuilderExtensions
     /// <typeparam name="T">The type of the entity.</typeparam>
     /// <param name="builder">The specification builder.</param>
     /// <returns>The updated specification builder.</returns>
+    /// <remarks>It removes duplicate entities after <c>Where</c> and <c>Search</c> and before <c>OrderBy</c>, <c>Skip</c> and <c>Take</c>; <c>CountAsync</c>, <c>AnyAsync</c> and <c>PagedListAsync</c> count the distinct entities.</remarks>
     public static ISpecificationBuilder<T> Distinct<T>(
         this ISpecificationBuilder<T> builder)
         => Distinct(builder, true);
@@ -84,6 +87,7 @@ public static partial class SpecificationBuilderExtensions
     /// <param name="builder">The specification builder.</param>
     /// <param name="condition">The condition to evaluate.</param>
     /// <returns>The updated specification builder.</returns>
+    /// <remarks>It removes duplicate entities after <c>Where</c> and <c>Search</c> and before <c>OrderBy</c>, <c>Skip</c> and <c>Take</c>; <c>CountAsync</c>, <c>AnyAsync</c> and <c>PagedListAsync</c> count the distinct entities.</remarks>
     public static ISpecificationBuilder<T> Distinct<T>(
         this ISpecificationBuilder<T> builder,
         bool condition)

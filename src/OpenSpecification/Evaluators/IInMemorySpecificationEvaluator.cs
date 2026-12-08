@@ -15,6 +15,7 @@ public interface IInMemorySpecificationEvaluator
     /// <param name="source">The enumerable source.</param>
     /// <param name="specification">The specification to evaluate.</param>
     /// <returns>The evaluated enumerable result.</returns>
+    /// <remarks>It applies the specification's <c>PostProcessingAction</c>, if any, to the evaluated rows, as <c>ListAsync</c> does.</remarks>
     IEnumerable<TResult> Evaluate<T, TResult>(IEnumerable<T> source, ISpecification<T, TResult> specification);
 
     /// <summary>
@@ -24,6 +25,7 @@ public interface IInMemorySpecificationEvaluator
     /// <param name="source">The enumerable source.</param>
     /// <param name="specification">The specification to evaluate.</param>
     /// <returns>The evaluated enumerable result.</returns>
+    /// <remarks>It applies the specification's <c>PostProcessingAction</c>, if any, to the evaluated rows, as <c>ListAsync</c> does.</remarks>
     IEnumerable<T> Evaluate<T>(IEnumerable<T> source, ISpecification<T> specification);
 
     /// <summary>

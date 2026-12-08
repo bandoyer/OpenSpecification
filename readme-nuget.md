@@ -1,5 +1,93 @@
-A .NET library for building query specifications.
+A .NET library for building query specifications: reusable, testable query objects for EF Core and in-memory collections. OpenSpecification continues Ardalis.Specification under the MIT license.
 
-The usage guide and the documentation are at [bandoyer.github.io/OpenSpecification](https://bandoyer.github.io/OpenSpecification/).
+- `OpenSpecification`: specifications, the `Query` builder, repository interfaces, in-memory evaluation, `InMemoryRepository<T>` for tests, and build-time analyzers (OSPEC001 to OSPEC006).
+- `OpenSpecification.EntityFrameworkCore`: `RepositoryBase<T>`, `ContextFactoryRepositoryBaseOfT<TEntity, TContext>` and `DbSet` extensions.
+- Targets `net10.0` (EF Core 10) and `net11.0` (EF Core 11). EF6 and older frameworks stay on 10.x.
+- Install with `dotnet add package OpenSpecification.EntityFrameworkCore` (it brings `OpenSpecification`). Namespaces: `OpenSpecification`, `OpenSpecification.EntityFrameworkCore`, `OpenSpecification.Paging`, `OpenSpecification.Testing`.
 
-[CHANGELOG.md](https://github.com/bandoyer/OpenSpecification/blob/main/CHANGELOG.md) lists each version's changes and breaking changes, and how to move a project to 10.0.0.
+Docs: [bandoyer.github.io/OpenSpecification](https://bandoyer.github.io/OpenSpecification/) · Agent link map: [llms.txt](https://bandoyer.github.io/OpenSpecification/llms.txt) · Agent skill: [skills/openspecification/SKILL.md](https://github.com/bandoyer/OpenSpecification/blob/main/skills/openspecification/SKILL.md) · Changes and migrations: [CHANGELOG.md](https://github.com/bandoyer/OpenSpecification/blob/main/CHANGELOG.md)
+
+## Define a specification
+
+```csharp
+using OpenSpecification;
+
+public class ActiveCustomersSpec : Specification<Customer>
+{
+    public ActiveCustomersSpec(string? city = null)
+    {
+        Query.Where(c => c.IsActive)
+             .Where(c => c.City == city, city is not null) // added only when the condition is true
+             .Include(c => c.Orders)
+             .OrderBy(c => c.Name)
+             .ThenBy(c => c.Id);
+    }
+}
+
+// A projection: exactly one Select, SelectMany or GroupBy(...).Select(...).
+// After Select, Distinct/OrderBy/Skip/Take apply to the projected values, in LINQ order.
+public class CustomerNamesSpec : Specification<Customer, CustomerDto>
+{
+    public CustomerNamesSpec()
+    {
+        Query.Where(c => c.IsActive)
+             .Select(c => new CustomerDto(c.Id, c.Name))
+             .OrderBy(dto => dto.Name);
+    }
+}
+```
+
+Group with `Query.GroupBy(c => c.City).Having(g => g.Count() > 1).Select(g => new CityCount(g.Key, g.Count()))` in a `Specification<Customer, CityCount>`. Inline, for a query used once: `Specification.For<Customer>(q => q.Where(c => c.Age >= 18))`. Reuse another specification's `Where`/`Search` with `Query.ApplyCriteria(spec)`. `spec.Describe()` prints a one-line summary of its clauses.
+
+## Run it
+
+```csharp
+using OpenSpecification.EntityFrameworkCore;
+
+public class EfRepository<T>(AppDbContext dbContext) : RepositoryBase<T>(dbContext) where T : class;
+```
+
+```csharp
+using OpenSpecification.EntityFrameworkCore;
+
+var active = await repository.ListAsync(new ActiveCustomersSpec("Oslo"), cancellationToken);
+var names = await repository.ListAsync(new CustomerNamesSpec(), cancellationToken);
+var first = await repository.FirstOrDefaultAsync(new ActiveCustomersSpec(), cancellationToken);
+var fromDbSet = await dbContext.Customers.ToListAsync(new ActiveCustomersSpec(), cancellationToken);
+var inMemory = new ActiveCustomersSpec().Evaluate(customers);
+```
+
+Inject `IReadRepositoryBase<T>` for reads and `IRepositoryBase<T>` for writes. `SaveChangesAsync` is on `IUnitOfWork`, which `RepositoryBase<T>` implements; writes save at once unless the repository overrides `AutoSaveChanges` to `false`.
+
+## Page
+
+```csharp
+using OpenSpecification.Paging;
+
+var page = await repository.PagedListAsync(new ActiveCustomersSpec(), new PagingFilter { Page = 2, PageSize = 20 }, cancellationToken);
+// page.Items, page.Pagination.TotalItems, TotalPages, HasNext ...
+```
+
+The `IPagingFilter` sets the page, so a paged specification has no `Skip` or `Take` (it throws `ArgumentException`). Also `ToPagedListAsync` on a `DbSet` and `EvaluatePaged` in memory.
+
+## Test without a mock
+
+```csharp
+using OpenSpecification.Testing;
+
+var repo = new InMemoryRepository<Customer>([new Customer { Id = 1, Name = "Ann", City = "Oslo", IsActive = true }]);
+var found = await repo.ListAsync(new ActiveCustomersSpec("Oslo"));
+```
+
+`InMemoryRepository<T>` is an `IRepositoryBase<T>` and `IUnitOfWork` that runs real specifications.
+
+## Rules that throw
+
+The bundled analyzer reports most of these at build time as warnings OSPEC001 to OSPEC006 ([rules](https://bandoyer.github.io/OpenSpecification/usage/analyzers.html)).
+
+
+- `PostProcessingAction` runs only in `ListAsync`, `DbSet` `ToListAsync`/`ToEnumerableAsync` and `Evaluate`; every other method throws `NotSupportedException` for a specification that has one (OSPEC004).
+- Entity `OrderBy` can't be combined with `Distinct()` or ordering after `Select` (OSPEC002); order after the projection.
+- `CountAsync`/`AnyAsync` on a projection specification count projected results (distinct values, groups, flattened rows), as `PagedListAsync` reports `TotalItems`.
+- `UpdateAsync` on a detached entity marks only the root `Modified`.
+- Removed from Ardalis.Specification and 10.x: `GetBySpecAsync` (use `FirstOrDefaultAsync`), `SingleResultSpecification` (use `Specification<T>`), `OrderByResult` (use `Select(...).OrderBy(...)`), `EnableCache`/`WithCacheKey`, `EFRepositoryFactory` (inject `IDbContextFactory<TContext>`).
