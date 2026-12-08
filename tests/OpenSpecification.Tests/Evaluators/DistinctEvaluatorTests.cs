@@ -6,6 +6,7 @@ public class DistinctEvaluatorTests
     private static readonly DistinctEvaluator _evaluator = DistinctEvaluator.Instance;
 
     public record Customer(int Id, string Name);
+    public record Product(int Id, string Name);
 
     [Fact]
     public void AppliesTo_MatchesFullAndCriteriaOnly()
@@ -99,6 +100,49 @@ public class DistinctEvaluatorTests
         query.Expression.ToString().Should().NotContain(".Distinct()");
     }
 
+    [Fact]
+    public void EvaluateAndGetQuery_ApplyEntityDistinct_GivenCrossEntityCustomSpec()
+    {
+        List<Customer> input = [new(1, "A"), new(1, "A"), new(2, "B")];
+        var spec = new CrossEntityCustomDistinctSpec(isDistinct: true);
+
+        var evaluated = _evaluator.Evaluate(input, (ISpecification<Customer>)spec).ToList();
+        var query = _evaluator.GetQuery(input.AsQueryable(), (ISpecification<Customer>)spec);
+
+        evaluated.Should().Equal([new Customer(1, "A"), new Customer(2, "B")]);
+        query.Expression.ToString().Should().Contain(".Distinct()");
+        query.ToList().Should().Equal([new Customer(1, "A"), new Customer(2, "B")]);
+    }
+
+    [Fact]
+    public void EvaluateAndGetQuery_ApplyEntityDistinct_GivenCrossEntityHybridSpec()
+    {
+        List<Customer> input = [new(1, "A"), new(1, "A"), new(2, "B")];
+        var spec = new CrossEntityHybridDistinctSpec();
+
+        var evaluated = _evaluator.Evaluate(input, (ISpecification<Customer>)spec).ToList();
+        var query = _evaluator.GetQuery(input.AsQueryable(), (ISpecification<Customer>)spec);
+
+        evaluated.Should().Equal([new Customer(1, "A"), new Customer(2, "B")]);
+        query.Expression.ToString().Should().Contain(".Distinct()");
+        query.ToList().Should().Equal([new Customer(1, "A"), new Customer(2, "B")]);
+    }
+
+    [Fact]
+    public void EvaluateAndGetQuery_SkipEntityDistinct_GivenHybridProjectionSpec()
+    {
+        List<Customer> input = [new(1, "A"), new(1, "A"), new(2, "A")];
+        var spec = new HybridProjectionDistinctSpec();
+
+        var evaluated = _evaluator.Evaluate(input, (ISpecification<Customer>)spec).ToList();
+        var query = _evaluator.GetQuery(input.AsQueryable(), (ISpecification<Customer>)spec);
+        var projected = InMemorySpecificationEvaluator.Default.Evaluate(input, (ISpecification<Customer, string>)spec).ToList();
+
+        evaluated.Should().HaveCount(3);
+        query.Expression.ToString().Should().NotContain(".Distinct()");
+        projected.Should().Equal(["A"]);
+    }
+
     private class CustomEntityDistinctSpec(bool isDistinct) : ISpecification<Customer>
     {
         public bool IsDistinct { get; } = isDistinct;
@@ -131,9 +175,81 @@ public class DistinctEvaluatorTests
         public Expression<Func<Customer, IEnumerable<string>>>? SelectorMany => null;
         public new Func<IEnumerable<string>, IEnumerable<string>>? PostProcessingAction => null;
         public IEnumerable<OrderExpressionInfo<string>> ResultOrderExpressions => [];
+        public int ResultSkip => -1;
+        public int ResultTake => -1;
         public bool IsGrouped => false;
         public new IEnumerable<string> Evaluate(IEnumerable<Customer> entities) => entities.Select(x => x.Name);
         public new PagedResult<string> EvaluatePaged(IEnumerable<Customer> entities, IPagingFilter filter) => throw new NotImplementedException();
         public new PagedResult<string> EvaluatePaged(IEnumerable<Customer> entities, IPagingFilter filter, PaginationSettings settings) => throw new NotImplementedException();
+    }
+
+    private sealed class CrossEntityCustomDistinctSpec(bool isDistinct) : CustomEntityDistinctSpec(isDistinct), ISpecification<Product, string>
+    {
+        public Expression<Func<Product, string>>? Selector => x => x.Name;
+        public Expression<Func<Product, IEnumerable<string>>>? SelectorMany => null;
+        Func<IEnumerable<string>, IEnumerable<string>>? ISpecification<Product, string>.PostProcessingAction => null;
+        Func<IEnumerable<Product>, IEnumerable<Product>>? ISpecification<Product>.PostProcessingAction => null;
+        IEnumerable<WhereExpressionInfo<Product>> ISpecification<Product>.WhereExpressions => [];
+        IEnumerable<OrderExpressionInfo<Product>> ISpecification<Product>.OrderExpressions => [];
+        IEnumerable<IncludeExpressionInfo<Product>> ISpecification<Product>.IncludeExpressions => [];
+        IEnumerable<SearchExpressionInfo<Product>> ISpecification<Product>.SearchCriterias => [];
+        IEnumerable<Product> ISpecification<Product>.Evaluate(IEnumerable<Product> entities) => entities;
+        IEnumerable<string> ISpecification<Product, string>.Evaluate(IEnumerable<Product> entities) => entities.Select(x => x.Name);
+        bool ISpecification<Product>.IsSatisfiedBy(Product entity) => true;
+        public IEnumerable<OrderExpressionInfo<string>> ResultOrderExpressions => [];
+        public int ResultSkip => -1;
+        public int ResultTake => -1;
+        public bool IsGrouped => false;
+        PagedResult<Product> ISpecification<Product>.EvaluatePaged(IEnumerable<Product> entities, IPagingFilter filter) => throw new NotImplementedException();
+        PagedResult<Product> ISpecification<Product>.EvaluatePaged(IEnumerable<Product> entities, IPagingFilter filter, PaginationSettings settings) => throw new NotImplementedException();
+        PagedResult<string> ISpecification<Product, string>.EvaluatePaged(IEnumerable<Product> entities, IPagingFilter filter) => throw new NotImplementedException();
+        PagedResult<string> ISpecification<Product, string>.EvaluatePaged(IEnumerable<Product> entities, IPagingFilter filter, PaginationSettings settings) => throw new NotImplementedException();
+    }
+
+    private sealed class CrossEntityHybridDistinctSpec : Specification<Customer>, ISpecification<Product, string>
+    {
+        public CrossEntityHybridDistinctSpec()
+        {
+            Query.Distinct();
+        }
+
+        public Expression<Func<Product, string>>? Selector => x => x.Name;
+        public Expression<Func<Product, IEnumerable<string>>>? SelectorMany => null;
+        Func<IEnumerable<string>, IEnumerable<string>>? ISpecification<Product, string>.PostProcessingAction => null;
+        Func<IEnumerable<Product>, IEnumerable<Product>>? ISpecification<Product>.PostProcessingAction => null;
+        IEnumerable<WhereExpressionInfo<Product>> ISpecification<Product>.WhereExpressions => [];
+        IEnumerable<OrderExpressionInfo<Product>> ISpecification<Product>.OrderExpressions => [];
+        IEnumerable<IncludeExpressionInfo<Product>> ISpecification<Product>.IncludeExpressions => [];
+        IEnumerable<SearchExpressionInfo<Product>> ISpecification<Product>.SearchCriterias => [];
+        IEnumerable<Product> ISpecification<Product>.Evaluate(IEnumerable<Product> entities) => entities;
+        IEnumerable<string> ISpecification<Product, string>.Evaluate(IEnumerable<Product> entities) => entities.Select(x => x.Name);
+        bool ISpecification<Product>.IsSatisfiedBy(Product entity) => true;
+        public IEnumerable<OrderExpressionInfo<string>> ResultOrderExpressions => [];
+        public int ResultSkip => -1;
+        public int ResultTake => -1;
+        public bool IsGrouped => false;
+        PagedResult<Product> ISpecification<Product>.EvaluatePaged(IEnumerable<Product> entities, IPagingFilter filter) => throw new NotImplementedException();
+        PagedResult<Product> ISpecification<Product>.EvaluatePaged(IEnumerable<Product> entities, IPagingFilter filter, PaginationSettings settings) => throw new NotImplementedException();
+        PagedResult<string> ISpecification<Product, string>.EvaluatePaged(IEnumerable<Product> entities, IPagingFilter filter) => throw new NotImplementedException();
+        PagedResult<string> ISpecification<Product, string>.EvaluatePaged(IEnumerable<Product> entities, IPagingFilter filter, PaginationSettings settings) => throw new NotImplementedException();
+    }
+
+    private sealed class HybridProjectionDistinctSpec : Specification<Customer>, ISpecification<Customer, string>
+    {
+        public HybridProjectionDistinctSpec()
+        {
+            Query.Distinct();
+        }
+
+        public Expression<Func<Customer, string>>? Selector => x => x.Name;
+        public Expression<Func<Customer, IEnumerable<string>>>? SelectorMany => null;
+        Func<IEnumerable<string>, IEnumerable<string>>? ISpecification<Customer, string>.PostProcessingAction => null;
+        IEnumerable<string> ISpecification<Customer, string>.Evaluate(IEnumerable<Customer> entities) => entities.Select(x => x.Name);
+        public IEnumerable<OrderExpressionInfo<string>> ResultOrderExpressions => [];
+        public int ResultSkip => -1;
+        public int ResultTake => -1;
+        public bool IsGrouped => false;
+        PagedResult<string> ISpecification<Customer, string>.EvaluatePaged(IEnumerable<Customer> entities, IPagingFilter filter) => throw new NotImplementedException();
+        PagedResult<string> ISpecification<Customer, string>.EvaluatePaged(IEnumerable<Customer> entities, IPagingFilter filter, PaginationSettings settings) => throw new NotImplementedException();
     }
 }

@@ -63,6 +63,8 @@ public abstract class ModernProjectionSpec : ModernSpecBase<Country>, ISpecifica
     public abstract Expression<Func<Country, IEnumerable<string>>>? SelectorMany { get; }
     Func<IEnumerable<string>, IEnumerable<string>>? ISpecification<Country, string>.PostProcessingAction => null;
     public abstract IEnumerable<OrderExpressionInfo<string>> ResultOrderExpressions { get; }
+    public abstract int ResultSkip { get; }
+    public abstract int ResultTake { get; }
     public abstract bool IsGrouped { get; }
     public abstract new IEnumerable<string> Evaluate(IEnumerable<Country> entities);
     public abstract new PagedResult<string> EvaluatePaged(IEnumerable<Country> entities, IPagingFilter filter);
@@ -141,6 +143,8 @@ public static class InterfaceConsolidationChecks
         bool isDistinct = entityInterface.IsDistinct;
         IEnumerable<string> ignored = entityInterface.IgnoredQueryFilters;
         IEnumerable<OrderExpressionInfo<string>> resultOrders = projectionInterface.ResultOrderExpressions;
+        int resultSkip = projectionInterface.ResultSkip;
+        int resultTake = projectionInterface.ResultTake;
         bool isGrouped = projectionInterface.IsGrouped;
 
         PagedResult<Country> entityPage = await read.PagedListAsync(entity, filter);

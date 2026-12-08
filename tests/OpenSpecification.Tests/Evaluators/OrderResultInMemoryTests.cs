@@ -164,4 +164,129 @@ public class OrderResultInMemoryTests
 
         composed.Evaluate(SampleStores).Select(d => d.Name).Should().Equal("B-1", "B-2");
     }
+
+    [Fact]
+    public void SelectMany_PostProjectionSkipTake_AlwaysSlicesProjectedRowsRegardlessOfOrderByOrDistinct()
+    {
+        // SampleStores Tags flattened: ["beta", "alpha", "gamma", "alpha", "delta", "beta", "gamma", "alpha"]
+        var condFalse = new Specification<Store, string>();
+        condFalse.Query
+            .SelectMany(s => s.Tags)
+            .OrderBy(t => t, false)
+            .Take(2);
+
+        var condTrue = new Specification<Store, string>();
+        condTrue.Query
+            .SelectMany(s => s.Tags)
+            .OrderBy(t => t, true)
+            .Take(2);
+
+        var plainTake = new Specification<Store, string>();
+        plainTake.Query
+            .SelectMany(s => s.Tags)
+            .Take(2);
+
+        var plainSkipTake = new Specification<Store, string>();
+        plainSkipTake.Query
+            .SelectMany(s => s.Tags)
+            .Skip(1)
+            .Take(2);
+
+        var preTake = new Specification<Store, string>();
+        preTake.Query
+            .Take(2)
+            .SelectMany(s => s.Tags);
+
+        condFalse.Evaluate(SampleStores).Should().Equal("beta", "alpha");
+        condTrue.Evaluate(SampleStores).Should().Equal("alpha", "alpha");
+        plainTake.Evaluate(SampleStores).Should().Equal("beta", "alpha");
+        plainSkipTake.Evaluate(SampleStores).Should().Equal("alpha", "gamma");
+        // Pre-projection Take(2) slices first 2 stores (4 tags total)
+        preTake.Evaluate(SampleStores).Should().Equal("beta", "alpha", "gamma", "alpha");
+
+        condFalse.Skip.Should().Be(-1);
+        condFalse.Take.Should().Be(-1);
+        condFalse.ResultSkip.Should().Be(-1);
+        condFalse.ResultTake.Should().Be(2);
+        preTake.Take.Should().Be(2);
+        preTake.ResultTake.Should().Be(-1);
+    }
+
+    [Fact]
+    public void EntitySkipOrTake_CombinedWithPostProjectionPagingOrOrderByOrDistinct_ThrowsNotSupportedException()
+    {
+        var mixedSkipTake = new Specification<Store, string>();
+        mixedSkipTake.Query.Skip(1).Select(s => s.Name).Take(2);
+
+        var mixedTakeSkip = new Specification<Store, string>();
+        mixedTakeSkip.Query.Take(2).Select(s => s.Name).Skip(1);
+
+        var entitySkipZeroResultOrder = new Specification<Store, string>();
+        entitySkipZeroResultOrder.Query.Skip(0).Select(s => s.Name).OrderBy(n => n);
+
+        var entityTakeResultOrder = new Specification<Store, string>();
+        entityTakeResultOrder.Query.Take(2).SelectMany(s => s.Tags).OrderBy(t => t);
+
+        FluentActions.Invoking(() => mixedSkipTake.Evaluate(SampleStores).ToList())
+            .Should().Throw<NotSupportedException>().WithMessage("*combines entity Skip or Take with post-projection Skip or Take*");
+        FluentActions.Invoking(() => mixedTakeSkip.Evaluate(SampleStores).ToList())
+            .Should().Throw<NotSupportedException>().WithMessage("*combines entity Skip or Take with post-projection Skip or Take*");
+        FluentActions.Invoking(() => entitySkipZeroResultOrder.Evaluate(SampleStores).ToList())
+            .Should().Throw<NotSupportedException>().WithMessage("*entity Skip or Take before post-projection OrderBy*");
+        FluentActions.Invoking(() => entityTakeResultOrder.Evaluate(SampleStores).ToList())
+            .Should().Throw<NotSupportedException>().WithMessage("*entity Skip or Take before post-projection OrderBy*");
+    }
+
+    private sealed class SinglePassEntityOrderProjectedSpec(int resultTake) : ISpecification<Store, string>
+    {
+        private readonly Queue<OrderExpressionInfo<Store>> _orders =
+            new([OrderExpressionInfo<Store>.Create(s => s.Id, OrderTypeEnum.OrderByDescending)]);
+
+        public Expression<Func<Store, string>>? Selector => s => s.Name;
+        public Expression<Func<Store, IEnumerable<string>>>? SelectorMany => null;
+        public Func<IEnumerable<string>, IEnumerable<string>>? PostProcessingAction => null;
+        Func<IEnumerable<Store>, IEnumerable<Store>>? ISpecification<Store>.PostProcessingAction => null;
+        public IEnumerable<OrderExpressionInfo<string>> ResultOrderExpressions => [];
+        public int ResultSkip => -1;
+        public int ResultTake => resultTake;
+        public bool IsGrouped => false;
+        public Dictionary<string, object> Items { get; } = [];
+        public IEnumerable<WhereExpressionInfo<Store>> WhereExpressions => [];
+        public IEnumerable<OrderExpressionInfo<Store>> OrderExpressions => ReadOrders();
+        public IEnumerable<IncludeExpressionInfo<Store>> IncludeExpressions => [];
+        public IEnumerable<string> IncludeStrings => [];
+        public IEnumerable<SearchExpressionInfo<Store>> SearchCriterias => [];
+        public int Take => -1;
+        public int Skip => -1;
+        public IEnumerable<string> QueryTags => [];
+        public bool AsTracking => false;
+        public bool AsNoTracking => false;
+        public bool AsSplitQuery => false;
+        public bool AsNoTrackingWithIdentityResolution => false;
+        public bool IgnoreQueryFilters => false;
+        public bool IgnoreAutoIncludes => false;
+        public IEnumerable<string> IgnoredQueryFilters => [];
+        public bool IsDistinct => false;
+        public IEnumerable<string> Evaluate(IEnumerable<Store> entities) => InMemorySpecificationEvaluator.Default.Evaluate(entities, this);
+        IEnumerable<Store> ISpecification<Store>.Evaluate(IEnumerable<Store> entities) => InMemorySpecificationEvaluator.Default.Evaluate(entities, (ISpecification<Store>)this);
+        public bool IsSatisfiedBy(Store entity) => true;
+        public OpenSpecification.Paging.PagedResult<string> EvaluatePaged(IEnumerable<Store> entities, OpenSpecification.Paging.IPagingFilter filter) => InMemorySpecificationEvaluator.Default.EvaluatePaged(entities, this, filter);
+        public OpenSpecification.Paging.PagedResult<string> EvaluatePaged(IEnumerable<Store> entities, OpenSpecification.Paging.IPagingFilter filter, OpenSpecification.Paging.PaginationSettings settings) => InMemorySpecificationEvaluator.Default.EvaluatePaged(entities, this, filter, settings);
+        OpenSpecification.Paging.PagedResult<Store> ISpecification<Store>.EvaluatePaged(IEnumerable<Store> entities, OpenSpecification.Paging.IPagingFilter filter) => InMemorySpecificationEvaluator.Default.EvaluatePaged(entities, (ISpecification<Store>)this, filter);
+        OpenSpecification.Paging.PagedResult<Store> ISpecification<Store>.EvaluatePaged(IEnumerable<Store> entities, OpenSpecification.Paging.IPagingFilter filter, OpenSpecification.Paging.PaginationSettings settings) => InMemorySpecificationEvaluator.Default.EvaluatePaged(entities, (ISpecification<Store>)this, filter, settings);
+
+        private IEnumerable<OrderExpressionInfo<Store>> ReadOrders()
+        {
+            while (_orders.TryDequeue(out var step)) yield return step;
+        }
+    }
+
+    [Fact]
+    public void CustomSinglePassEntityOrder_IsNotConsumedByValidationBeforePostProjectionPaging()
+    {
+        var spec = new SinglePassEntityOrderProjectedSpec(resultTake: 1);
+
+        // Highest Id in SampleStores is Id=5 ("B-2").
+        spec.Evaluate(SampleStores).Should().Equal("B-2");
+    }
 }

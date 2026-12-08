@@ -25,14 +25,103 @@ public class DistinctAfterEntityOrder : Specification<Product, string>
     }
 }
 
+public class CoalesceThrowOrder : Specification<Product, string>
+{
+    public CoalesceThrowOrder(string? tag)
+    {
+        _ = tag ?? throw new ArgumentNullException(nameof(tag));
+        Query.OrderBy(p => p.Price); // PROBE ospec002-throw-guard: OSPEC002
+        Query.Select(p => p.Name).Distinct();
+    }
+}
+
+public class EntityOrderBeforeGroupBy : Specification<Product, string>
+{
+    public EntityOrderBeforeGroupBy()
+    {
+        Query.OrderBy(p => p.Price); // PROBE ospec002-entity-order-groupby: OSPEC002
+        Query.GroupBy(p => p.Category).Select(g => g.Key);
+    }
+}
+
+public class EntitySkipBeforeGroupBy : Specification<Product, string>
+{
+    public EntitySkipBeforeGroupBy()
+    {
+        Query.Skip(0); // PROBE ospec002-entity-skip-groupby: OSPEC002
+        Query.GroupBy(p => p.Category).Select(g => g.Key);
+    }
+}
+
+public class GroupOrderWithDistinct : Specification<Product, string>
+{
+    public GroupOrderWithDistinct()
+    {
+        Query.GroupBy(p => p.Category).OrderBy(g => g.Key).Select(g => g.Key).Distinct(); // PROBE ospec002-group-order-distinct: OSPEC002
+    }
+}
+
+public class GroupOrderWithPostSelectOrder : Specification<Product, string>
+{
+    public GroupOrderWithPostSelectOrder()
+    {
+        Query.GroupBy(p => p.Category).OrderBy(g => g.Key).Select(g => g.Key).OrderBy(k => k); // PROBE ospec002-group-order-post-select: OSPEC002
+    }
+}
+
+public abstract class BaseEntityOrder : Specification<Product, string>
+{
+    protected BaseEntityOrder() => Query.OrderBy(p => p.Price);
+}
+
+public class DerivedDistinctAfterBaseOrder : BaseEntityOrder
+{
+    public DerivedDistinctAfterBaseOrder() => Query.Select(p => p.Name).Distinct(); // PROBE ospec002-chained: OSPEC002
+}
+
 public class FirstTen : Specification<Product>
 {
     public FirstTen() => Query.Take(10);
 }
 
+public class ThrownGuardTake : Specification<Product>
+{
+    public ThrownGuardTake(decimal minPrice)
+    {
+        if (minPrice < 0) throw new ArgumentOutOfRangeException(nameof(minPrice));
+        Query.Take(5);
+    }
+}
+
+public class MixedBaseTake : Specification<Product>
+{
+    public MixedBaseTake() => Query.Take(10);
+    public MixedBaseTake(bool _) { }
+    public MixedBaseTake(int take) => Query.Take(take);
+}
+
+public class ImplicitDerivedTake : MixedBaseTake { }
+
+public class ExplicitNoInitializerTake : MixedBaseTake
+{
+    public ExplicitNoInitializerTake() { }
+}
+
+public class PrimaryDerivedTake(int take) : MixedBaseTake(take);
+
+public class PrimaryImplicitTake(int tag) : MixedBaseTake
+{
+    public int Tag { get; } = tag;
+}
+
 public class GroupTake : Specification<Product, string>
 {
     public GroupTake() => Query.GroupBy(p => p.Category).Skip(1).Select(g => g.Key);
+}
+
+public class ProjectedTake : Specification<Product, string>
+{
+    public ProjectedTake() => Query.Select(p => p.Name).Take(3);
 }
 
 public class Reversed : Specification<Product>
@@ -90,6 +179,25 @@ public class BothSelectors : Specification<Product, string>
     }
 }
 
+public class GroupByWithSelect : Specification<Product, string>
+{
+    public GroupByWithSelect()
+    {
+        Query.GroupBy(p => p.Category).Select(g => g.Key);
+        Query.Select(p => p.Name); // PROBE ospec006-groupby-select: OSPEC006
+    }
+}
+
+public class BaseSelectSpec : Specification<Product, string>
+{
+    public BaseSelectSpec() => Query.Select(p => p.Name);
+}
+
+public class DerivedSelectManySpec : BaseSelectSpec
+{
+    public DerivedSelectManySpec() => Query.SelectMany(p => p.Tags); // PROBE ospec006-chained: OSPEC006
+}
+
 public static class RuleProbes
 {
     public static object InlineNoSelector()
@@ -115,8 +223,19 @@ public static class RuleProbes
         await repository.PagedListAsync(new FirstTen(), Filters.FirstPage); // PROBE ospec003-repository: OSPEC003
         await db.Products.ToPagedListAsync(new FirstTen(), Filters.FirstPage); // PROBE ospec003-dbset: OSPEC003
         await memory.PagedListAsync(new GroupTake(), Filters.FirstPage); // PROBE ospec003-group-inmemory: OSPEC003
+        await repository.PagedListAsync(new ProjectedTake(), Filters.FirstPage); // PROBE ospec003-projected: OSPEC003
         new FirstTen().EvaluatePaged(products, Filters.FirstPage); // PROBE ospec003-evaluate-paged: OSPEC003
+        new GroupTake().EvaluatePaged(products, Filters.FirstPage); // PROBE ospec003-group-evaluate-paged: OSPEC003
         await repository.PagedListAsync(Specification.For<Product>(q => q.Skip(5)), Filters.FirstPage); // PROBE ospec003-inline: OSPEC003
+        await repository.PagedListAsync(new ThrownGuardTake(1m), Filters.FirstPage); // PROBE ospec003-throw-guard: OSPEC003
+        await repository.PagedListAsync(new ImplicitDerivedTake(), Filters.FirstPage); // PROBE ospec003-implicit-base: OSPEC003
+        await repository.PagedListAsync(new ExplicitNoInitializerTake(), Filters.FirstPage); // PROBE ospec003-no-initializer-base: OSPEC003
+        await repository.PagedListAsync(new PrimaryDerivedTake(3), Filters.FirstPage); // PROBE ospec003-primary-base: OSPEC003
+        await repository.PagedListAsync(new PrimaryImplicitTake(1), Filters.FirstPage); // PROBE ospec003-primary-implicit-base: OSPEC003
+        var localTake = Specification.For<Product>(q => q.Take(5));
+        await repository.PagedListAsync(localTake, Filters.FirstPage); // PROBE ospec003-inline-local: OSPEC003
+        var ctorTake = new MixedBaseTake(3);
+        await repository.PagedListAsync(ctorTake, Filters.FirstPage); // PROBE ospec003-ctor-local: OSPEC003
     }
 
     public static async Task PostProcessing(ProductRepository repository, ShopContext db, InMemoryRepository<Product> memory, List<Product> products)
@@ -137,5 +256,7 @@ public static class RuleProbes
         await repository.ListAsync(new EntityReversedNames()); // PROBE ospec004-projection-list: OSPEC004
         await db.Products.ToListAsync(new EntityReversedNames()); // PROBE ospec004-projection-to-list: OSPEC004
         await db.Products.ToEnumerableAsync(new EntityReversedNames()); // PROBE ospec004-projection-to-enumerable: OSPEC004
+        var localPost = Specification.For<Product>(q => q.PostProcessingAction(items => items));
+        await repository.CountAsync(localPost); // PROBE ospec004-inline-local: OSPEC004
     }
 }

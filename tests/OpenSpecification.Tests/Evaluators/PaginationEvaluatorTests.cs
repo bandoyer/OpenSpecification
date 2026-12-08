@@ -87,13 +87,12 @@ public class PaginationEvaluatorTests
     }
 
     [Fact]
-    public void TakesAll_GivenTakeIsNegative()
+    public void TakesAll_GivenHandWrittenSpecificationWithNegativeTake()
     {
         List<Customer> input = [new(1), new(2), new(3)];
         List<Customer> expected = [new(1), new(2), new(3)];
 
-        var spec = new Specification<Customer>();
-        spec.Query.Take(-1);
+        var spec = new HandWrittenPagingSpec<Customer>(skip: -1, take: -5);
 
         Assert(spec, input, expected);
     }
@@ -111,18 +110,17 @@ public class PaginationEvaluatorTests
     }
 
     [Fact]
-    public void SkipsNone_GivenSkipIsNegative()
+    public void SkipsNone_GivenHandWrittenSpecificationWithNegativeSkip()
     {
         List<Customer> input = [new(1), new(2), new(3)];
         List<Customer> expected = [new(1), new(2), new(3)];
 
-        var spec = new Specification<Customer>();
-        spec.Query.Skip(-1);
+        var spec = new HandWrittenPagingSpec<Customer>(skip: -5, take: -1);
 
         Assert(spec, input, expected);
     }
 
-    private static void Assert<T>(Specification<T> spec, List<T> input, List<T> expected) where T : class
+    private static void Assert<T>(ISpecification<T> spec, List<T> input, List<T> expected) where T : class
     {
         var actualForIEnumerable = _evaluator.Evaluate(input, spec);
         actualForIEnumerable.Should().NotBeNull();
@@ -131,5 +129,31 @@ public class PaginationEvaluatorTests
         var actualForIQueryable = _evaluator.GetQuery(input.AsQueryable(), spec);
         actualForIQueryable.Should().NotBeNull();
         actualForIQueryable.Should().Equal(expected);
+    }
+
+    private sealed class HandWrittenPagingSpec<T>(int skip, int take) : ISpecification<T>
+    {
+        public Dictionary<string, object> Items { get; } = [];
+        public IEnumerable<WhereExpressionInfo<T>> WhereExpressions => [];
+        public IEnumerable<OrderExpressionInfo<T>> OrderExpressions => [];
+        public IEnumerable<IncludeExpressionInfo<T>> IncludeExpressions => [];
+        public IEnumerable<string> IncludeStrings => [];
+        public IEnumerable<SearchExpressionInfo<T>> SearchCriterias => [];
+        public int Take => take;
+        public int Skip => skip;
+        public Func<IEnumerable<T>, IEnumerable<T>>? PostProcessingAction => null;
+        public IEnumerable<string> QueryTags => [];
+        public bool AsTracking => false;
+        public bool AsNoTracking => false;
+        public bool AsSplitQuery => false;
+        public bool AsNoTrackingWithIdentityResolution => false;
+        public bool IgnoreQueryFilters => false;
+        public bool IgnoreAutoIncludes => false;
+        public IEnumerable<string> IgnoredQueryFilters => [];
+        public bool IsDistinct => false;
+        public IEnumerable<T> Evaluate(IEnumerable<T> entities) => entities;
+        public bool IsSatisfiedBy(T entity) => true;
+        public OpenSpecification.Paging.PagedResult<T> EvaluatePaged(IEnumerable<T> entities, OpenSpecification.Paging.IPagingFilter filter) => throw new NotImplementedException();
+        public OpenSpecification.Paging.PagedResult<T> EvaluatePaged(IEnumerable<T> entities, OpenSpecification.Paging.IPagingFilter filter, OpenSpecification.Paging.PaginationSettings settings) => throw new NotImplementedException();
     }
 }

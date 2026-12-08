@@ -72,19 +72,19 @@ public class Repository_DistinctTests(TestFactory factory) : IntegrationTest(fac
         var sliced = new Specification<Country, string?>();
         sliced.Query
             .Where(x => x.Name!.StartsWith("d"))
+            .Select(x => x.Name)
             .Distinct()
             .Skip(1)
             .Take(2)
-            .PostProcessingAction(items => items.Select(x => $"*{x}"))
-            .Select(x => x.Name);
+            .PostProcessingAction(items => items.Select(x => $"*{x}"));
 
         var slicedNoPost = new Specification<Country, string?>();
         slicedNoPost.Query
             .Where(x => x.Name!.StartsWith("d"))
+            .Select(x => x.Name)
             .Distinct()
             .Skip(1)
-            .Take(2)
-            .Select(x => x.Name);
+            .Take(2);
 
         var singleSpec = new Specification<Country, string?>();
         singleSpec.Query.Where(x => x.Name == "d1").Distinct().Select(x => x.Name);
@@ -126,10 +126,10 @@ public class Repository_DistinctTests(TestFactory factory) : IntegrationTest(fac
 
         var sliced = new Specification<Company, string?>();
         sliced.Query
+            .SelectMany(c => c.Stores.Select(s => s.Name))
             .Distinct()
             .Skip(1)
-            .Take(2)
-            .SelectMany(c => c.Stores.Select(s => s.Name));
+            .Take(2);
 
         var all = await repo.ListAsync(spec);
         var slice = await repo.ListAsync(sliced);
@@ -228,7 +228,7 @@ public class Repository_DistinctTests(TestFactory factory) : IntegrationTest(fac
     {
         var repo = new Repository<Country>(DbContext);
         var spec = new Specification<Country, string?>();
-        spec.Query.Distinct().Take(2).Select(x => x.Name);
+        spec.Query.Select(x => x.Name).Distinct().Take(2);
 
         var action = () => repo.PagedListAsync(spec, new PagingFilter { Page = 1, PageSize = 2 });
 

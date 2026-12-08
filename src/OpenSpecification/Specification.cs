@@ -37,6 +37,46 @@ public class Specification<T, TResult> : Specification<T>, ISpecification<T, TRe
     /// <inheritdoc/>
     public IEnumerable<OrderExpressionInfo<TResult>> ResultOrderExpressions => _resultOrderExpressions ??= _resultOrderSteps.Values;
 
+    private bool _hasResultSkip;
+    private bool _hasResultTake;
+
+    /// <inheritdoc/>
+    public int ResultSkip { get; internal set; } = -1;
+
+    /// <inheritdoc/>
+    public int ResultTake { get; internal set; } = -1;
+
+    internal override bool HasResultSkip => _hasResultSkip;
+
+    internal override bool HasResultTake => _hasResultTake;
+
+    internal void SetResultSkip(int skip)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(skip);
+        if (_hasResultSkip || HasSkip) throw SpecificationErrors.DuplicateSkip(this);
+        _hasResultSkip = true;
+        ResultSkip = skip;
+    }
+
+    internal void SetResultTake(int take)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(take);
+        if (_hasResultTake || HasTake) throw SpecificationErrors.DuplicateTake(this);
+        _hasResultTake = true;
+        ResultTake = take;
+    }
+
+    internal void CopyResultPagingFrom(Specification<T, TResult> source)
+    {
+        ISpecification<T, TResult> sourceInterface = source;
+        var resultSkip = sourceInterface.ResultSkip;
+        var resultTake = sourceInterface.ResultTake;
+        _hasResultSkip = source._hasResultSkip || resultSkip >= 0;
+        ResultSkip = resultSkip;
+        _hasResultTake = source._hasResultTake || resultTake >= 0;
+        ResultTake = resultTake;
+    }
+
     /// <inheritdoc/>
     public bool IsGrouped => GroupByPlan is not null;
 
@@ -44,31 +84,7 @@ public class Specification<T, TResult> : Specification<T>, ISpecification<T, TRe
 
     internal OneOrMany<OrderExpressionInfo<TResult>> OneOrManyResultOrderSteps => _resultOrderSteps;
 
-    internal bool HasResultOrdering
-    {
-        get
-        {
-            if (_resultOrderSteps.SingleOrDefault is { } single)
-            {
-                return single.IsPrimary;
-            }
-
-            if (_resultOrderSteps.IsEmpty)
-            {
-                return false;
-            }
-
-            foreach (var step in _resultOrderSteps.List)
-            {
-                if (step.IsPrimary)
-                {
-                    return true;
-                }
-            }
-
-            return false;
-        }
-    }
+    internal bool HasResultOrdering => ResultOrderHelper.HasPrimary(_resultOrderSteps);
 
     internal void AddResultOrderStep<TOrderKey>(Expression<Func<TResult, TOrderKey>> keySelector, OrderTypeEnum orderType)
     {
@@ -112,6 +128,8 @@ public class Specification<T, TResult> : Specification<T>, ISpecification<T, TRe
 
     internal override bool IsProjection => true;
 
+    internal override bool IsExactBuiltInType => GetType() == typeof(Specification<T, TResult>);
+
     internal override void DescribeProjection(SpecificationDescription description)
     {
         if (GroupByPlan is { } plan)
@@ -127,10 +145,19 @@ public class Specification<T, TResult> : Specification<T>, ISpecification<T, TRe
     internal override void DescribeResultOrdering(SpecificationDescription description)
         => description.Count("ResultOrderBy", _resultOrderSteps.Count);
 
+    internal override void DescribeResultPaging(SpecificationDescription description)
+    {
+        description.Count("ResultSkip", ResultSkip, _hasResultSkip);
+        description.Count("ResultTake", ResultTake, _hasResultTake);
+    }
+
     internal override void DescribeResultPostProcessing(SpecificationDescription description)
         => description.Flag("PostProcessingAction(result)", PostProcessingAction is not null);
 
-    internal override bool HasPostProcessingAction => PostProcessingAction is not null || base.HasPostProcessingAction;
+    internal override bool HasPostProcessingAction
+        => ((ISpecification<T, TResult>)this).PostProcessingAction is not null
+            || PostProcessingAction is not null
+            || base.HasPostProcessingAction;
 
     /// <inheritdoc/>
     public new virtual IEnumerable<TResult> Evaluate(IEnumerable<T> entities)
@@ -280,16 +307,24 @@ public class Specification<T> : ISpecification<T>
     /// <inheritdoc/>
     public int Skip { get; internal set; } = -1;
 
+    internal bool HasTake => _hasTake;
+    internal bool HasSkip => _hasSkip;
+
+    internal virtual bool HasResultTake => false;
+    internal virtual bool HasResultSkip => false;
+
     internal void SetTake(int take)
     {
-        if (_hasTake) throw SpecificationErrors.DuplicateTake(this);
+        ArgumentOutOfRangeException.ThrowIfNegative(take);
+        if (_hasTake || HasResultTake) throw SpecificationErrors.DuplicateTake(this);
         _hasTake = true;
         Take = take;
     }
 
     internal void SetSkip(int skip)
     {
-        if (_hasSkip) throw SpecificationErrors.DuplicateSkip(this);
+        ArgumentOutOfRangeException.ThrowIfNegative(skip);
+        if (_hasSkip || HasResultSkip) throw SpecificationErrors.DuplicateSkip(this);
         _hasSkip = true;
         Skip = skip;
     }
@@ -322,18 +357,22 @@ public class Specification<T> : ISpecification<T>
 
     internal virtual bool IsProjection => false;
 
+    internal virtual bool IsExactBuiltInType => GetType() == typeof(Specification<T>);
+
     /// <summary>
     /// Returns a one-line summary of the clauses this specification defines, for logs, test failure messages and the
     /// debugger, such as <c>OrdersByCustomerSpec: Where(2), Search(1), Include(1), OrderBy(2), Skip(10), Take(20), AsNoTracking</c>.
     /// <para>
     /// The summary starts with the specification's type name and a colon, then lists each clause that is set, in the order
     /// evaluation applies them: <c>Where(n)</c>, <c>Search(n)</c>, <c>Include(n)</c>, <c>ThenInclude(n)</c>,
-    /// <c>IncludeString(n)</c>, <c>OrderBy(n)</c>, then <c>Select</c>, <c>SelectMany</c> or
-    /// <c>GroupBy(Having(n), OrderBy(n), Select, Skip(n), Take(n))</c>, then <c>Distinct</c>, <c>ResultOrderBy(n)</c>
-    /// (post-projection ordering), <c>Skip(n)</c>, <c>Take(n)</c>, <c>PostProcessingAction(entity)</c>,
-    /// <c>PostProcessingAction(result)</c>, <c>AsTracking</c>, <c>AsNoTracking</c>, <c>AsNoTrackingWithIdentityResolution</c>,
-    /// <c>AsSplitQuery</c>, <c>IgnoreQueryFilters</c>, <c>IgnoreQueryFilters(n)</c> (named filters), <c>IgnoreAutoIncludes</c>,
-    /// <c>TagWith(n)</c> and <c>Items(n)</c>. A specification with no clause reads <c>&lt;TypeName&gt;: (empty)</c>.
+    /// <c>IncludeString(n)</c>, <c>OrderBy(n)</c>, then for entity specifications <c>Distinct</c>, <c>Skip(n)</c>,
+    /// <c>Take(n)</c>, and for projection specifications entity <c>Skip(n)</c>, <c>Take(n)</c>, then <c>Select</c>,
+    /// <c>SelectMany</c> or <c>GroupBy(Having(n), OrderBy(n), Select, Skip(n), Take(n))</c>, then <c>Distinct</c>,
+    /// <c>ResultOrderBy(n)</c> (post-projection ordering), <c>ResultSkip(n)</c>, <c>ResultTake(n)</c> (post-projection paging),
+    /// <c>PostProcessingAction(entity)</c>, <c>PostProcessingAction(result)</c>, <c>AsTracking</c>, <c>AsNoTracking</c>,
+    /// <c>AsNoTrackingWithIdentityResolution</c>, <c>AsSplitQuery</c>, <c>IgnoreQueryFilters</c>,
+    /// <c>IgnoreQueryFilters(n)</c> (named filters), <c>IgnoreAutoIncludes</c>, <c>TagWith(n)</c> and <c>Items(n)</c>.
+    /// A specification with no clause reads <c>&lt;TypeName&gt;: (empty)</c>.
     /// </para>
     /// <para>
     /// The counts come from the specification's own state: it never compiles or evaluates an expression and never
@@ -353,11 +392,21 @@ public class Specification<T> : ISpecification<T>
         description.Count("ThenInclude", thenIncludes);
         description.Count("IncludeString", _includeStrings.Count);
         description.Count("OrderBy", _orderExpressions.Count);
-        DescribeProjection(description);
-        description.Flag("Distinct", IsDistinct);
-        DescribeResultOrdering(description);
-        description.Count("Skip", Skip, _hasSkip);
-        description.Count("Take", Take, _hasTake);
+        if (IsProjection)
+        {
+            description.Count("Skip", Skip, _hasSkip);
+            description.Count("Take", Take, _hasTake);
+            DescribeProjection(description);
+            description.Flag("Distinct", IsDistinct);
+            DescribeResultOrdering(description);
+            DescribeResultPaging(description);
+        }
+        else
+        {
+            description.Flag("Distinct", IsDistinct);
+            description.Count("Skip", Skip, _hasSkip);
+            description.Count("Take", Take, _hasTake);
+        }
         description.Flag("PostProcessingAction(entity)", PostProcessingAction is not null);
         DescribeResultPostProcessing(description);
         description.Flag("AsTracking", AsTracking);
@@ -404,6 +453,10 @@ public class Specification<T> : ISpecification<T>
     }
 
     internal virtual void DescribeResultOrdering(SpecificationDescription description)
+    {
+    }
+
+    internal virtual void DescribeResultPaging(SpecificationDescription description)
     {
     }
 

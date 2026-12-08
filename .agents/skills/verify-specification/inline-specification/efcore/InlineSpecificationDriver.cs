@@ -57,11 +57,10 @@ if (failures.Count > 0)
 Console.WriteLine("inline-specification: ALL PASS");
 return 0;
 
-void Check(string label, string actual, string expected)
+void Check(string label, bool pass, string detail, string? expected = null)
 {
-    var pass = string.Equals(actual, expected, StringComparison.Ordinal);
-    Console.WriteLine($"{(pass ? "PASS" : "FAIL")} {label}: {actual}");
-    if (!pass) failures.Add($"{label}: expected '{expected}', got '{actual}'");
+    Console.WriteLine($"{(pass ? "PASS" : "FAIL")} {label}: {detail}");
+    if (!pass) failures.Add(expected is null ? $"{label}: {detail}" : $"{label}: expected {expected}, got {detail}");
 }
 
 void Pair(string label, string named, string inline)
@@ -78,18 +77,24 @@ static string Items<T>(IEnumerable<T> items) => "[" + string.Join(", ", items) +
 static string Page<T>(PagedResult<T> page, Func<T, string> show) =>
     $"{Items(page.Items.Select(show))} page {page.Pagination.Page}/{page.Pagination.TotalPages} total {page.Pagination.TotalItems}";
 
-static async Task<string> Outcome(Func<Task> call)
+static async Task<Exception?> CaptureAsync(Func<Task> call)
 {
     try
     {
         await call();
-        return "no exception";
+        return null;
     }
     catch (Exception ex)
     {
-        var param = ex is ArgumentException { ParamName: { } name } ? $" (ParamName {name})" : "";
-        return $"{ex.GetType().Name}{param}: {ex.Message}";
+        return ex;
     }
+}
+
+static string DescribeException(Exception? ex)
+{
+    if (ex is null) return "no exception";
+    var param = ex is ArgumentException { ParamName: { } name } ? $" (ParamName {name})" : "";
+    return $"{ex.GetType().Name}{param}: {ex.Message}";
 }
 
 async Task SeedAsync()
@@ -185,31 +190,50 @@ async Task VerifyPairsAsync()
 
 async Task VerifyFailuresAsync()
 {
-    var nullEntity = await Outcome(() => Task.FromResult(Specification.For<Country>(null!)));
-    Console.WriteLine($"failure-null-configure: {nullEntity}");
-    Check("failure-null-configure", nullEntity.Split(':')[0], "ArgumentNullException (ParamName configure)");
+    var nullEntity = await CaptureAsync(() => Task.FromResult(Specification.For<Country>(null!)));
+    Console.WriteLine($"failure-null-configure: {DescribeException(nullEntity)}");
+    Check(
+        "failure-null-configure",
+        nullEntity?.GetType() == typeof(ArgumentNullException) && ((ArgumentNullException)nullEntity).ParamName == "configure",
+        $"{nullEntity?.GetType().Name ?? "no exception"} (ParamName {(nullEntity as ArgumentException)?.ParamName ?? "null"})",
+        "ArgumentNullException (ParamName configure)");
 
-    var nullProjection = await Outcome(() => Task.FromResult(Specification.For<Country, string>(null!)));
-    Console.WriteLine($"failure-null-configure-projection: {nullProjection}");
-    Check("failure-null-configure-projection", nullProjection.Split(':')[0], "ArgumentNullException (ParamName configure)");
+    var nullProjection = await CaptureAsync(() => Task.FromResult(Specification.For<Country, string>(null!)));
+    Console.WriteLine($"failure-null-configure-projection: {DescribeException(nullProjection)}");
+    Check(
+        "failure-null-configure-projection",
+        nullProjection?.GetType() == typeof(ArgumentNullException) && ((ArgumentNullException)nullProjection).ParamName == "configure",
+        $"{nullProjection?.GetType().Name ?? "no exception"} (ParamName {(nullProjection as ArgumentException)?.ParamName ?? "null"})",
+        "ArgumentNullException (ParamName configure)");
 
     // #135's analyzer reports this deliberately failing specification at build time; the driver checks the throw.
 #pragma warning disable OSPEC005
-    var duplicateSkip = await Outcome(() => Task.FromResult(Specification.For<Country>(q => q.Skip(1).Skip(2))));
+    var duplicateSkip = await CaptureAsync(() => Task.FromResult(Specification.For<Country>(q => q.Skip(1).Skip(2))));
 #pragma warning restore OSPEC005
-    Console.WriteLine($"failure-configure-throws: {duplicateSkip}");
-    Check("failure-configure-throws", duplicateSkip.Split(':')[0], "DuplicateSkipException");
+    Console.WriteLine($"failure-configure-throws: {DescribeException(duplicateSkip)}");
+    Check(
+        "failure-configure-throws",
+        duplicateSkip?.GetType() == typeof(DuplicateSkipException),
+        duplicateSkip?.GetType().Name ?? "no exception",
+        nameof(DuplicateSkipException));
 
     await using (var db = new AtlasContext(options))
     {
         var repo = new CountryRepository(db);
-        var named = await Outcome(() => repo.ListAsync(new NoSelect()));
+        var named = await CaptureAsync(() => repo.ListAsync(new NoSelect()));
         // #135's analyzer reports this deliberately failing specification at build time; the driver checks the throw.
 #pragma warning disable OSPEC001
-        var inline = await Outcome(() => repo.ListAsync(Specification.For<Country, string>(q => q.Where(x => x.Population > 4))));
+        var inline = await CaptureAsync(() => repo.ListAsync(Specification.For<Country, string>(q => q.Where(x => x.Population > 4))));
 #pragma warning restore OSPEC001
-        Console.WriteLine($"failure-no-select: named {named} | inline {inline}");
-        Check("failure-no-select", $"inline {inline.Split(':')[0]}, same as named {named == inline}", "inline SelectorNotFoundException, same as named True");
+        Console.WriteLine($"failure-no-select: named {DescribeException(named)} | inline {DescribeException(inline)}");
+        var sameType = named?.GetType() == typeof(SelectorNotFoundException) && inline?.GetType() == typeof(SelectorNotFoundException);
+        var namesTypes = named?.Message.Contains("Specification 'NoSelect'", StringComparison.Ordinal) == true
+            && inline?.Message.Contains("Specification 'Specification<Country, String>'", StringComparison.Ordinal) == true;
+        Check(
+            "failure-no-select",
+            sameType && namesTypes,
+            $"named {named?.GetType().Name ?? "no exception"}, inline {inline?.GetType().Name ?? "no exception"}, same type {sameType}, names each spec {namesTypes}",
+            "both SelectorNotFoundException naming their specification types");
     }
 
     await using (var db = new AtlasContext(options))
@@ -217,16 +241,26 @@ async Task VerifyFailuresAsync()
         var repo = new CountryRepository(db);
         var counted = commands.Count;
         _ = await repo.CountAsync(Specification.For<Country>(q => q.Where(x => x.Population > 4)));
-        Check("failure-postprocessing-counter-counts", $"a plain CountAsync runs {commands.Count - counted} sql command", "a plain CountAsync runs 1 sql command");
+        var plainCountCommands = commands.Count - counted;
+        Check(
+            "failure-postprocessing-counter-counts",
+            plainCountCommands == 1,
+            $"a plain CountAsync runs {plainCountCommands} sql command",
+            "1 sql command");
 
         var spec = Specification.For<Country>(q => q.PostProcessingAction(countries => countries.Reverse()));
         var before = commands.Count;
-        var outcome = await Outcome(() => repo.CountAsync(spec));
+#pragma warning disable OSPEC004
+        var outcome = await CaptureAsync(() => repo.CountAsync(spec));
+#pragma warning restore OSPEC004
         var ran = commands.Count - before;
-        Console.WriteLine($"failure-postprocessing-count: {outcome} | sql commands {ran}");
-        Check("failure-postprocessing-count",
-            $"{outcome.Split(':')[0]}, names Specification<Country> {outcome.Contains("Specification 'Specification<Country>'")}, sql commands {ran}",
-            "NotSupportedException, names Specification<Country> True, sql commands 0");
+        Console.WriteLine($"failure-postprocessing-count: {DescribeException(outcome)} | sql commands {ran}");
+        var namesSpec = outcome?.Message.Contains("Specification 'Specification<Country>'", StringComparison.Ordinal) == true;
+        Check(
+            "failure-postprocessing-count",
+            outcome?.GetType() == typeof(NotSupportedException) && namesSpec && ran == 0,
+            $"{outcome?.GetType().Name ?? "no exception"}, names Specification<Country> {namesSpec}, sql commands {ran}",
+            "NotSupportedException naming Specification<Country> with 0 sql commands");
     }
 }
 

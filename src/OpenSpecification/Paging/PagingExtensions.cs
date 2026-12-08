@@ -24,10 +24,22 @@ internal static class PagingExtensions
 
         PostProcessingGuard.EnsureNotSet(specification, operationName);
 
-        if (specification.Skip > 0 || specification.Take >= 0)
-            throw SpecificationErrors.PagedWithSkipOrTake(specification);
+        if (GroupByHelper.GetPlan(specification) is { } plan)
+        {
+            GroupByHelper.Validate(specification, plan);
 
-        if (GroupByHelper.GetPlan(specification) is { } plan && (plan.Skip > 0 || plan.Take >= 0))
+            if (plan.Skip > 0 || plan.Take >= 0 || specification.ResultSkip > 0 || specification.ResultTake >= 0)
+                throw SpecificationErrors.PagedWithSkipOrTake(specification);
+
+            return;
+        }
+
+        if (specification.Skip >= 0 || specification.Take >= 0 || specification.ResultSkip > 0 || specification.ResultTake >= 0)
+        {
+            ResultOrderHelper.ValidateNonGroupedProjection(specification);
+        }
+
+        if (specification.Skip > 0 || specification.Take >= 0 || specification.ResultSkip > 0 || specification.ResultTake >= 0)
             throw SpecificationErrors.PagedWithSkipOrTake(specification);
     }
 

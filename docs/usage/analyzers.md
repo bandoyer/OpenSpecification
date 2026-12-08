@@ -14,16 +14,16 @@ The analyzer reads only what always runs:
 - the constructors of a class deriving from `Specification<T>` or `Specification<T, TResult>`, in your own project;
 - the lambda passed to `Specification.For<T>(q => ...)` or `Specification.For<T, TResult>(q => ...)`.
 
-A call with a `bool condition` argument, even a constant one, a call under an `if`, `switch`, loop or `try`, a call after a `return` or `throw`, a call in a helper method, and a `Query` handed to other code never make a rule fire, since the analyzer can't tell whether they run. A condition guards only its own call: in `Query.Where(..., flag).Take(10)`, the `Take` always runs and counts. A specification held as `ISpecification<T>`, or declared in another assembly, isn't checked where it's executed either.
+A call with a `bool condition` argument, even a constant one, a call under an `if`, `switch`, loop or `try`, a call after an early `return` or `goto`, a call in a helper method, and a `Query` handed to other code never make a rule fire, since the analyzer can't tell whether they run. Parameter-validation `throw` guards (such as `if (x is null) throw ...` or `?? throw ...`) do not suppress warnings on unconditional calls that follow them, because a throwing path never returns a specification. A condition guards only its own call: in `Query.Where(..., flag).Take(10)`, the `Take` always runs and counts. A specification held as an `ISpecification<T>` parameter or reassigned variable, or declared in another assembly, isn't checked where it's executed either; single-assignment local variables initialized from `Specification.For(...)` or `new Spec(...)` within the same method body are checked.
 
 | Rule | Warns when | Throws at run time |
 |---|---|---|
 | [OSPEC001](#ospec001) | A projection specification never calls `Select`, `SelectMany`, `GroupBy(...).Select(...)` or `GroupBy(key, result)` | `SelectorNotFoundException` |
-| [OSPEC002](#ospec002) | Entity `OrderBy` is combined with `Distinct()` or post-projection ordering | `NotSupportedException` |
+| [OSPEC002](#ospec002) | Entity or group ordering/paging conflicts with `Distinct()`, post-projection ordering, or `GroupBy` | `NotSupportedException` |
 | [OSPEC003](#ospec003) | A specification that sets `Skip` or `Take` is passed to a paged query | `ArgumentException` |
 | [OSPEC004](#ospec004) | A specification with `PostProcessingAction` is passed to a path that doesn't apply it | `NotSupportedException` |
 | [OSPEC005](#ospec005) | `Skip`, `Take`, `GroupBy` or a primary `OrderBy` is called twice | `Duplicate*Exception` |
-| [OSPEC006](#ospec006) | One specification calls both `Select` and `SelectMany` | `ConcurrentSelectorsException` |
+| [OSPEC006](#ospec006) | One specification combines `Select`, `SelectMany`, or `GroupBy` | `ConcurrentSelectorsException` |
 
 All six are warnings in the `Usage` category.
 
@@ -47,7 +47,15 @@ Fix: add the projection, `Query.Select(p => p.Name)`, or for a grouped specifica
 
 ## OSPEC002
 
-**Entity `OrderBy` combined with `Distinct` or post-projection ordering.** A projection specification without `GroupBy` that orders entities with `OrderBy` or `OrderByDescending` and also calls `Distinct()` or `Select(...).OrderBy(...)`. Evaluating it throws `NotSupportedException`.
+**Conflicting ordering, paging or `GroupBy` clauses.** A projection specification that combines clauses the evaluator rejects with `NotSupportedException`:
+
+- non-grouped entity `OrderBy`/`OrderByDescending` with `Distinct()` or post-projection `Select(...).OrderBy(...)`;
+- entity `OrderBy`/`OrderByDescending` before `GroupBy`;
+- entity `Skip` or `Take` (including `Skip(0)`) before `GroupBy`;
+- group `OrderBy`/`OrderByDescending` (`GroupBy(...).OrderBy(...)`) with `Distinct()`;
+- group `OrderBy`/`OrderByDescending` with post-select `OrderBy`/`OrderByDescending` (`GroupBy(...).Select(...).OrderBy(...)`).
+
+The rule follows `this(...)`, `base(...)`, implicit `base()`, and C# 12 primary-constructor `base(...)` chains.
 
 ```csharp
 public class CheapNames : Specification<Product, string>
@@ -60,11 +68,11 @@ public class CheapNames : Specification<Product, string>
 }
 ```
 
-Fix: order after the projection, `Query.Select(p => p.Name).Distinct().OrderBy(name => name)`, or remove the entity `OrderBy`.
+Fix: order after the projection (`Query.Select(p => p.Name).Distinct().OrderBy(name => name)`), move paging/ordering onto the grouped builder (`Query.GroupBy(...).Skip(...).Take(...)` or `Query.GroupBy(...).Select(...).Distinct().OrderBy(...)`), or remove the conflicting clause.
 
 ## OSPEC003
 
-**Paged query on a specification that sets `Skip` or `Take`.** `PagedListAsync`, `ToPagedListAsync` and `EvaluatePaged` take the page from the `IPagingFilter` and throw `ArgumentException` for a specification that sets `Skip` or `Take`, a group `Skip` or `Take` included.
+**Paged query on a specification that sets `Skip` or `Take`.** `PagedListAsync`, `ToPagedListAsync` and `EvaluatePaged` take the page from the `IPagingFilter` and throw `ArgumentException` for a specification that sets `Skip` or `Take`, a post-projection or group `Skip` or `Take` included on projection paged calls.
 
 ```csharp
 public class FirstTen : Specification<Product>
@@ -75,7 +83,7 @@ public class FirstTen : Specification<Product>
 var page = await repository.PagedListAsync(new FirstTen(), filter); // OSPEC003
 ```
 
-Fix: remove `Skip` and `Take` from the specification and set the page through the `IPagingFilter`. The rule checks a specification created in the call, a `Specification.For` call, or a variable of a specification class of your own whose every constructor sets `Skip` or `Take`, following `this(...)` and `base(...)`. `Skip(0)` and a negative `Take` don't count, since a paged query accepts them.
+Fix: remove `Skip` and `Take` from the specification and set the page through the `IPagingFilter`. The rule checks a specification created in the call, a `Specification.For` call, a single-assignment local variable initialized from `Specification.For(...)` or `new Spec(...)` within the same method body, or a variable of a specification class of your own whose every constructor sets `Skip` or `Take`, following `this(...)`, `base(...)`, implicit `base()`, and C# 12 primary-constructor `base(...)` initializers. `Skip(0)` doesn't count, since a paged query accepts it. When a projection specification with only a group or post-projection `Skip`/`Take` is upcast to `ISpecification<T>` and passed to an entity paged call, the rule stays silent because entity paging checks only entity `Skip`/`Take`.
 
 ## OSPEC004
 
@@ -90,7 +98,7 @@ public class Reversed : Specification<Product>
 var count = await repository.CountAsync(new Reversed()); // OSPEC004
 ```
 
-Fix: remove the `PostProcessingAction` (express a filter in `Where`), or call `ListAsync`, `ToListAsync`, `ToEnumerableAsync` or `Evaluate`. The rule matches any method with these names that takes an `ISpecification<T>` or `ISpecification<T, TResult>`: `RepositoryBase<T>`, `ContextFactoryRepositoryBaseOfT<TEntity, TContext>`, `InMemoryRepository<T>`, the `DbSet` extensions, and repositories of your own.
+Fix: remove the `PostProcessingAction` (express a filter in `Where`), or call `ListAsync`, `ToListAsync`, `ToEnumerableAsync` or `Evaluate`. The rule checks direct creations, `Specification.For` calls, single-assignment locals initialized from `Specification.For(...)` or `new Spec(...)`, and concrete specification variables (following `this(...)`, `base(...)`, implicit `base()`, and C# 12 primary-constructor `base(...)` chains). It matches any method with these names that takes an `ISpecification<T>` or `ISpecification<T, TResult>`: `RepositoryBase<T>`, `ContextFactoryRepositoryBaseOfT<TEntity, TContext>`, `InMemoryRepository<T>`, the `DbSet` extensions, and repositories of your own.
 
 ## OSPEC005
 
@@ -107,11 +115,11 @@ public class ByNameThenPrice : Specification<Product>
 }
 ```
 
-Fix: use `ThenBy` or `ThenByDescending` for secondary ordering, `Query.OrderBy(p => p.Name).ThenBy(p => p.Price)`, and remove a duplicate `Skip`, `Take` or `GroupBy`. A constructor counts the calls of the constructor it runs first through `this(...)` or `base(...)`, or the base class's parameterless one; calls in two separate constructors aren't duplicates.
+Fix: use `ThenBy` or `ThenByDescending` for secondary ordering, `Query.OrderBy(p => p.Name).ThenBy(p => p.Price)`, and remove a duplicate `Skip`, `Take` or `GroupBy`. A constructor counts the calls of the constructor it runs first through `this(...)`, `base(...)`, C# 12 primary-constructor `base(...)`, or the base class's parameterless one; calls in two separate constructors aren't duplicates.
 
 ## OSPEC006
 
-**`Select` and `SelectMany` in one specification.** A projection specification takes one selector. With both, evaluating it throws `ConcurrentSelectorsException`.
+**Multiple selectors in one specification.** A projection specification takes one selector: `Select`, `SelectMany`, or `GroupBy`. Combining any two (including across `this(...)`, `base(...)`, implicit `base()`, or C# 12 primary-constructor `base(...)` chains) throws `ConcurrentSelectorsException`.
 
 ```csharp
 public class NamesAndTags : Specification<Product, string>

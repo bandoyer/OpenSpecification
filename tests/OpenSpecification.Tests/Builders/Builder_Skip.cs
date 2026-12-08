@@ -67,4 +67,38 @@ public class Builder_Skip
         sut1.Should().Throw<DuplicateSkipException>();
         sut2.Should().Throw<DuplicateSkipException>();
     }
+
+    [Fact]
+    public void ThrowsArgumentOutOfRangeExceptionAtomically_GivenNegativeSkipWhenConditionIsTrue()
+    {
+        var spec1 = new Specification<Customer>();
+        FluentActions.Invoking(() => spec1.Query.Skip(-1))
+            .Should().Throw<ArgumentOutOfRangeException>().WithParameterName("skip");
+        spec1.Skip.Should().Be(-1);
+        spec1.Query.Skip(2);
+        spec1.Skip.Should().Be(2);
+
+        var spec2 = new Specification<Customer, string>();
+        FluentActions.Invoking(() => spec2.Query.Skip(-5, true))
+            .Should().Throw<ArgumentOutOfRangeException>().WithParameterName("skip");
+        spec2.Skip.Should().Be(-1);
+        spec2.Query.Skip(0);
+        spec2.Skip.Should().Be(0);
+    }
+
+    [Fact]
+    public void DoesNothing_GivenNegativeSkipWhenConditionIsFalse()
+    {
+        var spec1 = new Specification<Customer>();
+        spec1.Query.Skip(-1, false);
+        spec1.Skip.Should().Be(-1);
+        spec1.Query.Skip(3);
+        spec1.Skip.Should().Be(3);
+
+        var spec2 = new Specification<Customer, string>();
+        spec2.Query.Skip(-5, false);
+        spec2.Skip.Should().Be(-1);
+        spec2.Query.Skip(1);
+        spec2.Skip.Should().Be(1);
+    }
 }

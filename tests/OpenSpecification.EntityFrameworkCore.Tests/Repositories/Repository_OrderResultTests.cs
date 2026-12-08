@@ -223,6 +223,79 @@ public class Repository_OrderResultTests(TestFactory factory) : IntegrationTest(
         (await repo.ListAsync(sourceExpr.WithProjectionOf(dtoProj))).Should().Equal("Alpha", "Beta");
     }
 
+    [Fact]
+    public async Task SelectMany_PostProjectionPaging_WithProjectionOf_AndPagedGuards_WorkOnSqlServer()
+    {
+        await SeedCompanyStoresAsync();
+        var repo = new Repository<Company>(DbContext);
+
+        // SelectMany(...).OrderBy(..., false).Take(2) and SelectMany(...).Take(2) slice flattened stores (2 stores)
+        var condFalse = new Specification<Company, string?>();
+        condFalse.Query.SelectMany(c => c.Stores.Select(s => s.Name)).OrderBy(n => n, false).Take(2);
+
+        var condTrue = new Specification<Company, string?>();
+        condTrue.Query.SelectMany(c => c.Stores.Select(s => s.Name)).OrderBy(n => n, true).Take(2);
+
+        var plainTake = new Specification<Company, string?>();
+        plainTake.Query.SelectMany(c => c.Stores.Select(s => s.Name)).Take(2);
+
+        // Pre-projection Take(1).SelectMany(...) takes 1 company (Alpha) and returns all 3 of its stores
+        var preTake = new Specification<Company, string?>();
+        preTake.Query.OrderBy(c => c.Name).Take(1).SelectMany(c => c.Stores.Select(s => s.Name));
+
+        (await repo.ListAsync(condFalse)).Should().HaveCount(2);
+        (await DbContext.Companies.ToListAsync(condFalse)).Should().HaveCount(2);
+        (await repo.ListAsync(condTrue)).Should().Equal("S1", "S2");
+        (await repo.ListAsync(plainTake)).Should().HaveCount(2);
+        (await repo.ListAsync(preTake)).Should().BeEquivalentTo(["S1", "S2", "S3"]);
+
+        // WithProjectionOf preserves post-projection Skip/Take
+        var betaOnly = new Specification<Company>();
+        betaOnly.Query.Where(c => c.Name == "Beta");
+        var projSlice = new Specification<Company, string?>();
+        projSlice.Query.SelectMany(c => c.Stores.Select(s => s.Name)).OrderBy(n => n).Skip(1).Take(2);
+        (await repo.ListAsync(betaOnly.WithProjectionOf(projSlice))).Should().Equal("S5", "S6");
+
+        // PagedListAsync / ToPagedListAsync reject ResultSkip > 0 and ResultTake >= 0, allow ResultSkip(0)
+        var filter = new PagingFilter { Page = 1, PageSize = 2 };
+        var resultSkipSpec = new Specification<Company, string?>();
+        resultSkipSpec.Query.Select(c => c.Name).OrderBy(n => n).Skip(1);
+        var resultTakeZeroSpec = new Specification<Company, string?>();
+        resultTakeZeroSpec.Query.Select(c => c.Name).Take(0);
+        var resultSkipZeroSpec = new Specification<Company, string?>();
+        resultSkipZeroSpec.Query.Select(c => c.Name).OrderBy(n => n).Skip(0);
+
+        await FluentActions.Awaiting(() => repo.PagedListAsync(resultSkipSpec, filter))
+            .Should().ThrowAsync<ArgumentException>().WithParameterName("specification");
+        await FluentActions.Awaiting(() => DbContext.Companies.ToPagedListAsync(resultTakeZeroSpec, filter))
+            .Should().ThrowAsync<ArgumentException>().WithParameterName("specification");
+
+        var okPage = await repo.PagedListAsync(resultSkipZeroSpec, filter);
+        okPage.Pagination.TotalItems.Should().Be(2);
+        okPage.Items.Should().Equal("Alpha", "Beta");
+
+        // Mixed cross-stage paging and entity paging conflicts fail fast with NotSupportedException on ListAsync, CountAsync, AnyAsync, and PagedListAsync/ToPagedListAsync
+        var mixed = new Specification<Company, string?>();
+        mixed.Query.Skip(1).Select(c => c.Name).Take(1);
+        await FluentActions.Awaiting(() => repo.ListAsync(mixed)).Should().ThrowAsync<NotSupportedException>();
+        await FluentActions.Awaiting(() => repo.CountAsync(mixed)).Should().ThrowAsync<NotSupportedException>();
+        await FluentActions.Awaiting(() => repo.AnyAsync(mixed)).Should().ThrowAsync<NotSupportedException>();
+        await FluentActions.Awaiting(() => repo.PagedListAsync(mixed, filter)).Should().ThrowAsync<NotSupportedException>();
+        await FluentActions.Awaiting(() => DbContext.Companies.ToPagedListAsync(mixed, filter)).Should().ThrowAsync<NotSupportedException>();
+
+        var entitySkipDistinct = new Specification<Company, string?>();
+        entitySkipDistinct.Query.Skip(1).Select(c => c.Name).Distinct();
+        await FluentActions.Awaiting(() => repo.PagedListAsync(entitySkipDistinct, filter)).Should().ThrowAsync<NotSupportedException>();
+
+        var entitySkipResultOrder = new Specification<Company, string?>();
+        entitySkipResultOrder.Query.Skip(1).Select(c => c.Name).OrderBy(n => n);
+        await FluentActions.Awaiting(() => repo.PagedListAsync(entitySkipResultOrder, filter)).Should().ThrowAsync<NotSupportedException>();
+
+        var entityTakeZeroGroup = new Specification<Company, string?>();
+        entityTakeZeroGroup.Query.Take(0).GroupBy(c => c.Name, g => g.Key);
+        await FluentActions.Awaiting(() => repo.PagedListAsync(entityTakeZeroGroup, filter)).Should().ThrowAsync<NotSupportedException>();
+    }
+
     private async Task SeedCompanyStoresAsync()
     {
         var country = new Country { Name = "US", No = 1 };

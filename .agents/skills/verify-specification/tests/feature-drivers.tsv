@@ -39,4 +39,6 @@ like-selector-cache-efcore	replace	like-selector-cache/efcore	-	HEAD,75334aa
 actionable-exceptions-describe-efcore	replace	actionable-exceptions-describe/efcore	-	HEAD
 agent-docs-efcore	replace	agent-docs/efcore	-	HEAD
 deleterange-addrange-efcore	replace	deleterange-addrange/efcore	-	HEAD
+post-projection-paging-and-guards-efcore	replace	post-projection-paging-and-guards/efcore	-	HEAD
+aot-guards-distinct-inmemory-efcore	replace	aot-guards-distinct-inmemory/efcore	-	HEAD
 updaterange-detectchanges-efcore	replace	updaterange-detectchanges/efcore	-	HEAD
