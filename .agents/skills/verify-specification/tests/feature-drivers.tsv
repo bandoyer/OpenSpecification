@@ -42,3 +42,4 @@ deleterange-addrange-efcore	replace	deleterange-addrange/efcore	-	HEAD
 post-projection-paging-and-guards-efcore	replace	post-projection-paging-and-guards/efcore	-	HEAD
 aot-guards-distinct-inmemory-efcore	replace	aot-guards-distinct-inmemory/efcore	-	HEAD
 updaterange-detectchanges-efcore	replace	updaterange-detectchanges/efcore	-	HEAD
+pagedquery-zero-count-efcore	replace	pagedquery-zero-count/efcore	-	HEAD
