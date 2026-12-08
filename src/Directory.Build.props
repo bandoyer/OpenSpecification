@@ -33,7 +33,8 @@
   <PropertyGroup>
     <!--Missing XML comment-->
     <NoWarn>1591</NoWarn>
-    <WarningsAsErrors>$(WarningsAsErrors);nullable</WarningsAsErrors>
+    <!--Broken XML docs: malformed XML, duplicate or unknown param tags, unresolved crefs-->
+    <WarningsAsErrors>$(WarningsAsErrors);nullable;CS1570;CS1571;CS1572;CS1573;CS1574;CS1580;CS1581;CS1584</WarningsAsErrors>
   </PropertyGroup>
 
   <ItemGroup>

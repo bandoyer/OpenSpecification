@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Checks what the packages ship. Run it after `dotnet build ci.slnf --configuration Release`, since it packs with
 # --no-build. Each packable project under src/ must pack a package whose lib/<framework>/ folders hold only the
-# assembly and its .xml docs, OpenSpecification's package must carry OpenSpecification.Analyzers under
-# analyzers/dotnet/cs/ and no other package an analyzer, and no project's Release build may write a runtimeconfig.json,
-# which only an app's host reads.
+# assembly and its .xml docs, each package must carry readme-nuget.md at its root as its NuGet readme,
+# OpenSpecification's package must carry OpenSpecification.Analyzers under analyzers/dotnet/cs/ and no other package an
+# analyzer, and no project's Release build may write a runtimeconfig.json, which only an app's host reads.
 set -euo pipefail
 
 # Disable MSBuild node reuse / build servers so packing into a private TMPDIR (e.g. inside a bwrap sandbox)
@@ -81,6 +81,22 @@ analyzer_ships_only_in_core_package() {
   done
 }
 
+# Each package carries the repository's readme-nuget.md at its root, and its nuspec names it as the readme, so NuGet
+# and an agent reading ~/.nuget/packages/<id>/<version>/ see the same quick reference.
+package_carries_readme() {
+  local nupkg id
+  for nupkg in "$feed"/*.nupkg; do
+    id=$(basename "$nupkg" | sed 's/\.[0-9].*//')
+    if ! unzip -p "$nupkg" readme-nuget.md 2>/dev/null | cmp -s - "$root/readme-nuget.md"; then
+      echo "FAIL $id doesn't carry the repository's readme-nuget.md at its root"; failed=1
+    elif ! unzip -p "$nupkg" '*.nuspec' | grep -q '<readme>readme-nuget.md</readme>'; then
+      echo "FAIL $id's nuspec doesn't name readme-nuget.md as its readme"; failed=1
+    else
+      echo "ok $id readme: readme-nuget.md"
+    fi
+  done
+}
+
 # No project's Release build writes a runtimeconfig.json.
 release_build_writes_no_runtimeconfig() {
   local file
@@ -103,6 +119,7 @@ dump_missing_package_diagnostics() {
 
 lib_folders_hold_only_assembly_and_docs
 analyzer_ships_only_in_core_package
+package_carries_readme
 if (( missing_package )); then
   dump_missing_package_diagnostics
 fi

@@ -34,6 +34,12 @@ dotnet add package OpenSpecification
 
 Read the [Getting Started section](getting-started/). You can also [review the sample applications that are available in the GitHub repository](https://github.com/bandoyer/OpenSpecification/tree/main/samples).
 
+## For coding agents
+
+- [llms.txt](llms.txt): a link map of these pages, for an agent to read first.
+- [The consumer agent skill](https://github.com/bandoyer/OpenSpecification/blob/main/skills/openspecification/SKILL.md): copy `skills/openspecification/` into your project's `.claude/skills/` or `.agents/skills/` folder, so your coding agent writes v11 code rather than remembered Ardalis.Specification APIs.
+- The packages carry a quick reference (`readme-nuget.md`) and XML docs that state each method's rules, and the build reports OSPEC001-OSPEC006 [analyzer warnings](usage/analyzers.md).
+
 ## Docs theme notes
 
 This docs site is using the [Just the Docs theme](https://just-the-docs.github.io/just-the-docs/). Details on how to configure its metadata and navigation can be found [here](https://just-the-docs.github.io/just-the-docs/docs/navigation-structure/).
