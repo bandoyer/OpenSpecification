@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using OpenSpecification;
 using OpenSpecification.EntityFrameworkCore;
 using OpenSpecification.Paging;
+using OpenSpecification.Testing;
 
 var connectionString = Environment.GetEnvironmentVariable("SPECIFICATION_TEST_SQL_SERVER")
     ?? "Server=localhost,1433;Database=VerifySpecificationEFCoreConsumer;User Id=sa;Password=P@ssw0rd!;TrustServerCertificate=True;Encrypt=False;";
@@ -53,17 +54,20 @@ try
 {
     await using var db = new PagingContext(options);
     var repo = new CustomerRepository(db);
+    var factoryRepo = new CustomerFactoryRepository(new CustomerContextFactory(options));
     var memCustomers = await db.Customers.Include(c => c.Orders).AsNoTracking().OrderBy(c => c.Name).ToListAsync();
     foreach (var c in memCustomers)
     {
         c.Orders = c.Orders.OrderBy(o => o.Code, StringComparer.Ordinal).ToList();
     }
 
+    var memRepo = new InMemoryRepository<Customer>(memCustomers);
+
     await VerifyStageIsolationAsync(db, repo, memCustomers);
-    await VerifyConflictsAsync(db, repo, memCustomers);
-    await VerifyPagedRejectionAsync(db, repo, memCustomers);
+    await VerifyConflictsAsync(db, repo, factoryRepo, memRepo, memCustomers);
+    await VerifyPagedRejectionAsync(db, repo, factoryRepo, memRepo, memCustomers);
     VerifyNegativeGuards();
-    await VerifyWithProjectionOfAsync(db, repo, memCustomers);
+    await VerifyWithProjectionOfAsync(repo, memCustomers);
     VerifyDescribe();
 }
 finally
@@ -179,7 +183,12 @@ async Task VerifyStageIsolationAsync(PagingContext db, CustomerRepository repo, 
         $"ordered=[{string.Join(",", efHand)}]/[{string.Join(",", memHand)}], plain={efHandPlain.Count}/{memHandPlain.Count}");
 }
 
-async Task VerifyConflictsAsync(PagingContext db, CustomerRepository repo, List<Customer> memCustomers)
+async Task VerifyConflictsAsync(
+    PagingContext db,
+    CustomerRepository repo,
+    CustomerFactoryRepository factoryRepo,
+    InMemoryRepository<Customer> memRepo,
+    List<Customer> memCustomers)
 {
     // Same-kind cross-stage and same-stage post-projection duplicates throw at builder time
     var dupSkipFwd = Catch(() => new Specification<Customer, string>().Query.Skip(1).Select(c => c.Name).Skip(2));
@@ -195,76 +204,7 @@ async Task VerifyConflictsAsync(PagingContext db, CustomerRepository repo, List<
             && dupPostSkip is DuplicateSkipException && dupPostTake is DuplicateTakeException,
         $"skipFwd={dupSkipFwd?.GetType().Name}, skipRev={dupSkipRev?.GetType().Name}, takeFwd={dupTakeFwd?.GetType().Name}, takeRev={dupTakeRev?.GetType().Name}");
 
-    // Mixed cross-stage, entity paging + Distinct, entity paging + ResultOrderBy, entity Skip(0)/Take(0) + GroupBy
-    var mixedSpec = new MixedCrossStageSpec();
-    var entitySkipDistinctSpec = new EntitySkipDistinctSpec();
-    var entitySkipZeroResultOrderSpec = new EntitySkipZeroResultOrderSpec();
-    var entitySkipZeroGroupSpec = new EntitySkipZeroGroupSpec();
-    var entityTakeZeroGroupSpec = new EntityTakeZeroGroupSpec();
-
-    commands.Reset();
     var filter = new PagingFilter { Page = 1, PageSize = 2 };
-
-    var eMixedList = await CatchAsync(() => repo.ListAsync(mixedSpec));
-    var eMixedCount = await CatchAsync(() => repo.CountAsync(mixedSpec));
-    var eMixedAny = await CatchAsync(() => repo.AnyAsync(mixedSpec));
-    var eMixedPaged = await CatchAsync(() => repo.PagedListAsync(mixedSpec, filter));
-    var eMixedDbSetPaged = await CatchAsync(() => db.Customers.ToPagedListAsync(mixedSpec, filter));
-    var eMixedMem = Catch(() => mixedSpec.Evaluate(memCustomers).ToList());
-    var eMixedMemPaged = Catch(() => mixedSpec.EvaluatePaged(memCustomers, filter));
-
-    var eDistinctList = await CatchAsync(() => repo.ListAsync(entitySkipDistinctSpec));
-    var eDistinctCount = await CatchAsync(() => repo.CountAsync(entitySkipDistinctSpec));
-    var eDistinctPaged = await CatchAsync(() => repo.PagedListAsync(entitySkipDistinctSpec, filter));
-    var eDistinctMem = Catch(() => entitySkipDistinctSpec.Evaluate(memCustomers).ToList());
-    var eDistinctMemPaged = Catch(() => entitySkipDistinctSpec.EvaluatePaged(memCustomers, filter));
-
-    var eOrderList = await CatchAsync(() => repo.ListAsync(entitySkipZeroResultOrderSpec));
-    var eOrderPaged = await CatchAsync(() => repo.PagedListAsync(entitySkipZeroResultOrderSpec, filter));
-    var eOrderMem = Catch(() => entitySkipZeroResultOrderSpec.Evaluate(memCustomers).ToList());
-
-    var eGroupList = await CatchAsync(() => repo.ListAsync(entitySkipZeroGroupSpec));
-    var eGroupPaged = await CatchAsync(() => repo.PagedListAsync(entitySkipZeroGroupSpec, filter));
-    var eGroupMem = Catch(() => entitySkipZeroGroupSpec.Evaluate(memCustomers).ToList());
-    var eGroupTakeZeroPaged = await CatchAsync(() => repo.PagedListAsync(entityTakeZeroGroupSpec, filter));
-    var eGroupTakeZeroMemPaged = Catch(() => entityTakeZeroGroupSpec.EvaluatePaged(memCustomers, filter));
-
-    var sqlCount = commands.Count;
-    bool IsNamedNotSupported(Exception? ex, string name) => ex is NotSupportedException && ex.Message.Contains($"'{name}'", StringComparison.Ordinal);
-
-    Check("conflicts-eval-not-supported",
-        sqlCount == 0
-            && IsNamedNotSupported(eMixedList, nameof(MixedCrossStageSpec))
-            && IsNamedNotSupported(eMixedCount, nameof(MixedCrossStageSpec))
-            && IsNamedNotSupported(eMixedAny, nameof(MixedCrossStageSpec))
-            && IsNamedNotSupported(eMixedPaged, nameof(MixedCrossStageSpec))
-            && IsNamedNotSupported(eMixedDbSetPaged, nameof(MixedCrossStageSpec))
-            && IsNamedNotSupported(eMixedMem, nameof(MixedCrossStageSpec))
-            && IsNamedNotSupported(eMixedMemPaged, nameof(MixedCrossStageSpec))
-            && IsNamedNotSupported(eDistinctList, nameof(EntitySkipDistinctSpec))
-            && IsNamedNotSupported(eDistinctCount, nameof(EntitySkipDistinctSpec))
-            && IsNamedNotSupported(eDistinctPaged, nameof(EntitySkipDistinctSpec))
-            && IsNamedNotSupported(eDistinctMem, nameof(EntitySkipDistinctSpec))
-            && IsNamedNotSupported(eDistinctMemPaged, nameof(EntitySkipDistinctSpec))
-            && IsNamedNotSupported(eOrderList, nameof(EntitySkipZeroResultOrderSpec))
-            && IsNamedNotSupported(eOrderPaged, nameof(EntitySkipZeroResultOrderSpec))
-            && IsNamedNotSupported(eOrderMem, nameof(EntitySkipZeroResultOrderSpec))
-            && IsNamedNotSupported(eGroupList, nameof(EntitySkipZeroGroupSpec))
-            && IsNamedNotSupported(eGroupPaged, nameof(EntitySkipZeroGroupSpec))
-            && IsNamedNotSupported(eGroupMem, nameof(EntitySkipZeroGroupSpec))
-            && IsNamedNotSupported(eGroupTakeZeroPaged, nameof(EntityTakeZeroGroupSpec))
-            && IsNamedNotSupported(eGroupTakeZeroMemPaged, nameof(EntityTakeZeroGroupSpec)),
-        $"sql={sqlCount}, mixed={eMixedList?.GetType().Name}/{eMixedPaged?.GetType().Name}, distinct={eDistinctList?.GetType().Name}/{eDistinctPaged?.GetType().Name}, order={eOrderList?.GetType().Name}, group={eGroupList?.GetType().Name}/{eGroupTakeZeroPaged?.GetType().Name}");
-}
-
-async Task VerifyPagedRejectionAsync(PagingContext db, CustomerRepository repo, List<Customer> memCustomers)
-{
-    var filter = new PagingFilter { Page = 1, PageSize = 2 };
-    var resultSkipSpec = new ResultSkipSpec();
-    var resultTakeZeroSpec = new ResultTakeZeroSpec();
-    var resultSkipZeroSpec = new ResultSkipZeroSpec();
-    var handTakeSpec = new HandWrittenProjectedSpec(c => c.Orders.Select(o => o.Code), [], -1, 0);
-
     var enumerations = 0;
     IEnumerable<Customer> TrackedSource()
     {
@@ -272,37 +212,188 @@ async Task VerifyPagedRejectionAsync(PagingContext db, CustomerRepository repo, 
         foreach (var c in memCustomers) yield return c;
     }
 
-    commands.Reset();
-    var exRepoSkip = await CatchAsync(() => repo.PagedListAsync(resultSkipSpec, filter));
-    var exDbSetSkip = await CatchAsync(() => db.Customers.ToPagedListAsync(resultSkipSpec, filter));
-    var exMemSkip = Catch(() => resultSkipSpec.EvaluatePaged(TrackedSource(), filter));
+    static ISpecification<Customer, string> ComposedConflict(Action<ISpecificationBuilder<Customer, string>> configureProjection)
+    {
+        var pagedSource = new Specification<Customer>();
+        pagedSource.Query.Take(2);
+        var proj = new Specification<Customer, string>();
+        configureProjection(proj.Query);
+        return pagedSource.WithProjectionOf(proj);
+    }
 
-    var exRepoTakeZero = await CatchAsync(() => repo.PagedListAsync(resultTakeZeroSpec, filter));
-    var exDbSetTakeZero = await CatchAsync(() => db.Customers.ToPagedListAsync(resultTakeZeroSpec, filter));
-    var exMemTakeZero = Catch(() => resultTakeZeroSpec.EvaluatePaged(TrackedSource(), filter));
+    const string genericSpecName = "Specification<Customer, String>";
+    (string Name, Func<ISpecification<Customer, string>> CreateSpec, string ExpectedSpecName)[] cases =
+    [
+        ("mixed-skip-take", () => new NamedConflictSpec(q => q.Skip(1).Select(c => c.Name).Take(2)), nameof(NamedConflictSpec)),
+        ("mixed-take-skip", () => new NamedConflictSpec(q => q.Take(1).Select(c => c.Name).Skip(2)), nameof(NamedConflictSpec)),
+        ("mixed-reverse-skip-take", () => new NamedConflictSpec(q => { q.Select(c => c.Name).Take(2); q.Skip(1); }), nameof(NamedConflictSpec)),
+        ("mixed-reverse-take-skip", () => new NamedConflictSpec(q => { q.Select(c => c.Name).Skip(2); q.Take(1); }), nameof(NamedConflictSpec)),
+        ("entity-skip-distinct", () => new NamedConflictSpec(q => q.Skip(1).Select(c => c.City).Distinct()), nameof(NamedConflictSpec)),
+        ("entity-take-distinct", () => new NamedConflictSpec(q => q.Take(1).Select(c => c.City).Distinct()), nameof(NamedConflictSpec)),
+        ("entity-skip0-distinct", () => new NamedConflictSpec(q => q.Skip(0).Select(c => c.City).Distinct()), nameof(NamedConflictSpec)),
+        ("entity-skip-result-order", () => new NamedConflictSpec(q => q.Skip(1).Select(c => c.Name).OrderBy(n => n)), nameof(NamedConflictSpec)),
+        ("entity-take-result-order", () => new NamedConflictSpec(q => q.Take(1).Select(c => c.Name).OrderBy(n => n)), nameof(NamedConflictSpec)),
+        ("entity-skip0-result-order", () => new NamedConflictSpec(q => q.Skip(0).Select(c => c.Name).OrderBy(n => n)), nameof(NamedConflictSpec)),
+        ("entity-skip-group", () => new NamedConflictSpec(q => q.Skip(1).GroupBy(c => c.City, g => g.Key)), nameof(NamedConflictSpec)),
+        ("entity-take-group", () => new NamedConflictSpec(q => q.Take(1).GroupBy(c => c.City, g => g.Key)), nameof(NamedConflictSpec)),
+        ("entity-skip0-group", () => new NamedConflictSpec(q => q.Skip(0).GroupBy(c => c.City, g => g.Key)), nameof(NamedConflictSpec)),
+        ("entity-take0-group", () => new NamedConflictSpec(q => q.Take(0).GroupBy(c => c.City, g => g.Key)), nameof(NamedConflictSpec)),
+        ("with-projection-of-result-paging", () => ComposedConflict(q => q.SelectMany(c => c.Orders.Select(o => o.Code)).OrderBy(code => code).Skip(1).Take(2)), genericSpecName),
+        ("with-projection-of-distinct", () => ComposedConflict(q => q.Select(c => c.City).Distinct()), genericSpecName),
+        ("with-projection-of-result-order", () => ComposedConflict(q => q.Select(c => c.Name).OrderBy(n => n)), genericSpecName),
+    ];
 
-    var exHandRepo = await CatchAsync(() => repo.PagedListAsync(handTakeSpec, filter));
-    var exHandMem = Catch(() => handTakeSpec.EvaluatePaged(TrackedSource(), filter));
-    var sqlOnReject = commands.Count;
+    (string Name, Func<ISpecification<Customer, string>, Task<Exception?>> Invoke)[] entryPoints =
+    [
+        ("repo-list", spec => CatchAsync(() => repo.ListAsync(spec))),
+        ("repo-count", spec => CatchAsync(() => repo.CountAsync(spec))),
+        ("repo-any", spec => CatchAsync(() => repo.AnyAsync(spec))),
+        ("repo-paged", spec => CatchAsync(() => repo.PagedListAsync(spec, filter))),
+        ("dbset-list", spec => CatchAsync(() => db.Customers.ToListAsync(spec))),
+        ("dbset-count", spec => CatchAsync(() => db.Customers.CountAsync(spec))),
+        ("dbset-any", spec => CatchAsync(() => db.Customers.AnyAsync(spec))),
+        ("dbset-paged", spec => CatchAsync(() => db.Customers.ToPagedListAsync(spec, filter))),
+        ("factory-list", spec => CatchAsync(() => factoryRepo.ListAsync(spec))),
+        ("factory-count", spec => CatchAsync(() => factoryRepo.CountAsync(spec))),
+        ("factory-any", spec => CatchAsync(() => factoryRepo.AnyAsync(spec))),
+        ("factory-paged", spec => CatchAsync(() => factoryRepo.PagedListAsync(spec, filter))),
+        ("mem-eval", spec => Task.FromResult(Catch(() => spec.Evaluate(TrackedSource()).ToList()))),
+        ("mem-paged", spec => Task.FromResult(Catch(() => spec.EvaluatePaged(TrackedSource(), filter)))),
+        ("memrepo-list", spec => CatchAsync(() => memRepo.ListAsync(spec))),
+        ("memrepo-count", spec => CatchAsync(() => memRepo.CountAsync(spec))),
+        ("memrepo-any", spec => CatchAsync(() => memRepo.AnyAsync(spec))),
+        ("memrepo-paged", spec => CatchAsync(() => memRepo.PagedListAsync(spec, filter))),
+    ];
 
-    var okRepo = await repo.PagedListAsync(resultSkipZeroSpec, filter);
-    var okDbSet = await db.Customers.ToPagedListAsync(resultSkipZeroSpec, filter);
-    var okMem = resultSkipZeroSpec.EvaluatePaged(memCustomers, filter);
+    foreach (var conflictCase in cases)
+    {
+        var casePassed = 0;
+        var caseSql = 0;
+        var caseEnums = 0;
 
-    bool IsNamedArg(Exception? ex, string name) => ex is ArgumentException && ex.Message.Contains($"'{name}'", StringComparison.Ordinal);
+        foreach (var entryPoint in entryPoints)
+        {
+            commands.Reset();
+            enumerations = 0;
+            var ex = await entryPoint.Invoke(conflictCase.CreateSpec());
+            var cellSql = commands.Count;
+            var cellEnums = enumerations;
+            caseSql += cellSql;
+            caseEnums += cellEnums;
 
-    Check("paged-rejection-result-paging",
-        sqlOnReject == 0 && enumerations == 0
-            && IsNamedArg(exRepoSkip, nameof(ResultSkipSpec))
-            && IsNamedArg(exDbSetSkip, nameof(ResultSkipSpec))
-            && IsNamedArg(exMemSkip, nameof(ResultSkipSpec))
-            && IsNamedArg(exRepoTakeZero, nameof(ResultTakeZeroSpec))
-            && IsNamedArg(exDbSetTakeZero, nameof(ResultTakeZeroSpec))
-            && IsNamedArg(exMemTakeZero, nameof(ResultTakeZeroSpec))
-            && IsNamedArg(exHandRepo, nameof(HandWrittenProjectedSpec))
-            && IsNamedArg(exHandMem, nameof(HandWrittenProjectedSpec))
-            && okRepo.Pagination.TotalItems == 3 && okDbSet.Pagination.TotalItems == 3 && okMem.Pagination.TotalItems == 3,
-        $"sqlOnReject={sqlOnReject}, enumOnReject={enumerations}, skipZeroTotal={okRepo.Pagination.TotalItems}/{okDbSet.Pagination.TotalItems}/{okMem.Pagination.TotalItems}");
+            var ok = ex is NotSupportedException
+                && ex.Message.Contains($"'{conflictCase.ExpectedSpecName}'", StringComparison.Ordinal)
+                && cellSql == 0
+                && cellEnums == 0;
+
+            if (ok)
+            {
+                casePassed++;
+            }
+            else
+            {
+                Check($"conflicts-matrix-{conflictCase.Name}-{entryPoint.Name}",
+                    false,
+                    $"sql={cellSql}, enum={cellEnums}, ex={ex?.GetType().Name ?? "none"}: {ex?.Message ?? "(no exception)"}");
+            }
+        }
+
+        if (casePassed == entryPoints.Length)
+        {
+            Check($"conflicts-matrix-{conflictCase.Name}",
+                true,
+                $"{casePassed}/{entryPoints.Length} entry points threw NotSupportedException, sql={caseSql}, enum={caseEnums}");
+        }
+    }
+}
+
+async Task VerifyPagedRejectionAsync(
+    PagingContext db,
+    CustomerRepository repo,
+    CustomerFactoryRepository factoryRepo,
+    InMemoryRepository<Customer> memRepo,
+    List<Customer> memCustomers)
+{
+    var filter = new PagingFilter { Page = 1, PageSize = 2 };
+    var enumerations = 0;
+    IEnumerable<Customer> TrackedSource()
+    {
+        enumerations++;
+        foreach (var c in memCustomers) yield return c;
+    }
+
+    (string Name, Func<ISpecification<Customer, string>> CreateSpec, string ExpectedSpecName)[] rejectCases =
+    [
+        ("result-skip", () => new ResultSkipSpec(), nameof(ResultSkipSpec)),
+        ("result-take-zero", () => new ResultTakeZeroSpec(), nameof(ResultTakeZeroSpec)),
+        ("handwritten-result-take-zero", () => new HandWrittenProjectedSpec(c => c.Orders.Select(o => o.Code), [], -1, 0), nameof(HandWrittenProjectedSpec)),
+    ];
+
+    (string Name, Func<ISpecification<Customer, string>, Task<PagedResult<string>>> Execute)[] pagedEntryPoints =
+    [
+        ("repo-paged", spec => repo.PagedListAsync(spec, filter)),
+        ("dbset-paged", spec => db.Customers.ToPagedListAsync(spec, filter)),
+        ("factory-paged", spec => factoryRepo.PagedListAsync(spec, filter)),
+        ("mem-paged", spec => Task.FromResult(spec.EvaluatePaged(TrackedSource(), filter))),
+        ("memrepo-paged", spec => memRepo.PagedListAsync(spec, filter)),
+    ];
+
+    foreach (var rejectCase in rejectCases)
+    {
+        var casePassed = 0;
+        var caseSql = 0;
+        var caseEnums = 0;
+
+        foreach (var entryPoint in pagedEntryPoints)
+        {
+            commands.Reset();
+            enumerations = 0;
+            var ex = await CatchAsync(() => entryPoint.Execute(rejectCase.CreateSpec()));
+            var cellSql = commands.Count;
+            var cellEnums = enumerations;
+            caseSql += cellSql;
+            caseEnums += cellEnums;
+
+            var ok = ex is ArgumentException
+                && ex.Message.Contains($"'{rejectCase.ExpectedSpecName}'", StringComparison.Ordinal)
+                && cellSql == 0
+                && cellEnums == 0;
+
+            if (ok)
+            {
+                casePassed++;
+            }
+            else
+            {
+                Check($"paged-rejection-{rejectCase.Name}-{entryPoint.Name}",
+                    false,
+                    $"sql={cellSql}, enum={cellEnums}, ex={ex?.GetType().Name ?? "none"}: {ex?.Message ?? "(no exception)"}");
+            }
+        }
+
+        if (casePassed == pagedEntryPoints.Length)
+        {
+            Check($"paged-rejection-{rejectCase.Name}",
+                true,
+                $"{casePassed}/{pagedEntryPoints.Length} paged entry points threw ArgumentException, sql={caseSql}, enum={caseEnums}");
+        }
+    }
+
+    var skipZeroTotals = new List<string>();
+    var skipZeroOk = true;
+    foreach (var entryPoint in pagedEntryPoints)
+    {
+        var page = await entryPoint.Execute(new ResultSkipZeroSpec());
+        skipZeroTotals.Add($"{entryPoint.Name}={page.Pagination.TotalItems}");
+        if (page.Pagination.TotalItems != 3)
+        {
+            skipZeroOk = false;
+        }
+    }
+
+    Check("paged-rejection-result-skip-zero-allowed",
+        skipZeroOk,
+        string.Join(", ", skipZeroTotals));
 }
 
 void VerifyNegativeGuards()
@@ -360,7 +451,7 @@ void VerifyNegativeGuards()
         $"entity={e1Ok}, entityProj={e2Ok}, projected={pOk}, groupPre={g1Ok}, groupPost={g2Ok}");
 }
 
-async Task VerifyWithProjectionOfAsync(PagingContext db, CustomerRepository repo, List<Customer> memCustomers)
+async Task VerifyWithProjectionOfAsync(CustomerRepository repo, List<Customer> memCustomers)
 {
     var validSource = new Specification<Customer>();
     validSource.Query.Where(c => c.City == "A");
@@ -385,30 +476,14 @@ async Task VerifyWithProjectionOfAsync(PagingContext db, CustomerRepository repo
     partialProj.Query.Select(c => c.Name).Skip(1).Take(1);
     var isolatedOk = iso.ResultSkip == -1 && iso.ResultTake == -1 && partialProj.ResultSkip == 1 && partialProj.ResultTake == 1;
 
-    // Entity-paged source + conflicting projectionSpec fails fast with 0 SQL
-    var pagedSource = new Specification<Customer>();
-    pagedSource.Query.Take(2);
-    var conflictWithResultPaging = pagedSource.WithProjectionOf(validProj);
-    var distinctProj = new Specification<Customer, string>();
-    distinctProj.Query.Select(c => c.City).Distinct();
-    var conflictWithDistinct = pagedSource.WithProjectionOf(distinctProj);
-
-    commands.Reset();
-    var exConflictPaging = await CatchAsync(() => repo.ListAsync(conflictWithResultPaging));
-    var exConflictDistinct = await CatchAsync(() => repo.ListAsync(conflictWithDistinct));
-    var exConflictMem = Catch(() => conflictWithResultPaging.Evaluate(memCustomers).ToList());
-    var conflictSql = commands.Count;
-
     Check("with-projection-of-guards-and-paging",
         nullSourceEx is ArgumentNullException { ParamName: "source" }
             && nullProjEx is ArgumentNullException { ParamName: "projectionSpec" }
             && combined.ResultSkip == 1 && combined.ResultTake == 2
             && efCombined.SequenceEqual(["O12", "O13"]) && memCombined.SequenceEqual(["O12", "O13"])
             && dupSkipCombined is DuplicateSkipException && dupTakeCombined is DuplicateTakeException
-            && isolatedOk
-            && exConflictPaging is NotSupportedException && exConflictDistinct is NotSupportedException && exConflictMem is NotSupportedException
-            && conflictSql == 0,
-        $"ef=[{string.Join(",", efCombined)}], isolated={isolatedOk}, conflictSql={conflictSql}");
+            && isolatedOk,
+        $"ef=[{string.Join(",", efCombined)}], isolated={isolatedOk}");
 }
 
 void VerifyDescribe()
@@ -455,6 +530,13 @@ public sealed class PagingContext(DbContextOptions<PagingContext> options) : DbC
 
 public sealed class CustomerRepository(PagingContext db) : RepositoryBase<Customer>(db);
 
+public sealed class CustomerContextFactory(DbContextOptions<PagingContext> options) : IDbContextFactory<PagingContext>
+{
+    public PagingContext CreateDbContext() => new(options);
+}
+
+public sealed class CustomerFactoryRepository(IDbContextFactory<PagingContext> factory) : ContextFactoryRepositoryBaseOfT<Customer, PagingContext>(factory);
+
 public sealed class SqlCommandCounter : DbCommandInterceptor
 {
     public int Count { get; private set; }
@@ -473,29 +555,9 @@ public sealed class SqlCommandCounter : DbCommandInterceptor
     }
 }
 
-public sealed class MixedCrossStageSpec : Specification<Customer, string>
+public sealed class NamedConflictSpec : Specification<Customer, string>
 {
-    public MixedCrossStageSpec() => Query.Skip(1).Select(c => c.Name).Take(2);
-}
-
-public sealed class EntitySkipDistinctSpec : Specification<Customer, string>
-{
-    public EntitySkipDistinctSpec() => Query.Skip(1).Select(c => c.City).Distinct();
-}
-
-public sealed class EntitySkipZeroResultOrderSpec : Specification<Customer, string>
-{
-    public EntitySkipZeroResultOrderSpec() => Query.Skip(0).Select(c => c.Name).OrderBy(n => n);
-}
-
-public sealed class EntitySkipZeroGroupSpec : Specification<Customer, string>
-{
-    public EntitySkipZeroGroupSpec() => Query.Skip(0).GroupBy(c => c.City, g => g.Key);
-}
-
-public sealed class EntityTakeZeroGroupSpec : Specification<Customer, string>
-{
-    public EntityTakeZeroGroupSpec() => Query.Take(0).GroupBy(c => c.City, g => g.Key);
+    public NamedConflictSpec(Action<ISpecificationBuilder<Customer, string>> configure) => configure(Query);
 }
 
 public sealed class ResultSkipSpec : Specification<Customer, string>

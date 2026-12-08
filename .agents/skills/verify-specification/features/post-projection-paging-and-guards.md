@@ -4,14 +4,14 @@ Since #182, post-projection `Skip` and `Take` on `IProjectedSpecificationBuilder
 
 ## Sub-features
 
-Each ID is a label the driver prints.
+Case definitions and the full entry-point conflict/paging matrices live in `post-projection-paging-and-guards/efcore/PostProjectionPagingDriver.cs`:
 
-- `stage-isolation-*`: `SelectMany(...).OrderBy(..., false).Take(2)` vs `OrderBy(..., true).Take(2)`, plain `SelectMany(...).Take(2)` and `.Skip(1).Take(2)`, pre-projection `Take(2).SelectMany(...)`, entity `OrderBy(...).Select(...).OrderBy(..., false).Take(2)`, `ResultSkip`/`ResultTake` metadata isolation from entity `Skip`/`Take`, and hand-written `ISpecification<T, TResult>` post-projection paging, across EF Core (`RepositoryBase<T>`, `DbSetExtensions`) and in memory (`Evaluate`).
-- `conflicts-*`: same-stage and cross-stage duplicate `Skip`/`Take` (`DuplicateSkipException`/`DuplicateTakeException` at builder time), mixed cross-stage paging (`Skip` + `Take`), entity `Skip`/`Take` (including `Skip(0)`) with `Distinct()`, post-projection `OrderBy`, or `GroupBy` (`NotSupportedException` naming the specification type, with 0 SQL across `ListAsync`, `CountAsync`, `AnyAsync`, `PagedListAsync`, and in memory).
-- `paged-rejection-*`: `PagedListAsync`, `ToPagedListAsync`, and `EvaluatePaged` reject `ResultSkip > 0` and `ResultTake >= 0` (including `ResultTake(0)`, builder and hand-written `ISpecification<T, TResult>`) with `ArgumentException` and 0 SQL / 0 enumerations, while allowing `ResultSkip(0)`.
-- `negative-guards-*`: `Skip(-1)` / `Take(-1)` with `condition: true` (and default) throw `ArgumentOutOfRangeException` (`ParamName` `skip` / `take`) atomically across entity, projected, and grouped builders so a subsequent valid call succeeds; `condition: false` is a no-op that still strips ordered builders on projected and grouped stages.
-- `with-projection-of-*`: `WithProjectionOf` throws `ArgumentNullException` for null `source` or `projectionSpec`, copies post-projection `ResultSkip`/`ResultTake` and duplicate guards in isolation, and fails fast with `NotSupportedException` (0 SQL) when combining entity paging with `Distinct()`, post-projection `OrderBy`, or post-projection paging.
-- `describe-*`: `Specification<T, TResult>.Describe()` lists entity `Skip(n)`/`Take(n)` before `Select`/`SelectMany` and post-projection `ResultSkip(n)`/`ResultTake(n)` after `ResultOrderBy(n)`, leaving entity-only and `GroupBy(...)` descriptions unchanged.
+- Stage isolation between post-projection `ResultSkip`/`ResultTake` and entity `Skip`/`Take` (including conditional post-projection `OrderBy(..., false).Take(n)`, entity `OrderBy` + post-projection `Take(n)`, and hand-written `ISpecification<T, TResult>`).
+- Builder duplicate guards (`DuplicateSkipException`/`DuplicateTakeException`) and evaluation conflict matrix (`NotSupportedException` with 0 SQL and 0 source enumerations across every List, Count, Any, and Paged entry point for EF Core `RepositoryBase<T>`, `DbSetExtensions`, `ContextFactoryRepositoryBaseOfT`, in-memory `Evaluate`/`EvaluatePaged`, and `InMemoryRepository<T>`).
+- Paged query rejection of `ResultSkip > 0` and `ResultTake >= 0` (`ArgumentException` with 0 SQL and 0 enumerations across all paged entry points, while `ResultSkip(0)` succeeds).
+- Atomic negative `Skip`/`Take` `ArgumentOutOfRangeException` guards and `condition: false` no-op/stripping across entity, projected, and grouped builders.
+- `WithProjectionOf` null guards, isolated `ResultSkip`/`ResultTake` and duplicate-guard copying, and conflict fail-fast.
+- `Specification<T, TResult>.Describe()` stage ordering (`Skip`/`Take` before `Select`/`SelectMany`, `ResultSkip`/`ResultTake` after `ResultOrderBy`).
 
 ## How to get to it (user POV)
 
@@ -35,7 +35,7 @@ verify build "$C" 2>&1
 verify run "$C"
 ```
 
-`verify build` ends `build: exit 0` with `warnings: 0`. `verify run` prints `PASS` on every `stage-isolation-*`, `conflicts-*`, `paged-rejection-*`, `negative-guards-*`, `with-projection-of-*`, and `describe-*` line, then `post-projection-paging-and-guards: ALL PASS`, and exits 0.
+`verify build` ends `build: exit 0` with `warnings: 0`. `PostProjectionPagingDriver.cs` asserts every check and matrix cell internally, prints `post-projection-paging-and-guards: ALL PASS` with exit `0` when all pass, and exits `1` naming every failing case and entry point on any regression.
 
 ## Gotchas
 
