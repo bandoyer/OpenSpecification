@@ -1,3 +1,7 @@
+using System.Collections.Concurrent;
+using System.Diagnostics.CodeAnalysis;
+using System.Reflection;
+
 namespace OpenSpecification;
 
 internal static class PostProcessingGuard
@@ -11,13 +15,33 @@ internal static class PostProcessingGuard
             ThrowUnsupported(specification, operationName);
         }
 
-        if (specification is Specification<T> { HasPostProcessingAction: true })
+        if (specification is Specification<T> concrete)
         {
-            ThrowUnsupported(specification, operationName);
+            if (concrete.HasPostProcessingAction)
+            {
+                ThrowUnsupported(specification, operationName);
+            }
+
+            if (concrete.IsProjection)
+            {
+                return;
+            }
+
+            var concreteType = concrete.GetType();
+            if (concreteType == typeof(Specification<T>))
+            {
+                return;
+            }
+
+            if (ProjectionTypeCache<T>.HasCustomProjectionPostProcessingAction(specification, concreteType))
+            {
+                ThrowUnsupported(specification, operationName);
+            }
+
+            return;
         }
 
-        if (specification.GetType() != typeof(Specification<T>)
-            && HasCustomProjectionPostProcessingAction(specification))
+        if (ProjectionTypeCache<T>.HasCustomProjectionPostProcessingAction(specification, specification.GetType()))
         {
             ThrowUnsupported(specification, operationName);
         }
@@ -55,16 +79,47 @@ internal static class PostProcessingGuard
             "Remove PostProcessingAction from the specification, or use ListAsync, ToListAsync, ToEnumerableAsync, or Evaluate instead.");
     }
 
-    internal static bool HasProjectionInterface<T>(ISpecification<T> specification)
+    private static string FormatTypeName(Type type) => SpecificationErrors.FormatTypeName(type);
+}
+
+internal static class ProjectionTypeCache<T>
+{
+    private sealed class Entry(bool hasProjectionInterface, PropertyInfo[] postProcessingProperties)
     {
-        if (specification.GetType() == typeof(Specification<T>))
+        internal static readonly Entry NotProjection = new(false, []);
+        internal bool HasProjectionInterface { get; } = hasProjectionInterface;
+        internal PropertyInfo[] PostProcessingProperties { get; } = postProcessingProperties;
+    }
+
+    private static readonly ConcurrentDictionary<Type, Entry> Cache = new();
+
+    internal static bool IsProjection(ISpecification<T> specification)
+    {
+        if (specification is Specification<T> concrete)
         {
-            return false;
+            if (concrete.IsProjection)
+            {
+                return true;
+            }
+
+            var concreteType = concrete.GetType();
+            if (concreteType == typeof(Specification<T>))
+            {
+                return false;
+            }
+
+            return GetEntry(concreteType).HasProjectionInterface;
         }
 
-        foreach (var iface in specification.GetType().GetInterfaces())
+        return GetEntry(specification.GetType()).HasProjectionInterface;
+    }
+
+    internal static bool HasCustomProjectionPostProcessingAction(ISpecification<T> specification, Type specType)
+    {
+        var properties = GetEntry(specType).PostProcessingProperties;
+        for (var i = 0; i < properties.Length; i++)
         {
-            if (IsProjectionInterfaceFor<T>(iface))
+            if (properties[i].GetValue(specification) is not null)
             {
                 return true;
             }
@@ -73,27 +128,43 @@ internal static class PostProcessingGuard
         return false;
     }
 
-    private static bool HasCustomProjectionPostProcessingAction<T>(ISpecification<T> specification)
+    private static Entry GetEntry(Type specType)
+        => Cache.TryGetValue(specType, out var entry)
+            ? entry
+            : Cache.GetOrAdd(specType, static type => InspectType(type));
+
+    [DynamicDependency(DynamicallyAccessedMemberTypes.PublicProperties, typeof(ISpecification<,>))]
+    [UnconditionalSuppressMessage(
+        "Trimming",
+        "IL2070",
+        Justification = "Specification<T, TResult> subclasses short-circuit via IsProjection without reflection; custom ISpecification<T, TResult> types retain their implemented ISpecification<,> interfaces when referenced as projections.")]
+    [UnconditionalSuppressMessage(
+        "Trimming",
+        "IL2075",
+        Justification = "ISpecification<,>.PostProcessingAction is preserved by DynamicDependency on this method.")]
+    private static Entry InspectType(Type specType)
     {
-        foreach (var iface in specification.GetType().GetInterfaces())
+        List<PropertyInfo>? properties = null;
+        var hasProjectionInterface = false;
+
+        foreach (var iface in specType.GetInterfaces())
         {
-            if (IsProjectionInterfaceFor<T>(iface))
+            if (iface.IsGenericType
+                && iface.GetGenericTypeDefinition() == typeof(ISpecification<,>)
+                && iface.GetGenericArguments()[0] == typeof(T))
             {
+                hasProjectionInterface = true;
                 var property = iface.GetProperty(nameof(ISpecification<T>.PostProcessingAction));
-                if (property?.GetValue(specification) is not null)
+                if (property is not null)
                 {
-                    return true;
+                    properties ??= [];
+                    properties.Add(property);
                 }
             }
         }
 
-        return false;
+        return hasProjectionInterface
+            ? new Entry(true, properties is null ? [] : [.. properties])
+            : Entry.NotProjection;
     }
-
-    private static bool IsProjectionInterfaceFor<T>(Type iface)
-        => iface.IsGenericType
-            && iface.GetGenericTypeDefinition() == typeof(ISpecification<,>)
-            && iface.GetGenericArguments()[0] == typeof(T);
-
-    private static string FormatTypeName(Type type) => SpecificationErrors.FormatTypeName(type);
 }

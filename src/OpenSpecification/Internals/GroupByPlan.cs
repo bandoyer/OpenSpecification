@@ -14,7 +14,8 @@ internal interface IGroupByPlan<T, TResult>
     IEnumerable<TResult> Apply(IEnumerable<T> criteriaSource, bool isDistinct, OneOrMany<OrderExpressionInfo<TResult>> resultOrderSteps, object specification);
     IQueryable<int> ApplyCount(IQueryable<T> criteriaSource);
     IQueryable<TResult> ApplyGroupProjection(IQueryable<T> criteriaSource);
-    IQueryable<TResult> ApplyDistinctCount(IQueryable<T> criteriaSource);
+    int Count(IEnumerable<T> criteriaSource, bool isDistinct);
+    bool Any(IEnumerable<T> criteriaSource);
     IGroupByPlan<T, TResult> Clone();
 }
 
@@ -285,12 +286,9 @@ internal sealed class GroupingStagePlan<T, TKey, TResult> : IGroupByPlan<T, TRes
         return projected;
     }
 
-    public IEnumerable<TResult> Apply(IEnumerable<T> criteriaSource, bool isDistinct, OneOrMany<OrderExpressionInfo<TResult>> resultOrderSteps, object specification)
+    private IEnumerable<IGrouping<TKey, T>> ApplyGroupAndHaving(IEnumerable<T> criteriaSource)
     {
-        var resultSelector = _resultSelector ?? throw new SelectorNotFoundException();
         var keyFunc = _compiledKeySelector ??= KeySelector.Compile();
-        var resultFunc = _compiledResultSelector ??= resultSelector.Compile();
-
         var grouped = criteriaSource.GroupBy(keyFunc, EqualityComparer<TKey>.Default);
 
         if (_havingPredicates.SingleOrDefault is { } singleHaving)
@@ -304,6 +302,15 @@ internal sealed class GroupingStagePlan<T, TKey, TResult> : IGroupByPlan<T, TRes
                 grouped = grouped.Where(having.CompiledPredicate);
             }
         }
+
+        return grouped;
+    }
+
+    public IEnumerable<TResult> Apply(IEnumerable<T> criteriaSource, bool isDistinct, OneOrMany<OrderExpressionInfo<TResult>> resultOrderSteps, object specification)
+    {
+        var resultSelector = _resultSelector ?? throw new SelectorNotFoundException();
+        var resultFunc = _compiledResultSelector ??= resultSelector.Compile();
+        var grouped = ApplyGroupAndHaving(criteriaSource);
 
         if (_orderSteps.SingleOrDefault is { } singleOrder)
         {
@@ -372,8 +379,21 @@ internal sealed class GroupingStagePlan<T, TKey, TResult> : IGroupByPlan<T, TRes
         return ApplyGroupAndHaving(criteriaSource).Select(resultSelector);
     }
 
-    public IQueryable<TResult> ApplyDistinctCount(IQueryable<T> criteriaSource)
-        => ApplyGroupProjection(criteriaSource).Distinct();
+    public int Count(IEnumerable<T> criteriaSource, bool isDistinct)
+    {
+        var grouped = ApplyGroupAndHaving(criteriaSource);
+        if (!isDistinct)
+        {
+            return grouped.Count();
+        }
+
+        var resultSelector = _resultSelector ?? throw new SelectorNotFoundException();
+        var resultFunc = _compiledResultSelector ??= resultSelector.Compile();
+        return grouped.Select(resultFunc).Distinct().Count();
+    }
+
+    public bool Any(IEnumerable<T> criteriaSource)
+        => ApplyGroupAndHaving(criteriaSource).Any();
 
     public IGroupByPlan<T, TResult> Clone()
         => new GroupingStagePlan<T, TKey, TResult>(
