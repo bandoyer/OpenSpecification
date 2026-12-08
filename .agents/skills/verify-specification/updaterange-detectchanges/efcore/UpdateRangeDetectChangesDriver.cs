@@ -1,14 +1,15 @@
 // Self-checking EF Core verification driver for #179:
-// 1. UpdateRangeAsync stages multi-entity batches with AutoDetectChangesEnabled = true by contiguous detached and tracked
-//    runs: detached runs stage root-only under AutoDetectChangesEnabled = false (0 DetectChanges, 0 HashSet allocations),
-//    and tracked runs run entry.DetectChanges() (1 item) or ChangeTracker.DetectChanges() once (>1 items) after restoring
-//    AutoDetectChangesEnabled = true.
-// 2. Preserves root-only detached updates (including detached roots reachable from tracked navigations without overwriting
-//    stale grandchildren/navigations, client-set key detached parent before tracked child, and inline ComplexProperty vs
-//    separate OwnsOne boundary), call-time change detection (mixed-batch reparenting, held EntityEntry state, disabling
-//    AutoDetectChangesEnabled before deferred SaveChangesAsync), tracked partial updates, unchanged 0-SQL, Added state,
-//    AutoDetectChangesEnabled = false per-entry detection without global DetectChanges(), try/finally restoration on
-//    duplicate-key InvalidOperationException, and eager ArgumentNullException on null elements.
+// 1. UpdateRangeAsync fast-paths homogeneous multi-entity batches with AutoDetectChangesEnabled = true:
+//    all-detached batches (and leading detached prefixes) stage root-only under AutoDetectChangesEnabled = false
+//    (0 DetectChanges, 0 HashSet allocations), all-tracked batches run ChangeTracker.DetectChanges() once after
+//    restoring AutoDetectChangesEnabled = true, and mixed tracked+detached batches fall back to exact per-item StageUpdate.
+// 2. Preserves root-only detached updates (including detached roots reachable from tracked navigations — both all-detached
+//    and tracked-prefix mixed batches — without overwriting stale grandchildren/navigations, client-set key detached parent
+//    before tracked child with or without leading tracked entities, and inline ComplexProperty vs separate OwnsOne boundary),
+//    call-time change detection (mixed-batch reparenting, held EntityEntry state, Added parents with newly appended children,
+//    disabling AutoDetectChangesEnabled before deferred SaveChangesAsync), linear interleaved mixed-batch scaling, tracked
+//    partial updates, unchanged 0-SQL, Added state, AutoDetectChangesEnabled = false per-entry detection without global
+//    DetectChanges(), try/finally restoration on duplicate-key InvalidOperationException, and eager ArgumentNullException.
 using System.ComponentModel.DataAnnotations.Schema;
 using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
@@ -46,6 +47,9 @@ try
     await VerifyMixedReparentingPreservedAsync();
     await VerifyDetachedReachableGrandchildProtectedAsync();
     await VerifyDetachedNewParentBeforeTrackedChildAsync();
+    await VerifyTrackedPrefixBeforeDetachedProtectedAsync();
+    await VerifyAddedParentNewChildDetectedAsync();
+    await VerifyInterleavedMixedLinearAsync();
     await VerifyDeferredDisableAutoDetectPersistsAsync();
     await VerifyAutoDetectFalsePreservedAsync();
     await VerifyDuplicateKeyRestoresFlagAsync();
@@ -362,7 +366,7 @@ async Task VerifyMixedStatesBatchAsync()
     await using var verify = new UpdateRangeDbContext(options);
     var names = await verify.Stores.AsNoTracking().OrderBy(s => s.Id).Select(s => s.Name).ToListAsync();
     CheckCondition("mixed-states-batch",
-        stagingAll == 1 && stagingDetects == 3 && heldState == EntityState.Modified && autoDetect && written == 3
+        stagingAll == 0 && stagingDetects == 3 && heldState == EntityState.Modified && autoDetect && written == 3
         && names.SequenceEqual(["One-Mod", "Two", "Three-Det", "Four-Added"]),
         $"stagingAll={stagingAll}, stagingDetects={stagingDetects}, held={heldState}, autoDetect={autoDetect}, written={written}, names=[{string.Join(",", names)}]");
 }
@@ -460,6 +464,159 @@ async Task VerifyDetachedNewParentBeforeTrackedChildAsync()
     CheckCondition("detached-new-parent-before-tracked-child",
         written == 2 && node2.Label == "P2-upd" && node3.ParentId == 2,
         $"written={written}, node2={node2.Label}, node3.ParentId={node3.ParentId}");
+}
+
+async Task VerifyTrackedPrefixBeforeDetachedProtectedAsync()
+{
+    await ResetAsync();
+    int principalId, moveId, grandchildId, aId, bId;
+    await using (var seed = new UpdateRangeDbContext(options))
+    {
+        var principal = new IdentityNode { Label = "principal" };
+        var move = new IdentityNode { Label = "move" };
+        var grandchild = new IdentityNode { Label = "protected", Parent = move };
+        var a = new IdentityNode { Label = "a" };
+        var b = new IdentityNode { Label = "b" };
+        seed.IdentityNodes.AddRange(principal, move, grandchild, a, b);
+        seed.Nodes.AddRange(
+            new Node { Id = 1, Label = "P1" },
+            new Node { Id = 2, Label = "P2" },
+            new Node { Id = 3, ParentId = 1, Label = "Child" },
+            new Node { Id = 4, Label = "N4" },
+            new Node { Id = 5, Label = "N5" });
+        await seed.SaveChangesAsync();
+        principalId = principal.Id;
+        moveId = move.Id;
+        grandchildId = grandchild.Id;
+        aId = a.Id;
+        bId = b.Id;
+    }
+
+    int writtenIdentity;
+    await using (var db1 = new UpdateRangeDbContext(options))
+    {
+        var trackedParent = await db1.IdentityNodes.SingleAsync(n => n.Id == principalId);
+        var first = await db1.IdentityNodes.SingleAsync(n => n.Id == aId);
+        var second = await db1.IdentityNodes.SingleAsync(n => n.Id == bId);
+        var detached = new IdentityNode { Id = moveId, Label = "updated", Parent = trackedParent, ParentId = principalId };
+        detached.Children.Add(new IdentityNode { Id = grandchildId, ParentId = moveId, Label = "stale" });
+        trackedParent.Children.Add(detached);
+        var repo = new DeferredIdentityNodeRepository(db1);
+        await repo.UpdateRangeAsync([first, second, detached]);
+        writtenIdentity = await repo.SaveChangesAsync();
+    }
+
+    int writtenClientKey;
+    await using (var db2 = new UpdateRangeDbContext(options))
+    {
+        var n4 = await db2.Nodes.SingleAsync(n => n.Id == 4);
+        var n5 = await db2.Nodes.SingleAsync(n => n.Id == 5);
+        var child = await db2.Nodes.SingleAsync(n => n.Id == 3);
+        var detachedNewParent = new Node { Id = 2, Label = "P2-upd" };
+        child.Parent = detachedNewParent;
+        var repo = new DeferredNodeRepository(db2);
+        await repo.UpdateRangeAsync([n4, n5, detachedNewParent, child]);
+        writtenClientKey = await repo.SaveChangesAsync();
+    }
+
+    await using var verify = new UpdateRangeDbContext(options);
+    var grandchildLabel = (await verify.IdentityNodes.AsNoTracking().SingleAsync(n => n.Id == grandchildId)).Label;
+    var node2 = await verify.Nodes.AsNoTracking().SingleAsync(n => n.Id == 2);
+    var node3 = await verify.Nodes.AsNoTracking().SingleAsync(n => n.Id == 3);
+    CheckCondition("tracked-prefix-before-detached-protected",
+        writtenIdentity == 1 && grandchildLabel == "protected" && writtenClientKey == 2 && node2.Label == "P2-upd" && node3.ParentId == 2,
+        $"writtenIdentity={writtenIdentity}, grandchild={grandchildLabel}, writtenClientKey={writtenClientKey}, node2={node2.Label}, node3.ParentId={node3.ParentId}");
+}
+
+async Task VerifyAddedParentNewChildDetectedAsync()
+{
+    await ResetAsync();
+    int existingId;
+    await using (var seed = new UpdateRangeDbContext(options))
+    {
+        var existing = new IdentityNode { Label = "existing" };
+        seed.IdentityNodes.Add(existing);
+        await seed.SaveChangesAsync();
+        existingId = existing.Id;
+    }
+
+    int writtenA;
+    await using (var db1 = new UpdateRangeDbContext(options))
+    {
+        var repo = new DeferredIdentityNodeRepository(db1);
+        var parent = new IdentityNode { Label = "new-parent-a" };
+        await repo.AddAsync(parent);
+        var child = new IdentityNode { Label = "new-child-a" };
+        parent.Children.Add(child);
+        await repo.UpdateRangeAsync([parent, child]);
+        writtenA = await repo.SaveChangesAsync();
+    }
+
+    EntityState childBState;
+    int writtenB;
+    int parentBId;
+    await using (var db2 = new UpdateRangeDbContext(options))
+    {
+        var repo = new DeferredIdentityNodeRepository(db2);
+        var parent = new IdentityNode { Label = "new-parent-b" };
+        await repo.AddAsync(parent);
+        var child = new IdentityNode { Label = "new-child-b" };
+        var heldChild = db2.Entry(child);
+        parent.Children.Add(child);
+        var detached = new IdentityNode { Id = existingId, Label = "existing-upd" };
+        await repo.UpdateRangeAsync([parent, detached]);
+        childBState = heldChild.State;
+        db2.ChangeTracker.AutoDetectChangesEnabled = false;
+        writtenB = await repo.SaveChangesAsync();
+        parentBId = parent.Id;
+    }
+
+    await using var verify = new UpdateRangeDbContext(options);
+    var existingLabel = (await verify.IdentityNodes.AsNoTracking().SingleAsync(n => n.Id == existingId)).Label;
+    var storedChildrenB = await verify.IdentityNodes.AsNoTracking().CountAsync(n => n.ParentId == parentBId);
+    CheckCondition("added-parent-new-child-detected",
+        writtenA == 2 && childBState == EntityState.Added && writtenB == 3 && existingLabel == "existing-upd" && storedChildrenB == 1,
+        $"writtenA={writtenA}, childBState={childBState}, writtenB={writtenB}, existing={existingLabel}, storedChildrenB={storedChildrenB}");
+}
+
+async Task VerifyInterleavedMixedLinearAsync()
+{
+    await ResetAsync();
+    await using (var seed = new UpdateRangeDbContext(options))
+    {
+        for (var i = 1; i <= 150; i++)
+        {
+            seed.Nodes.Add(new Node { Id = i, Label = $"N{i}" });
+        }
+        await seed.SaveChangesAsync();
+    }
+
+    await using var db = new UpdateRangeDbContext(options);
+    var batch = new List<Node>(150);
+    for (var i = 1; i <= 150; i++)
+    {
+        var node = new Node { Id = i, Label = $"N{i}" };
+        if (i % 3 != 0)
+        {
+            db.Attach(node);
+        }
+        else
+        {
+            node.Label = $"N{i}-Det";
+        }
+        batch.Add(node);
+    }
+
+    var allDetects = 0;
+    var entityDetects = 0;
+    db.ChangeTracker.DetectingAllChanges += (_, _) => allDetects++;
+    db.ChangeTracker.DetectingEntityChanges += (_, _) => entityDetects++;
+
+    var repo = new DeferredNodeRepository(db);
+    await repo.UpdateRangeAsync(batch);
+    CheckCondition("interleaved-mixed-linear",
+        allDetects == 0 && entityDetects == 100 && db.ChangeTracker.AutoDetectChangesEnabled,
+        $"all={allDetects}, ent={entityDetects}, autoDetect={db.ChangeTracker.AutoDetectChangesEnabled}");
 }
 
 async Task VerifyDeferredDisableAutoDetectPersistsAsync()
@@ -736,6 +893,11 @@ sealed class DeferredNodeRepository(UpdateRangeDbContext dbContext) : Repository
 }
 
 sealed class IdentityNodeRepository(UpdateRangeDbContext dbContext) : RepositoryBase<IdentityNode>(dbContext);
+
+sealed class DeferredIdentityNodeRepository(UpdateRangeDbContext dbContext) : RepositoryBase<IdentityNode>(dbContext)
+{
+    protected override bool AutoSaveChanges => false;
+}
 
 sealed class FactoryStoreRepository(IDbContextFactory<UpdateRangeDbContext> factory)
     : ContextFactoryRepositoryBaseOfT<Store, UpdateRangeDbContext>(factory);

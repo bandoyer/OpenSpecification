@@ -1,5 +1,3 @@
-using Microsoft.EntityFrameworkCore.ChangeTracking;
-
 namespace OpenSpecification.EntityFrameworkCore;
 
 internal static class EntityUpdateHelper
@@ -68,60 +66,58 @@ internal static class EntityUpdateHelper
             return;
         }
 
-        var index = 0;
-        while (index < entities.Count)
+        var startIndex = 0;
+        var allTracked = false;
+
+        dbContext.ChangeTracker.AutoDetectChangesEnabled = false;
+        try
         {
-            EntityEntry<T>? singleTracked = null;
-            var runLength = 0;
-
-            dbContext.ChangeTracker.AutoDetectChangesEnabled = false;
-            try
+            var first = dbContext.Entry(entities[0]);
+            if (first.State == EntityState.Detached)
             {
-                var first = dbContext.Entry(entities[index]);
-                if (first.State == EntityState.Detached)
+                first.State = EntityState.Modified;
+                startIndex = 1;
+                while (startIndex < entities.Count)
                 {
-                    first.State = EntityState.Modified;
-                    index++;
-                    while (index < entities.Count)
+                    var next = dbContext.Entry(entities[startIndex]);
+                    if (next.State != EntityState.Detached)
                     {
-                        var next = dbContext.Entry(entities[index]);
-                        if (next.State != EntityState.Detached)
-                        {
-                            break;
-                        }
-
-                        next.State = EntityState.Modified;
-                        index++;
+                        break;
                     }
-                }
-                else
-                {
-                    singleTracked = first;
-                    runLength = 1;
-                    index++;
-                    while (index < entities.Count && dbContext.Entry(entities[index]).State != EntityState.Detached)
-                    {
-                        runLength++;
-                        index++;
-                    }
-                }
-            }
-            finally
-            {
-                dbContext.ChangeTracker.AutoDetectChangesEnabled = true;
-            }
 
-            if (runLength == 1)
-            {
-                if (singleTracked!.State is EntityState.Unchanged or EntityState.Modified)
-                {
-                    singleTracked.DetectChanges();
+                    next.State = EntityState.Modified;
+                    startIndex++;
                 }
             }
-            else if (runLength > 1)
+            else
             {
-                dbContext.ChangeTracker.DetectChanges();
+                var i = 1;
+                while (i < entities.Count && dbContext.Entry(entities[i]).State != EntityState.Detached)
+                {
+                    i++;
+                }
+
+                if (i == entities.Count)
+                {
+                    allTracked = true;
+                    startIndex = entities.Count;
+                }
             }
+        }
+        finally
+        {
+            dbContext.ChangeTracker.AutoDetectChangesEnabled = true;
+        }
+
+        if (allTracked)
+        {
+            dbContext.ChangeTracker.DetectChanges();
+            return;
+        }
+
+        for (var i = startIndex; i < entities.Count; i++)
+        {
+            StageUpdate(dbContext, entities[i]);
         }
     }
 }

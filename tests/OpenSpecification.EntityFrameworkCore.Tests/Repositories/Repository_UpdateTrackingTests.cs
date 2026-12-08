@@ -832,7 +832,7 @@ public class Repository_UpdateTrackingTests(TestFactory factory) : IntegrationTe
     }
 
     [Fact]
-    public async Task RepositoryBase_UpdateRangeAsync_MixedTrackedAndDetached_DetectsOnceUpfrontAndPersists()
+    public async Task RepositoryBase_UpdateRangeAsync_MixedTrackedAndDetached_PreservesPerItemSemanticsAndPersists()
     {
         await SeedRangeAsync([
             new Country { Name = "One", No = 1 },
@@ -869,7 +869,7 @@ public class Repository_UpdateTrackingTests(TestFactory factory) : IntegrationTe
         var heldState = heldMod.State;
         var autoDetect = context.ChangeTracker.AutoDetectChangesEnabled;
 
-        stagingAll.Should().Be(1);
+        stagingAll.Should().Be(0);
         stagingDetects.Should().Be(3);
         heldState.Should().Be(EntityState.Modified);
         autoDetect.Should().BeTrue();
@@ -984,6 +984,11 @@ public class Repository_UpdateTrackingTests(TestFactory factory) : IntegrationTe
     }
 
     private sealed class IdentityTreeNodeRepository(HierarchyDbContext context) : RepositoryBase<IdentityTreeNode>(context);
+
+    private sealed class DeferredIdentityTreeNodeRepository(HierarchyDbContext context) : RepositoryBase<IdentityTreeNode>(context)
+    {
+        protected override bool AutoSaveChanges => false;
+    }
 
     [Fact]
     public async Task RepositoryBase_UpdateRangeAsync_MixedBatchReparentedChildAndDetachedFormerParent_PreservesReparenting()
@@ -1254,5 +1259,236 @@ public class Repository_UpdateTrackingTests(TestFactory factory) : IntegrationTe
         (await fresh.Stores.AsNoTracking().SingleAsync(s => s.Id == seededStore.Id)).CompanyId.Should().Be(company2.Id);
         (await fresh.Companies.AsNoTracking().OrderBy(c => c.Id).Select(c => c.Name).ToListAsync())
             .Should().Equal("Co1", "Co2-upd", "Co3-upd");
+    }
+
+    [Fact]
+    public async Task RepositoryBase_UpdateRangeAsync_TrackedPrefixBeforeDetachedRoot_DoesNotOverwriteStaleGrandchild()
+    {
+        var baseConn = new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(
+            DbContext.Database.GetConnectionString()!)
+        {
+            InitialCatalog = $"SpecTrackedPrefix179_{Guid.NewGuid():N}",
+        };
+        var options = new DbContextOptionsBuilder<HierarchyDbContext>()
+            .UseSqlServer(baseConn.ConnectionString)
+            .Options;
+
+        int principalId, moveId, grandchildId, aId, bId;
+        await using (var setup = new HierarchyDbContext(options))
+        {
+            await setup.Database.EnsureCreatedAsync();
+            var principal = new IdentityTreeNode { Label = "principal" };
+            var move = new IdentityTreeNode { Label = "move" };
+            var grandchild = new IdentityTreeNode { Label = "protected", Parent = move };
+            var a = new IdentityTreeNode { Label = "a" };
+            var b = new IdentityTreeNode { Label = "b" };
+            setup.IdentityNodes.AddRange(principal, move, grandchild, a, b);
+            await setup.SaveChangesAsync();
+            principalId = principal.Id;
+            moveId = move.Id;
+            grandchildId = grandchild.Id;
+            aId = a.Id;
+            bId = b.Id;
+        }
+
+        try
+        {
+            await using (var db = new HierarchyDbContext(options))
+            {
+                var trackedParent = await db.IdentityNodes.SingleAsync(n => n.Id == principalId);
+                var first = await db.IdentityNodes.SingleAsync(n => n.Id == aId);
+                var second = await db.IdentityNodes.SingleAsync(n => n.Id == bId);
+                var detached = new IdentityTreeNode { Id = moveId, Parent = trackedParent, ParentId = principalId, Label = "updated" };
+                detached.Children.Add(new IdentityTreeNode { Id = grandchildId, ParentId = moveId, Label = "stale" });
+                trackedParent.Children.Add(detached);
+
+                var repo = new DeferredIdentityTreeNodeRepository(db);
+                await repo.UpdateRangeAsync([first, second, detached]);
+                var written = await repo.SaveChangesAsync();
+                written.Should().Be(1);
+            }
+
+            await using var verify = new HierarchyDbContext(options);
+            (await verify.IdentityNodes.AsNoTracking().SingleAsync(n => n.Id == grandchildId)).Label.Should().Be("protected");
+            (await verify.IdentityNodes.AsNoTracking().SingleAsync(n => n.Id == moveId)).Label.Should().Be("updated");
+        }
+        finally
+        {
+            await using var teardown = new HierarchyDbContext(options);
+            await teardown.Database.EnsureDeletedAsync();
+        }
+    }
+
+    [Fact]
+    public async Task RepositoryBase_UpdateRangeAsync_TrackedPrefixBeforeDetachedNewParentAndTrackedChild_UpdatesWithoutDuplicateKeyInsert()
+    {
+        var baseConn = new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(
+            DbContext.Database.GetConnectionString()!)
+        {
+            InitialCatalog = $"SpecTrackedPrefixClientKey179_{Guid.NewGuid():N}",
+        };
+        var options = new DbContextOptionsBuilder<HierarchyDbContext>()
+            .UseSqlServer(baseConn.ConnectionString)
+            .Options;
+
+        await using (var setup = new HierarchyDbContext(options))
+        {
+            await setup.Database.EnsureCreatedAsync();
+            setup.Nodes.AddRange(
+                new HierarchyNode { Id = 1, Label = "P1" },
+                new HierarchyNode { Id = 2, Label = "P2" },
+                new HierarchyNode { Id = 3, ParentId = 1, Label = "Child" },
+                new HierarchyNode { Id = 4, Label = "N4" },
+                new HierarchyNode { Id = 5, Label = "N5" });
+            await setup.SaveChangesAsync();
+        }
+
+        try
+        {
+            await using (var db = new HierarchyDbContext(options))
+            {
+                var n4 = await db.Nodes.SingleAsync(n => n.Id == 4);
+                var n5 = await db.Nodes.SingleAsync(n => n.Id == 5);
+                var child = await db.Nodes.SingleAsync(n => n.Id == 3);
+                var detachedNewParent = new HierarchyNode { Id = 2, Label = "P2-upd" };
+                child.Parent = detachedNewParent;
+
+                var repo = new DeferredHierarchyNodeRepository(db);
+                await repo.UpdateRangeAsync([n4, n5, detachedNewParent, child]);
+                db.Entry(detachedNewParent).State.Should().Be(EntityState.Modified);
+                db.Entry(child).State.Should().Be(EntityState.Modified);
+
+                var written = await repo.SaveChangesAsync();
+                written.Should().Be(2);
+            }
+
+            await using var verify = new HierarchyDbContext(options);
+            (await verify.Nodes.AsNoTracking().SingleAsync(n => n.Id == 2)).Label.Should().Be("P2-upd");
+            (await verify.Nodes.AsNoTracking().SingleAsync(n => n.Id == 3)).ParentId.Should().Be(2);
+        }
+        finally
+        {
+            await using var teardown = new HierarchyDbContext(options);
+            await teardown.Database.EnsureDeletedAsync();
+        }
+    }
+
+    [Fact]
+    public async Task RepositoryBase_UpdateRangeAsync_AddedParentWithNewChildAndDetachedEntity_DetectsNewChildAtCallTime()
+    {
+        var baseConn = new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(
+            DbContext.Database.GetConnectionString()!)
+        {
+            InitialCatalog = $"SpecAddedParent179_{Guid.NewGuid():N}",
+        };
+        var options = new DbContextOptionsBuilder<HierarchyDbContext>()
+            .UseSqlServer(baseConn.ConnectionString)
+            .Options;
+
+        int existingId;
+        await using (var setup = new HierarchyDbContext(options))
+        {
+            await setup.Database.EnsureCreatedAsync();
+            var existing = new IdentityTreeNode { Label = "existing" };
+            setup.IdentityNodes.Add(existing);
+            await setup.SaveChangesAsync();
+            existingId = existing.Id;
+        }
+
+        try
+        {
+            // Shape A: [addedParent, newChild]
+            await using (var db1 = new HierarchyDbContext(options))
+            {
+                var repo = new DeferredIdentityTreeNodeRepository(db1);
+                var parent = new IdentityTreeNode { Label = "new-parent-a" };
+                await repo.AddAsync(parent);
+                var child = new IdentityTreeNode { Label = "new-child-a" };
+                parent.Children.Add(child);
+
+                await repo.UpdateRangeAsync([parent, child]);
+                db1.Entry(parent).State.Should().Be(EntityState.Added);
+                db1.Entry(child).State.Should().Be(EntityState.Added);
+
+                var written = await repo.SaveChangesAsync();
+                written.Should().Be(2);
+            }
+
+            // Shape B: [addedParent, detachedExisting] with AutoDetectChangesEnabled = false before save
+            int parentBId;
+            await using (var db2 = new HierarchyDbContext(options))
+            {
+                var repo = new DeferredIdentityTreeNodeRepository(db2);
+                var parent = new IdentityTreeNode { Label = "new-parent-b" };
+                await repo.AddAsync(parent);
+                var child = new IdentityTreeNode { Label = "new-child-b" };
+                var heldChild = db2.Entry(child);
+                parent.Children.Add(child);
+                var detached = new IdentityTreeNode { Id = existingId, Label = "existing-upd" };
+
+                await repo.UpdateRangeAsync([parent, detached]);
+                heldChild.State.Should().Be(EntityState.Added);
+
+                db2.ChangeTracker.AutoDetectChangesEnabled = false;
+                var written = await repo.SaveChangesAsync();
+                written.Should().Be(3);
+                parentBId = parent.Id;
+            }
+
+            await using var verify = new HierarchyDbContext(options);
+            (await verify.IdentityNodes.AsNoTracking().SingleAsync(n => n.Id == existingId)).Label.Should().Be("existing-upd");
+            (await verify.IdentityNodes.AsNoTracking().CountAsync(n => n.ParentId == parentBId)).Should().Be(1);
+            (await verify.IdentityNodes.AsNoTracking().CountAsync()).Should().Be(5);
+        }
+        finally
+        {
+            await using var teardown = new HierarchyDbContext(options);
+            await teardown.Database.EnsureDeletedAsync();
+        }
+    }
+
+    [Fact]
+    public async Task RepositoryBase_UpdateRangeAsync_InterleavedTrackedAndDetachedBatch_DoesNotRunQuadraticGlobalScans()
+    {
+        await SeedRangeAsync(Enumerable.Range(1, 150)
+            .Select(i => new Country { Name = $"Interleaved-{i}", No = i })
+            .ToList());
+
+        List<Country> seeded;
+        await using (var reader = new TestDbContext(_factory.DbContextOptions))
+        {
+            seeded = await reader.Countries.AsNoTracking().OrderBy(c => c.No).ToListAsync();
+        }
+
+        var (context, _) = CreateCapturedContext();
+        await using var contextScope = context;
+        var deferredRepo = new DeferredRepository<Country>(context);
+
+        var batch = new List<Country>(150);
+        for (var i = 0; i < seeded.Count; i++)
+        {
+            var c = new Country { Id = seeded[i].Id, Name = seeded[i].Name, No = seeded[i].No };
+            if (i % 3 != 2)
+            {
+                context.Attach(c);
+            }
+            else
+            {
+                c.Name += "-Det";
+            }
+
+            batch.Add(c);
+        }
+
+        var allDetects = 0;
+        var entityDetects = 0;
+        context.ChangeTracker.DetectingAllChanges += (_, _) => allDetects++;
+        context.ChangeTracker.DetectingEntityChanges += (_, _) => entityDetects++;
+
+        await deferredRepo.UpdateRangeAsync(batch);
+
+        allDetects.Should().Be(0);
+        entityDetects.Should().Be(100);
+        context.ChangeTracker.AutoDetectChangesEnabled.Should().BeTrue();
     }
 }
