@@ -7,7 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Remove="Legacy/**" />
-    <PackageReference Include="OpenSpecification.EntityFrameworkCore" Version="10.3.0" />
+    <PackageReference Include="OpenSpecification.EntityFrameworkCore" Version="11.0.0" />
     <ProjectReference Include="Legacy/Legacy.csproj" />
   </ItemGroup>
 </Project>
