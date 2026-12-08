@@ -53,12 +53,140 @@ public class MissingSelectorTests
         """);
 
     [Fact]
+    public Task ReportsGroupByWithoutGroupedSelect() => VerifyAsync("""
+        public class GroupByOnly : Specification<Product, string> // OSPEC001
+        {
+            public GroupByOnly() => Query.GroupBy(p => p.Category);
+        }
+        public class GroupByHavingOrderTake : Specification<Product, string> // OSPEC001
+        {
+            public GroupByHavingOrderTake() => Query
+                .GroupBy(p => p.Category)
+                .Having(g => g.Count() > 1)
+                .OrderBy(g => g.Key)
+                .Take(5);
+        }
+        public class GroupByConditionalNoSelect : Specification<Product, string> // OSPEC001
+        {
+            public GroupByConditionalNoSelect(bool flag)
+            {
+                if (flag) Query.GroupBy(p => p.Category);
+            }
+        }
+        public class GroupByHelperNoSelect : Specification<Product, string> // OSPEC001
+        {
+            public GroupByHelperNoSelect() => Configure();
+            private void Configure() => Query.GroupBy(p => p.Category);
+        }
+        public class GroupByOtherSpecSelect : Specification<Product, string> // OSPEC001
+        {
+            public GroupByOtherSpecSelect()
+            {
+                Query.GroupBy(p => p.Category);
+                new Specification<Product, string>().Query.GroupBy(p => p.Category).Select(g => g.Key);
+            }
+        }
+        public class GroupByOtherSpecTwoArg : Specification<Product, string> // OSPEC001
+        {
+            public GroupByOtherSpecTwoArg()
+            {
+                Query.GroupBy(p => p.Category);
+                new Specification<Product, string>().Query.GroupBy(p => p.Category, g => g.Key);
+            }
+        }
+        public class GroupByLinqSelect : Specification<Product, string> // OSPEC001
+        {
+            public GroupByLinqSelect()
+            {
+                _ = new[] { 1, 2 }.Select(x => x.ToString()).ToList();
+                Query.GroupBy(p => p.Category);
+            }
+        }
+        public static class Inline
+        {
+            public static object Only() => Specification.For<Product, string>(q => q.GroupBy(p => p.Category)); // OSPEC001
+            public static object Having() => Specification.For<Product, string>(q => q.GroupBy(p => p.Category).Having(g => g.Count() > 1)); // OSPEC001
+            public static object OtherLambda() => Specification.For<Product, string>(q => // OSPEC001
+            {
+                q.GroupBy(p => p.Category);
+                _ = Specification.For<Product, string>(o => o.GroupBy(p => p.Category).Select(g => g.Key));
+            });
+        }
+        """);
+
+    [Fact]
+    public Task IgnoresValidGroupedSelectorsAndEscapingBuilders() => VerifyAsync("""
+        public static class GroupHelpers
+        {
+            public static void ProjectGroup(IGroupedSpecificationBuilder<Product, string, string> g) => g.Select(x => x.Key);
+            public static void Configure(Specification<Product, string> spec) => spec.Query.GroupBy(p => p.Category).Select(g => g.Key);
+        }
+        public class WithGroupBySelect : Specification<Product, string>
+        {
+            public WithGroupBySelect() => Query.GroupBy(p => p.Category).Select(g => g.Key);
+        }
+        public class WithGroupByHavingSelect : Specification<Product, string>
+        {
+            public WithGroupByHavingSelect() => Query.GroupBy(p => p.Category).Having(g => g.Count() > 0).OrderBy(g => g.Key).Select(g => g.Key);
+        }
+        public class WithGroupByTwoArg : Specification<Product, string>
+        {
+            public WithGroupByTwoArg() => Query.GroupBy(p => p.Category, g => g.Key);
+        }
+        public class WithGroupByConditionalSelect : Specification<Product, string>
+        {
+            public WithGroupByConditionalSelect(bool byCategory)
+            {
+                if (byCategory) Query.GroupBy(p => p.Category).Select(g => g.Key);
+                else Query.GroupBy(p => p.Name).Select(g => g.Key);
+            }
+        }
+        public class WithGroupByHelperSelect : Specification<Product, string>
+        {
+            public WithGroupByHelperSelect() => Configure();
+            private void Configure() => Query.GroupBy(p => p.Category).Select(g => g.Key);
+        }
+        public class WithGroupByEscaped : Specification<Product, string>
+        {
+            public WithGroupByEscaped() => GroupHelpers.ProjectGroup(Query.GroupBy(p => p.Category));
+        }
+        public class WithGroupByLocalSelect : Specification<Product, string>
+        {
+            public WithGroupByLocalSelect()
+            {
+                var g = Query.GroupBy(p => p.Category);
+                g.Select(x => x.Key);
+            }
+        }
+        public class WithGroupByEscapedThis : Specification<Product, string>
+        {
+            public WithGroupByEscapedThis() => GroupHelpers.Configure(this);
+        }
+        public abstract class AbstractGrouped : Specification<Product, string>
+        {
+            protected AbstractGrouped() => Query.GroupBy(p => p.Category);
+        }
+        public class DerivedGrouped : AbstractGrouped { }
+        public static class Inline
+        {
+            public static object GroupBySelect() => Specification.For<Product, string>(q => q.GroupBy(p => p.Category).Select(g => g.Key));
+            public static object GroupByTwoArg() => Specification.For<Product, string>(q => q.GroupBy(p => p.Category, g => g.Key));
+            public static object GroupByEscaped() => Specification.For<Product, string>(q => GroupHelpers.ProjectGroup(q.GroupBy(p => p.Category)));
+            public static object GroupByConditional(bool byCategory) => Specification.For<Product, string>(q =>
+            {
+                if (byCategory) q.GroupBy(p => p.Category).Select(g => g.Key);
+                else q.GroupBy(p => p.Name).Select(g => g.Key);
+            });
+        }
+        """);
+
+    [Fact]
     public async Task MessageNamesTheSpecificationAndTheFix()
     {
         var diagnostics = await AnalyzeAsync("public class NamesSpec : Specification<Product, string> { }");
 
         diagnostics.Should().ContainSingle().Which.GetMessage().Should().Be(
-            "Specification 'NamesSpec' projects to 'string' but never calls Select, SelectMany or GroupBy, so evaluating it throws SelectorNotFoundException. Add Query.Select(...), Query.SelectMany(...) or Query.GroupBy(...).");
+            "Specification 'NamesSpec' projects to 'string' but never calls Select, SelectMany or GroupBy(...).Select(...), so evaluating it throws SelectorNotFoundException. Add Query.Select(...), Query.SelectMany(...) or Query.GroupBy(...).Select(...).");
     }
 }
 
