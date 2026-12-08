@@ -1,3 +1,5 @@
+using Microsoft.EntityFrameworkCore.ChangeTracking;
+
 namespace OpenSpecification.EntityFrameworkCore;
 
 internal static class EntityUpdateHelper
@@ -51,18 +53,56 @@ internal static class EntityUpdateHelper
 
     internal static void StageUpdateRange<T>(DbContext dbContext, IReadOnlyList<T> entities) where T : class
     {
-        if (entities.Count > 1 && dbContext.ChangeTracker.AutoDetectChangesEnabled)
+        if (entities.Count == 0)
         {
-            dbContext.ChangeTracker.DetectChanges();
+            return;
+        }
+
+        if (!dbContext.ChangeTracker.AutoDetectChangesEnabled || entities.Count == 1)
+        {
+            for (var i = 0; i < entities.Count; i++)
+            {
+                StageUpdate(dbContext, entities[i]);
+            }
+
+            return;
+        }
+
+        var index = 0;
+        while (index < entities.Count)
+        {
+            EntityEntry<T>? singleTracked = null;
+            var runLength = 0;
+
             dbContext.ChangeTracker.AutoDetectChangesEnabled = false;
             try
             {
-                for (var i = 0; i < entities.Count; i++)
+                var first = dbContext.Entry(entities[index]);
+                if (first.State == EntityState.Detached)
                 {
-                    var entry = dbContext.Entry(entities[i]);
-                    if (entry.State == EntityState.Detached)
+                    first.State = EntityState.Modified;
+                    index++;
+                    while (index < entities.Count)
                     {
-                        entry.State = EntityState.Modified;
+                        var next = dbContext.Entry(entities[index]);
+                        if (next.State != EntityState.Detached)
+                        {
+                            break;
+                        }
+
+                        next.State = EntityState.Modified;
+                        index++;
+                    }
+                }
+                else
+                {
+                    singleTracked = first;
+                    runLength = 1;
+                    index++;
+                    while (index < entities.Count && dbContext.Entry(entities[index]).State != EntityState.Detached)
+                    {
+                        runLength++;
+                        index++;
                     }
                 }
             }
@@ -71,12 +111,17 @@ internal static class EntityUpdateHelper
                 dbContext.ChangeTracker.AutoDetectChangesEnabled = true;
             }
 
-            return;
-        }
-
-        for (var i = 0; i < entities.Count; i++)
-        {
-            StageUpdate(dbContext, entities[i]);
+            if (runLength == 1)
+            {
+                if (singleTracked!.State is EntityState.Unchanged or EntityState.Modified)
+                {
+                    singleTracked.DetectChanges();
+                }
+            }
+            else if (runLength > 1)
+            {
+                dbContext.ChangeTracker.DetectChanges();
+            }
         }
     }
 }
