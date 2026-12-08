@@ -2,6 +2,12 @@
 
 The notes for versions up to 9.3.1 are in [ardalis/Specification's GitHub Releases](https://github.com/ardalis/Specification/releases).
 
+## Unreleased
+
+### Other changes
+
+- Updated `OpenSpecification.Analyzers` rule `OSPEC001` so one-argument `GroupBy(keySelector)` without a grouped `Select(...)` reports `OSPEC001` (matching the runtime `SelectorNotFoundException`), while `GroupBy(...).Select(...)` and the two-argument `GroupBy(keySelector, resultSelector)` shorthand stay quiet, and updated `OSPEC001`'s diagnostic message to suggest `Query.GroupBy(...).Select(...)`. [#166](https://github.com/bandoyer/OpenSpecification/issues/166)
+
 ## 11.0.0 (2026-12-08)
 
 ### Breaking changes
