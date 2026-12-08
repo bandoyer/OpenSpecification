@@ -44,7 +44,7 @@ void CheckZeroResult<T>(string name, PagedResult<T> result, List<string> command
 {
     var p = result.Pagination;
     var ok = commands.Count == 1
-        && commands[0].Contains("COUNT(", StringComparison.OrdinalIgnoreCase)
+        && SqlChecks.IsOuterSelectCount(commands[0])
         && result.Items.Count == 0
         && p.Page == 1
         && p.PageSize == expectedPageSize
@@ -329,6 +329,63 @@ public sealed class ZeroCountContextFactory(DbContextOptions<ZeroCountContext> o
     public ZeroCountContext CreateDbContext() => new(options);
 }
 
+public static class SqlChecks
+{
+    public static bool IsOuterSelectCount(string sql)
+    {
+        var span = sql.AsSpan();
+        while (true)
+        {
+            span = span.TrimStart();
+            if (span.StartsWith("--", StringComparison.Ordinal))
+            {
+                var newline = span.IndexOf('\n');
+                if (newline < 0)
+                {
+                    return false;
+                }
+
+                span = span[(newline + 1)..];
+                continue;
+            }
+
+            if (span.StartsWith("/*", StringComparison.Ordinal))
+            {
+                var end = span.IndexOf("*/", StringComparison.Ordinal);
+                if (end < 0)
+                {
+                    return false;
+                }
+
+                span = span[(end + 2)..];
+                continue;
+            }
+
+            break;
+        }
+
+        if (!span.StartsWith("SELECT", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        span = span["SELECT".Length..];
+        if (span.IsEmpty || !char.IsWhiteSpace(span[0]))
+        {
+            return false;
+        }
+
+        span = span.TrimStart();
+        if (!span.StartsWith("COUNT", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        span = span["COUNT".Length..].TrimStart();
+        return span.StartsWith("(", StringComparison.Ordinal);
+    }
+}
+
 public sealed class SqlCaptureInterceptor : DbCommandInterceptor
 {
     public List<string> Commands { get; } = [];
@@ -372,7 +429,7 @@ public sealed class InsertAfterCountInterceptor(DbContextOptions<ZeroCountContex
 
     public override async ValueTask<DbDataReader> ReaderExecutedAsync(DbCommand command, CommandExecutedEventData eventData, DbDataReader result, CancellationToken cancellationToken = default)
     {
-        if (!_inserted && command.CommandText.Contains("COUNT(", StringComparison.OrdinalIgnoreCase))
+        if (!_inserted && SqlChecks.IsOuterSelectCount(command.CommandText))
         {
             _inserted = true;
             await using var other = new ZeroCountContext(insertOptions);
@@ -391,7 +448,7 @@ public sealed class InsertAfterCountInterceptor(DbContextOptions<ZeroCountContex
 
     public override async ValueTask<object?> ScalarExecutedAsync(DbCommand command, CommandExecutedEventData eventData, object? result, CancellationToken cancellationToken = default)
     {
-        if (!_inserted && command.CommandText.Contains("COUNT(", StringComparison.OrdinalIgnoreCase))
+        if (!_inserted && SqlChecks.IsOuterSelectCount(command.CommandText))
         {
             _inserted = true;
             await using var other = new ZeroCountContext(insertOptions);

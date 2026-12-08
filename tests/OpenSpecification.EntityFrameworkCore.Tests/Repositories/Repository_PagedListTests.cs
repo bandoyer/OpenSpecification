@@ -384,9 +384,63 @@ public class Repository_PagedListTests(TestFactory factory) : IntegrationTest(fa
     private static void AssertZeroCountSingleSql<T>(PagedResult<T> result, List<string> commands, int expectedPageSize)
     {
         commands.Should().ContainSingle();
-        commands[0].Should().ContainEquivalentOf("COUNT(");
+        IsOuterSelectCount(commands[0]).Should().BeTrue($"expected an outer SELECT COUNT(...) query, but got: {commands[0]}");
         result.Items.Should().BeEmpty();
         Details(result.Pagination).Should().Be(new Expected(1, expectedPageSize, 0, 1, false, false));
+    }
+
+    internal static bool IsOuterSelectCount(string sql)
+    {
+        var span = sql.AsSpan();
+        while (true)
+        {
+            span = span.TrimStart();
+            if (span.StartsWith("--", StringComparison.Ordinal))
+            {
+                var newline = span.IndexOf('\n');
+                if (newline < 0)
+                {
+                    return false;
+                }
+
+                span = span[(newline + 1)..];
+                continue;
+            }
+
+            if (span.StartsWith("/*", StringComparison.Ordinal))
+            {
+                var end = span.IndexOf("*/", StringComparison.Ordinal);
+                if (end < 0)
+                {
+                    return false;
+                }
+
+                span = span[(end + 2)..];
+                continue;
+            }
+
+            break;
+        }
+
+        if (!span.StartsWith("SELECT", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        span = span["SELECT".Length..];
+        if (span.IsEmpty || !char.IsWhiteSpace(span[0]))
+        {
+            return false;
+        }
+
+        span = span.TrimStart();
+        if (!span.StartsWith("COUNT", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        span = span["COUNT".Length..].TrimStart();
+        return span.StartsWith("(", StringComparison.Ordinal);
     }
 
     private sealed record CountryNameRecord(string? Name);
@@ -434,7 +488,7 @@ public class Repository_PagedListTests(TestFactory factory) : IntegrationTest(fa
 
         public override async ValueTask<DbDataReader> ReaderExecutedAsync(DbCommand command, CommandExecutedEventData eventData, DbDataReader result, CancellationToken cancellationToken = default)
         {
-            if (!_inserted && command.CommandText.Contains("COUNT(", StringComparison.OrdinalIgnoreCase))
+            if (!_inserted && IsOuterSelectCount(command.CommandText))
             {
                 _inserted = true;
                 await using var other = new TestDbContext(insertOptions);
@@ -453,7 +507,7 @@ public class Repository_PagedListTests(TestFactory factory) : IntegrationTest(fa
 
         public override async ValueTask<object?> ScalarExecutedAsync(DbCommand command, CommandExecutedEventData eventData, object? result, CancellationToken cancellationToken = default)
         {
-            if (!_inserted && command.CommandText.Contains("COUNT(", StringComparison.OrdinalIgnoreCase))
+            if (!_inserted && IsOuterSelectCount(command.CommandText))
             {
                 _inserted = true;
                 await using var other = new TestDbContext(insertOptions);
