@@ -43,3 +43,4 @@ post-projection-paging-and-guards-efcore	replace	post-projection-paging-and-guar
 aot-guards-distinct-inmemory-efcore	replace	aot-guards-distinct-inmemory/efcore	-	HEAD
 updaterange-detectchanges-efcore	replace	updaterange-detectchanges/efcore	-	HEAD
 oneormany-and-hotpath-allocs-efcore	replace	oneormany-and-hotpath-allocs/efcore	-	HEAD
+reimplemented-ispecification-members-efcore	replace	reimplemented-ispecification-members/efcore	-	HEAD
