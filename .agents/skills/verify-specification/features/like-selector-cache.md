@@ -36,7 +36,7 @@ Recipes:
 
   ```bash
   C=$(verify efcore-consumer "$T" "$(basename "$T")-like-selector-cache")
-  rm "${C:?}"/*.cs && cp "$S"/efcore/*.cs "$C/"
+  verify replace-sources "$C" "$S"/efcore/*.cs
   verify build "$C" 2>&1
   verify run "$C"
   ```

@@ -27,7 +27,7 @@ Preconditions:
 
   ```bash
   C=$(verify efcore-consumer "$T" "$(basename "$T")-postproc-update-net11")
-  rm "$C"/*.cs && cp "$S"/efcore/PostProcessingAndUpdateDriver.cs "$C/"
+  verify replace-sources "$C" "$S"/efcore/PostProcessingAndUpdateDriver.cs
   verify build "$C" 2>&1
   verify run "$C"
   ```
@@ -44,7 +44,7 @@ Preconditions:
 
   for fw in net10.0 net11.0; do
     CP=$(verify efcore-consumer --package --framework "$fw" "$T" "$(basename "$T")-postproc-update-pkg-$fw")
-    rm "$CP"/*.cs && cp "$S"/efcore/PostProcessingAndUpdateDriver.cs "$CP/"
+    verify replace-sources "$CP" "$S"/efcore/PostProcessingAndUpdateDriver.cs
     verify build "$CP" 2>&1
     verify run "$CP"
   done

@@ -27,7 +27,7 @@ Preconditions:
   ```bash
   for fw in net10.0 net11.0; do
     C=$(verify efcore-consumer --framework "$fw" "$T" "$(basename "$T")-named-filters-$fw")
-    rm "$C"/*.cs && cp "$S"/efcore/*.cs "$C/"
+    verify replace-sources "$C" "$S"/efcore/*.cs
     verify build "$C" 2>&1
     verify run "$C"
   done

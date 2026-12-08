@@ -31,7 +31,7 @@ Preconditions:
 
   ```bash
   C=$(verify efcore-consumer "$T" "$(basename "$T")-paged-efcore")
-  rm "$C"/*.cs && cp "$S"/efcore/*.cs "$C/"
+  verify replace-sources "$C" "$S"/efcore/*.cs
   sed -i 's|\(<PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer"[^>]*/>\)|\1\n    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />|' "$C/Consumer.csproj"
   verify build "$C" 2>&1
   verify run "$C"
@@ -62,7 +62,7 @@ Preconditions:
 
   ```bash
   C=$(verify efcore-consumer "$T" "$(basename "$T")-paged-inmemory")
-  rm "$C"/*.cs && cp "$S"/inmemory/*.cs "$C/"
+  verify replace-sources "$C" "$S"/inmemory/*.cs
   sed -i -e '/Microsoft\.EntityFrameworkCore\.SqlServer/d' -e 's|OpenSpecification\.EntityFrameworkCore/OpenSpecification\.EntityFrameworkCore\.csproj|OpenSpecification/OpenSpecification.csproj|' "$C/Consumer.csproj"
   verify build "$C" 2>&1
   verify run "$C"

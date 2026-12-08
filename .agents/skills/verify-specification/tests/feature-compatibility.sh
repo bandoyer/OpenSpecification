@@ -111,11 +111,6 @@ prepare_consumer() {
         TEMPLATE_SNAPSHOT["$key"]=$snap
     else
         c=${CONSUMER_CACHE["$key"]}
-        snap=${TEMPLATE_SNAPSHOT["$key"]}
-        rm -f "$c"/*.cs
-        if [[ $mode == overlay ]]; then
-            cp "$snap"/*.cs "$c/"
-        fi
     fi
     printf '%s\n' "$c"
 }
@@ -138,23 +133,30 @@ for row in "${ROWS[@]}"; do
             continue
         fi
 
-        if [[ $mode == replace ]]; then
-            rm -f "$c"/*.cs
+        # The consumer's code goes through `verify replace-sources`: replace mode takes the listed paths alone, and
+        # overlay mode takes them beside the template's files from the snapshot.
+        sources=()
+        if [[ $mode == overlay ]]; then
+            # prepare_consumer runs in a subshell, so its caches don't reach here; the snapshot's path is fixed.
+            sources+=("$SCRATCH/snap-$(printf '%s' "${ref}|${mode}|${packages}" | tr -c 'A-Za-z0-9._-' '-')"/*.cs)
         fi
-
         copy_ok=1
         for p in "${path_list[@]}"; do
             src="$SOURCE_DIR/$p"
             if [[ -d $src ]]; then
-                cp "$src"/*.cs "$c/" || copy_ok=0
+                sources+=("$src"/*.cs)
             elif [[ -f $src ]]; then
-                cp "$src" "$c/" || copy_ok=0
+                sources+=("$src")
             else
                 fail "$case_label: missing path $src"
                 copy_ok=0
             fi
         done
         [[ $copy_ok -eq 1 ]] || continue
+        if ! out=$("$V" replace-sources "$c" "${sources[@]}" 2>&1); then
+            fail "$case_label: replace-sources failed: ${out//$'\n'/ | }"
+            continue
+        fi
 
         if out=$("$V" build "$c" 2>&1); then
             bad_probes=$(grep '^probe ' <<<"$out" | grep -vE '^probe [^ ]+ \([^)]+\): got (.*); an annotated provider gives \1$' || true)

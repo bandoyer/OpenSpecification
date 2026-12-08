@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Locks the verify helper's guards. Cleanup, each command that writes into a folder, and the docs-example helpers refuse a decoy outside the
 # scratch root, a path that climbs out with .., a folder inside a scratch item, and a link out of the scratch root,
-# while cleanup of an item the helper made still succeeds. The [pr] suite in skillflow.toml runs it.
+# while cleanup of an item the helper made still succeeds. It also rejects a raw deletion of a consumer's .cs files in
+# the recipes and consumer helpers, which must go through `verify replace-sources`. The [pr] suite in skillflow.toml runs it.
 # Usage: guards.sh [<helper>], where the helper defaults to ../bin/verify; prints one line per case, exits 1 on a failure.
 set -uo pipefail
 
@@ -56,6 +57,18 @@ refuses() {
         pass "$case"
     fi
 }
+
+# Recipes and consumer helpers replace a consumer's code only through `verify replace-sources`, whose checks a raw
+# `rm "$C"/*.cs` skips: a mistyped or empty variable then deletes another folder's files. This scan rejects a raw
+# deletion of .cs files in the feature recipes, the docs-example helpers, and the test scripts that drive consumers.
+SKILL_ROOT=$(cd "$HERE/.." && pwd)
+raw=$(cd "$SKILL_ROOT" && grep -nE '(^|[;&|({[:space:]])rm[[:space:]][^#]*\.cs\b|find[[:space:]][^#]*\.cs[^#]*-delete' \
+    features/*.md ./*/docs-example.sh tests/feature-compatibility.sh tests/compile-fail.sh 2>/dev/null)
+if [[ -z $raw ]]; then
+    pass "recipes and consumer helpers replace consumer code only through verify replace-sources"
+else
+    fail "raw .cs deletion outside verify replace-sources; use \`verify replace-sources \"\$C\" <file.cs>...\`: ${raw//$'\n'/ | }"
+fi
 
 TREE=$("$V" tree HEAD)
 if [[ -n $TREE && -d $TREE/src ]]; then pass "tree exports HEAD to $TREE"; else echo "FAIL: verify tree HEAD made no tree"; exit 1; fi

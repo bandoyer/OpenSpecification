@@ -30,7 +30,7 @@ Preconditions:
   ```bash
   for fw in net11.0 net10.0; do
     C=$(verify efcore-consumer --framework "$fw" "$T" "$(basename "$T")-typed-ordering-$fw")
-    rm "$C"/*.cs && cp "$S"/efcore/TypedOrderingDriver.cs "$C/"
+    verify replace-sources "$C" "$S"/efcore/TypedOrderingDriver.cs
     verify build "$C" 2>&1
     verify run "$C"
   done
@@ -43,7 +43,7 @@ Preconditions:
   ```bash
   for tree in "$B" "$T"; do
     C=$(verify efcore-consumer "$tree" "$(basename "$tree")-order-sql-probe")
-    rm "$C"/*.cs && cp "$S"/baseline/OrderSqlProbe.cs "$C/"
+    verify replace-sources "$C" "$S"/baseline/OrderSqlProbe.cs
     verify build "$C" 2>&1
     verify run "$C" > "probe-$(basename "$tree").txt"
   done

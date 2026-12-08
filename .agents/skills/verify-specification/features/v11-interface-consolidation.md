@@ -37,7 +37,7 @@ Recipes:
   ```bash
   for fw in net11.0 net10.0; do
     C=$(verify efcore-consumer --framework "$fw" "$T" "$(basename "$T")-interface-consolidation-$fw")
-    rm "$C"/*.cs && cp "$S"/efcore/*.cs "$C/"
+    verify replace-sources "$C" "$S"/efcore/*.cs
     verify build "$C" 2>&1
     verify run "$C"
   done
@@ -50,7 +50,7 @@ Recipes:
   ```bash
   for tree in "$B" "$T"; do
     C=$(verify efcore-consumer "$tree" "$(basename "$tree")-interface-consolidation-baseline")
-    rm "$C"/*.cs && cp "$S"/baseline/*.cs "$C/"
+    verify replace-sources "$C" "$S"/baseline/*.cs
     verify build "$C" 2>&1
     verify run "$C" > "$(basename "$tree")-baseline.txt"
   done
