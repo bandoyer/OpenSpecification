@@ -28,13 +28,16 @@ internal static class PagingExtensions
         {
             GroupByHelper.Validate(specification, plan);
 
-            if (plan.Skip > 0 || plan.Take >= 0)
+            if (plan.Skip > 0 || plan.Take >= 0 || specification.ResultSkip > 0 || specification.ResultTake >= 0)
                 throw SpecificationErrors.PagedWithSkipOrTake(specification);
 
             return;
         }
 
-        ResultOrderHelper.ValidateNonGroupedProjection(specification);
+        if (specification.Skip >= 0 || specification.Take >= 0 || specification.ResultSkip > 0 || specification.ResultTake >= 0)
+        {
+            ResultOrderHelper.ValidateNonGroupedProjection(specification);
+        }
 
         if (specification.Skip > 0 || specification.Take >= 0 || specification.ResultSkip > 0 || specification.ResultTake >= 0)
             throw SpecificationErrors.PagedWithSkipOrTake(specification);

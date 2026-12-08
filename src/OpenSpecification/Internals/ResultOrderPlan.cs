@@ -72,17 +72,14 @@ internal static class ResultOrderHelper
     {
         var isDistinct = DistinctEvaluator.IsDistinctSpecification(specification);
 
-        if (HasEntityOrdering(specification))
+        if ((isDistinct || hasResultOrdering) && HasEntityOrdering(specification))
         {
             if (isDistinct)
             {
                 throw SpecificationErrors.NotSupported(specification, "orders entities before a distinct projection", "Remove OrderBy from the specification.");
             }
 
-            if (hasResultOrdering)
-            {
-                throw SpecificationErrors.NotSupported(specification, "combines entity OrderBy with post-projection OrderBy", "Remove either entity OrderBy or post-projection OrderBy from the specification.");
-            }
+            throw SpecificationErrors.NotSupported(specification, "combines entity OrderBy with post-projection OrderBy", "Remove either entity OrderBy or post-projection OrderBy from the specification.");
         }
 
         if (HasEntityPaging(specification))
@@ -106,25 +103,39 @@ internal static class ResultOrderHelper
 
     internal static void ValidateNonGroupedProjection<T, TResult>(ISpecification<T, TResult> specification)
     {
-        var hasEntityOrdering = HasEntityOrdering(specification);
-        var hasEntityPaging = HasEntityPaging(specification);
-        if (!hasEntityOrdering && !hasEntityPaging)
-        {
-            return;
-        }
-
         var isDistinct = DistinctEvaluator.IsDistinctSpecification(specification);
-        if (hasEntityOrdering && isDistinct)
+        var hasEntityPaging = HasEntityPaging(specification);
+
+        if (isDistinct)
         {
-            throw SpecificationErrors.NotSupported(specification, "orders entities before a distinct projection", "Remove OrderBy from the specification.");
+            if (HasEntityOrdering(specification))
+            {
+                throw SpecificationErrors.NotSupported(specification, "orders entities before a distinct projection", "Remove OrderBy from the specification.");
+            }
+
+            if (hasEntityPaging)
+            {
+                throw SpecificationErrors.NotSupported(specification, "applies entity Skip or Take before a distinct projection", "Move Skip and Take after Select(...).Distinct() or SelectMany(...).Distinct().");
+            }
         }
 
-        if (hasEntityPaging && isDistinct)
+        if (hasEntityPaging)
         {
-            throw SpecificationErrors.NotSupported(specification, "applies entity Skip or Take before a distinct projection", "Move Skip and Take after Select(...).Distinct() or SelectMany(...).Distinct().");
+            if (HasOrdering(specification))
+            {
+                throw SpecificationErrors.NotSupported(specification, "applies entity Skip or Take before post-projection OrderBy", "Move Skip and Take after Select(...).OrderBy(...) or SelectMany(...).OrderBy(...).");
+            }
+
+            if (HasResultPaging(specification))
+            {
+                throw SpecificationErrors.NotSupported(specification, "combines entity Skip or Take with post-projection Skip or Take", "Use either entity Skip/Take before Select/SelectMany or post-projection Skip/Take after it, not both.");
+            }
         }
 
-        ValidateNonGroupedProjection(specification, HasOrdering(specification));
+        if (!isDistinct && !hasEntityPaging && HasOrdering(specification) && HasEntityOrdering(specification))
+        {
+            throw SpecificationErrors.NotSupported(specification, "combines entity OrderBy with post-projection OrderBy", "Remove either entity OrderBy or post-projection OrderBy from the specification.");
+        }
     }
 
     internal static IQueryable<TResult> Apply<TResult>(IQueryable<TResult> source, OneOrMany<OrderExpressionInfo<TResult>> steps, object specification)

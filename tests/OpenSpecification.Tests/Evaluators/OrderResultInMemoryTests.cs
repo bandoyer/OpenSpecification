@@ -236,4 +236,57 @@ public class OrderResultInMemoryTests
         FluentActions.Invoking(() => entityTakeResultOrder.Evaluate(SampleStores).ToList())
             .Should().Throw<NotSupportedException>().WithMessage("*entity Skip or Take before post-projection OrderBy*");
     }
+
+    private sealed class SinglePassEntityOrderProjectedSpec(int resultTake) : ISpecification<Store, string>
+    {
+        private readonly Queue<OrderExpressionInfo<Store>> _orders =
+            new([OrderExpressionInfo<Store>.Create(s => s.Id, OrderTypeEnum.OrderByDescending)]);
+
+        public Expression<Func<Store, string>>? Selector => s => s.Name;
+        public Expression<Func<Store, IEnumerable<string>>>? SelectorMany => null;
+        public Func<IEnumerable<string>, IEnumerable<string>>? PostProcessingAction => null;
+        Func<IEnumerable<Store>, IEnumerable<Store>>? ISpecification<Store>.PostProcessingAction => null;
+        public IEnumerable<OrderExpressionInfo<string>> ResultOrderExpressions => [];
+        public int ResultSkip => -1;
+        public int ResultTake => resultTake;
+        public bool IsGrouped => false;
+        public Dictionary<string, object> Items { get; } = [];
+        public IEnumerable<WhereExpressionInfo<Store>> WhereExpressions => [];
+        public IEnumerable<OrderExpressionInfo<Store>> OrderExpressions => ReadOrders();
+        public IEnumerable<IncludeExpressionInfo<Store>> IncludeExpressions => [];
+        public IEnumerable<string> IncludeStrings => [];
+        public IEnumerable<SearchExpressionInfo<Store>> SearchCriterias => [];
+        public int Take => -1;
+        public int Skip => -1;
+        public IEnumerable<string> QueryTags => [];
+        public bool AsTracking => false;
+        public bool AsNoTracking => false;
+        public bool AsSplitQuery => false;
+        public bool AsNoTrackingWithIdentityResolution => false;
+        public bool IgnoreQueryFilters => false;
+        public bool IgnoreAutoIncludes => false;
+        public IEnumerable<string> IgnoredQueryFilters => [];
+        public bool IsDistinct => false;
+        public IEnumerable<string> Evaluate(IEnumerable<Store> entities) => InMemorySpecificationEvaluator.Default.Evaluate(entities, this);
+        IEnumerable<Store> ISpecification<Store>.Evaluate(IEnumerable<Store> entities) => InMemorySpecificationEvaluator.Default.Evaluate(entities, (ISpecification<Store>)this);
+        public bool IsSatisfiedBy(Store entity) => true;
+        public OpenSpecification.Paging.PagedResult<string> EvaluatePaged(IEnumerable<Store> entities, OpenSpecification.Paging.IPagingFilter filter) => InMemorySpecificationEvaluator.Default.EvaluatePaged(entities, this, filter);
+        public OpenSpecification.Paging.PagedResult<string> EvaluatePaged(IEnumerable<Store> entities, OpenSpecification.Paging.IPagingFilter filter, OpenSpecification.Paging.PaginationSettings settings) => InMemorySpecificationEvaluator.Default.EvaluatePaged(entities, this, filter, settings);
+        OpenSpecification.Paging.PagedResult<Store> ISpecification<Store>.EvaluatePaged(IEnumerable<Store> entities, OpenSpecification.Paging.IPagingFilter filter) => InMemorySpecificationEvaluator.Default.EvaluatePaged(entities, (ISpecification<Store>)this, filter);
+        OpenSpecification.Paging.PagedResult<Store> ISpecification<Store>.EvaluatePaged(IEnumerable<Store> entities, OpenSpecification.Paging.IPagingFilter filter, OpenSpecification.Paging.PaginationSettings settings) => InMemorySpecificationEvaluator.Default.EvaluatePaged(entities, (ISpecification<Store>)this, filter, settings);
+
+        private IEnumerable<OrderExpressionInfo<Store>> ReadOrders()
+        {
+            while (_orders.TryDequeue(out var step)) yield return step;
+        }
+    }
+
+    [Fact]
+    public void CustomSinglePassEntityOrder_IsNotConsumedByValidationBeforePostProjectionPaging()
+    {
+        var spec = new SinglePassEntityOrderProjectedSpec(resultTake: 1);
+
+        // Highest Id in SampleStores is Id=5 ("B-2").
+        spec.Evaluate(SampleStores).Should().Equal("B-2");
+    }
 }

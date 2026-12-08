@@ -179,4 +179,31 @@ public class SpecificationExtensionsTests
             .Should().Throw<NotSupportedException>()
             .WithMessage("*combines entity Skip or Take with post-projection Skip or Take*");
     }
+
+    private sealed class ReimplementedResultPagingSpec : Specification<Person, string>, ISpecification<Person, string>
+    {
+        public ReimplementedResultPagingSpec() => Query.Select(x => x.Name);
+
+        int ISpecification<Person, string>.ResultSkip => 1;
+        int ISpecification<Person, string>.ResultTake => 0;
+    }
+
+    [Fact]
+    public void WithProjectionOf_CopiesExplicitlyReimplementedResultSkipAndResultTake()
+    {
+        List<Person> people =
+        [
+            new(1, "A", ["a1"], new(1, "S1")),
+            new(2, "B", ["b1"], new(2, "S2")),
+        ];
+
+        var projection = new ReimplementedResultPagingSpec();
+        var composed = new Specification<Person>().WithProjectionOf(projection);
+
+        composed.ResultSkip.Should().Be(1);
+        composed.ResultTake.Should().Be(0);
+        composed.Evaluate(people).Should().BeEmpty();
+        FluentActions.Invoking(() => composed.Query.Select(x => x.Name).Skip(2)).Should().Throw<DuplicateSkipException>();
+        FluentActions.Invoking(() => composed.Query.Select(x => x.Name).Take(2)).Should().Throw<DuplicateTakeException>();
+    }
 }

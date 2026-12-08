@@ -68,10 +68,13 @@ public class Specification<T, TResult> : Specification<T>, ISpecification<T, TRe
 
     internal void CopyResultPagingFrom(Specification<T, TResult> source)
     {
-        _hasResultSkip = source._hasResultSkip;
-        ResultSkip = source.ResultSkip;
-        _hasResultTake = source._hasResultTake;
-        ResultTake = source.ResultTake;
+        ISpecification<T, TResult> sourceInterface = source;
+        var resultSkip = sourceInterface.ResultSkip;
+        var resultTake = sourceInterface.ResultTake;
+        _hasResultSkip = source._hasResultSkip || resultSkip >= 0;
+        ResultSkip = resultSkip;
+        _hasResultTake = source._hasResultTake || resultTake >= 0;
+        ResultTake = resultTake;
     }
 
     /// <inheritdoc/>
@@ -81,31 +84,7 @@ public class Specification<T, TResult> : Specification<T>, ISpecification<T, TRe
 
     internal OneOrMany<OrderExpressionInfo<TResult>> OneOrManyResultOrderSteps => _resultOrderSteps;
 
-    internal bool HasResultOrdering
-    {
-        get
-        {
-            if (_resultOrderSteps.SingleOrDefault is { } single)
-            {
-                return single.IsPrimary;
-            }
-
-            if (_resultOrderSteps.IsEmpty)
-            {
-                return false;
-            }
-
-            foreach (var step in _resultOrderSteps.List)
-            {
-                if (step.IsPrimary)
-                {
-                    return true;
-                }
-            }
-
-            return false;
-        }
-    }
+    internal bool HasResultOrdering => ResultOrderHelper.HasPrimary(_resultOrderSteps);
 
     internal void AddResultOrderStep<TOrderKey>(Expression<Func<TResult, TOrderKey>> keySelector, OrderTypeEnum orderType)
     {

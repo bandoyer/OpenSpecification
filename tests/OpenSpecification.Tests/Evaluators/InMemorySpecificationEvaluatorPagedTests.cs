@@ -429,6 +429,18 @@ public class InMemorySpecificationEvaluatorPagedTests
         resultSkipZero.Query.Select(x => x.FirstName).Skip(0);
         var okResult = resultSkipZero.EvaluatePaged([new(1, "A", "xy", "G1"), new(2, "B", "xy", "G2")], filter);
         okResult.Items.Should().Equal("A", "B");
+
+        var groupedWithInterfaceResultTakeZero = new GroupedWithExplicitResultTakeZeroSpec();
+        var unenumeratedSource = new SinglePassEnumerable<Customer>([new(1, "A", "xy", "G1")]);
+        FluentActions.Invoking(() => groupedWithInterfaceResultTakeZero.EvaluatePaged(unenumeratedSource, filter))
+            .Should().Throw<ArgumentException>().WithParameterName("specification");
+        unenumeratedSource.EnumerationCount.Should().Be(0);
+    }
+
+    private sealed class GroupedWithExplicitResultTakeZeroSpec : Specification<Customer, string>, ISpecification<Customer, string>
+    {
+        public GroupedWithExplicitResultTakeZeroSpec() => Query.GroupBy(x => x.Group).Select(g => g.Key);
+        int ISpecification<Customer, string>.ResultTake => 0;
     }
 
     [Fact]
