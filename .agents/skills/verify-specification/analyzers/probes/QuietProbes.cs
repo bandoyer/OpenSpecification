@@ -60,10 +60,41 @@ public class Grouped : Specification<Product, string>
 {
     public Grouped()
     {
-        Query.OrderBy(p => p.Price);
         Query.GroupBy(p => p.Category).Select(g => g.Key).Distinct().OrderBy(k => k); // PROBE quiet-grouped: none
     }
 }
+
+public class EarlyReturnGuard : Specification<Product>
+{
+    public EarlyReturnGuard(bool limited)
+    {
+        if (!limited) return;
+        Query.Take(10);
+    }
+}
+
+public class SkipZeroSpec : Specification<Product>
+{
+    public SkipZeroSpec() => Query.Skip(0);
+}
+
+public class QuietGroupTake : Specification<Product, string>
+{
+    public QuietGroupTake() => Query.GroupBy(p => p.Category).Take(2).Select(g => g.Key);
+}
+
+public class QuietProjectedTake : Specification<Product, string>
+{
+    public QuietProjectedTake() => Query.Select(p => p.Name).Take(3);
+}
+
+public class MixedQuietBase : Specification<Product>
+{
+    public MixedQuietBase() => Query.Take(10);
+    public MixedQuietBase(bool _) { }
+}
+
+public class PrimarySafeDerived(bool ok) : MixedQuietBase(ok);
 
 public class GroupedTwoArg : Specification<Product, string> // PROBE quiet-grouped-two-arg: none
 {
@@ -108,6 +139,17 @@ public static class QuietProbes
         await repository.PagedListAsync(Specification.For<Product>(q => q.Take(5, flag)), Filters.FirstPage); // PROBE quiet-paged-conditional: none
         await memory.CountAsync(new CheapProducts()); // PROBE quiet-count: none
         await repository.PagedListAsync(new ConstantCondition(), Filters.FirstPage); // PROBE quiet-constant-condition: none
+        await repository.PagedListAsync(new EarlyReturnGuard(flag), Filters.FirstPage); // PROBE quiet-early-return: none
+        await repository.PagedListAsync(new SkipZeroSpec(), Filters.FirstPage); // PROBE quiet-skip-zero: none
+        await repository.PagedListAsync(new PrimarySafeDerived(flag), Filters.FirstPage); // PROBE quiet-primary-safe: none
+        ISpecification<Product> upcastGroup = new QuietGroupTake();
+        await repository.PagedListAsync(upcastGroup, Filters.FirstPage); // PROBE quiet-upcast-group-paged: none
+        ((ISpecification<Product>)new QuietGroupTake()).EvaluatePaged(products, Filters.FirstPage); // PROBE quiet-upcast-group-eval: none
+        ISpecification<Product> upcastProjected = new QuietProjectedTake();
+        await repository.PagedListAsync(upcastProjected, Filters.FirstPage); // PROBE quiet-upcast-projected-paged: none
+        var reassigned = Specification.For<Product>(q => q.Take(5));
+        if (flag) reassigned = Specification.For<Product>(q => q.Where(p => p.Price > 0));
+        await repository.PagedListAsync(reassigned, Filters.FirstPage); // PROBE quiet-reassigned-local: none
         _ = new CheapProducts().Evaluate(products);
     }
 }
