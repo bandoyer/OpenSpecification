@@ -263,9 +263,139 @@ public class EntityOrderWithProjectionOrderTests
         }
         public class Grouped : Specification<Product, string>
         {
-            public Grouped() { Query.OrderBy(p => p.Price); Query.GroupBy(p => p.Category).Select(g => g.Key).Distinct(); }
+            public Grouped() => Query.GroupBy(p => p.Category).Select(g => g.Key).Distinct().OrderBy(k => k);
+        }
+        public class GroupOrderOnly : Specification<Product, string>
+        {
+            public GroupOrderOnly() => Query.GroupBy(p => p.Category).OrderBy(g => g.Key).ThenBy(g => g.Count()).Select(g => g.Key);
+        }
+        public class ConditionalGroupBy : Specification<Product, string>
+        {
+            public ConditionalGroupBy(bool grouped)
+            {
+                if (grouped) Query.GroupBy(p => p.Category).Select(g => g.Key);
+                else { Query.OrderBy(p => p.Price); Query.Select(p => p.Name); }
+            }
+        }
+        public class GroupSkipAndTake : Specification<Product, string>
+        {
+            public GroupSkipAndTake() => Query.GroupBy(p => p.Category).Skip(1).Take(5).Select(g => g.Key);
+        }
+        public class GroupedResultSkipAndTake : Specification<Product, string>
+        {
+            public GroupedResultSkipAndTake() => Query.GroupBy(p => p.Category).Select(g => g.Key).Skip(1).Take(5);
         }
         """);
+
+    [Fact]
+    public Task ReportsGroupByOrderingAndPagingConflicts() => VerifyAsync("""
+        public class EntityOrderBeforeGroupBy : Specification<Product, string>
+        {
+            public EntityOrderBeforeGroupBy()
+            {
+                Query.OrderBy(p => p.Price); // OSPEC002
+                Query.GroupBy(p => p.Category).Select(g => g.Key);
+            }
+        }
+        public class EntitySkipBeforeGroupBy : Specification<Product, string>
+        {
+            public EntitySkipBeforeGroupBy()
+            {
+                Query.Skip(0); // OSPEC002
+                Query.GroupBy(p => p.Category).Select(g => g.Key);
+            }
+        }
+        public class EntityTakeBeforeGroupBy : Specification<Product, string>
+        {
+            public EntityTakeBeforeGroupBy()
+            {
+                Query.Take(5); // OSPEC002
+                Query.GroupBy(p => p.Category, g => g.Key);
+            }
+        }
+        public class GroupOrderWithDistinct : Specification<Product, string>
+        {
+            public GroupOrderWithDistinct()
+            {
+                Query.GroupBy(p => p.Category)
+                    .OrderBy(g => g.Key) // OSPEC002
+                    .Select(g => g.Key)
+                    .Distinct();
+            }
+        }
+        public class PreDistinctWithGroupOrder : Specification<Product, string>
+        {
+            public PreDistinctWithGroupOrder()
+            {
+                Query.Distinct();
+                Query.GroupBy(p => p.Category)
+                    .OrderByDescending(g => g.Key) // OSPEC002
+                    .Select(g => g.Key);
+            }
+        }
+        public class GroupOrderWithPostSelectOrder : Specification<Product, string>
+        {
+            public GroupOrderWithPostSelectOrder()
+            {
+                Query.GroupBy(p => p.Category)
+                    .OrderBy(g => g.Key) // OSPEC002
+                    .Select(g => g.Key)
+                    .OrderBy(k => k);
+            }
+        }
+        public static class Inline
+        {
+            public static object GroupedConflict() => Specification.For<Product, string>(q =>
+            {
+                q.OrderBy(p => p.Price); // OSPEC002
+                q.GroupBy(p => p.Category).Select(g => g.Key);
+            });
+        }
+        """);
+
+    [Fact]
+    public Task ReportsChainedConstructorOrderAndGroupConflictsWithoutReReportingBase() => VerifyAsync("""
+        public abstract class BaseOrder : Specification<Product, string>
+        {
+            protected BaseOrder() => Query.OrderBy(p => p.Price);
+        }
+        public class DerivedDistinct : BaseOrder
+        {
+            public DerivedDistinct() => Query.Select(p => p.Name).Distinct(); // OSPEC002
+        }
+        public class DerivedGroupBy : BaseOrder
+        {
+            public DerivedGroupBy() => Query.GroupBy(p => p.Category).Select(g => g.Key); // OSPEC002
+        }
+        public class ThisChained : Specification<Product, string>
+        {
+            public ThisChained() => Query.Skip(2);
+            public ThisChained(bool _) : this() => Query.GroupBy(p => p.Category).Select(g => g.Key); // OSPEC002
+        }
+        public class BaseAlreadyBroken : Specification<Product, string>
+        {
+            public BaseAlreadyBroken()
+            {
+                Query.OrderBy(p => p.Price); // OSPEC002
+                Query.Select(p => p.Name).Distinct();
+            }
+        }
+        public class DerivedDoesNotRepeatBaseConflict : BaseAlreadyBroken
+        {
+            public DerivedDoesNotRepeatBaseConflict() => Query.Where(p => p.Price > 0);
+        }
+        """);
+
+    [Fact]
+    public async Task GroupByConflictMessageNamesTheProblemAndFix()
+    {
+        var diagnostics = await AnalyzeAsync("""
+            public class S : Specification<Product, string> { public S() { Query.GroupBy(p => p.Category).OrderBy(g => g.Key).Select(g => g.Key).OrderBy(k => k); } }
+            """);
+
+        diagnostics.Should().ContainSingle().Which.GetMessage().Should().Be(
+            "Specification 'S' combines group OrderBy with post-select OrderBy, so evaluating it throws NotSupportedException. Keep either group OrderBy or post-select OrderBy.");
+    }
 
     [Fact]
     public async Task MessageNamesBothCallsAndTheFix()
@@ -532,6 +662,74 @@ public class ConcurrentSelectorsTests
             });
         }
         """);
+
+    [Fact]
+    public Task ReportsGroupByWithSelectOrSelectManyAndChainedConstructors() => VerifyAsync("""
+        public class GroupByAndSelect : Specification<Product, string>
+        {
+            public GroupByAndSelect()
+            {
+                Query.GroupBy(p => p.Category).Select(g => g.Key);
+                Query.Select(p => p.Name); // OSPEC006
+            }
+        }
+        public class SelectManyAndGroupBy : Specification<Product, string>
+        {
+            public SelectManyAndGroupBy()
+            {
+                Query.SelectMany(p => p.Tags);
+                Query.GroupBy(p => p.Category, g => g.Key); // OSPEC006
+            }
+        }
+        public class BaseSelect : Specification<Product, string>
+        {
+            public BaseSelect() => Query.Select(p => p.Name);
+        }
+        public class DerivedSelectMany : BaseSelect
+        {
+            public DerivedSelectMany() => Query.SelectMany(p => p.Tags); // OSPEC006
+        }
+        public class DerivedGroupBy : BaseSelect
+        {
+            public DerivedGroupBy() => Query.GroupBy(p => p.Category).Select(g => g.Key); // OSPEC006
+        }
+        public class ThisChainedSelectors : Specification<Product, string>
+        {
+            public ThisChainedSelectors() => Query.Select(p => p.Name);
+            public ThisChainedSelectors(int _) : this() => Query.SelectMany(p => p.Tags); // OSPEC006
+        }
+        public class BaseAlreadyBoth : Specification<Product, string>
+        {
+            public BaseAlreadyBoth()
+            {
+                Query.Select(p => p.Name);
+                Query.SelectMany(p => p.Tags); // OSPEC006
+            }
+        }
+        public class DerivedDoesNotRepeatBaseBoth : BaseAlreadyBoth
+        {
+            public DerivedDoesNotRepeatBaseBoth() => Query.Where(p => p.Price > 0);
+        }
+        public static class Inline
+        {
+            public static object GroupAndSelect() => Specification.For<Product, string>(q =>
+            {
+                q.Select(p => p.Name);
+                q.GroupBy(p => p.Category).Select(g => g.Key); // OSPEC006
+            });
+        }
+        """);
+
+    [Fact]
+    public async Task MessageNamesBothSelectors()
+    {
+        var diagnostics = await AnalyzeAsync("""
+            public class S : Specification<Product, string> { public S() { Query.GroupBy(p => p.Category).Select(g => g.Key); Query.Select(p => p.Name); } }
+            """);
+
+        diagnostics.Should().ContainSingle().Which.GetMessage().Should().Be(
+            "Specification 'S' calls both GroupBy and Select, so evaluating it throws ConcurrentSelectorsException. Keep one selector.");
+    }
 }
 
 public class DescriptorTests
@@ -556,31 +754,148 @@ public class ReviewEdgeTests
         public class Guarded : Specification<Product> { public Guarded(bool limited) { if (!limited) return; Query.Take(10); } }
         public class Duplicate : Specification<Product> { public Duplicate(bool again) { Query.Take(2); if (!again) return; Query.Take(3); } }
         public class Thrown : Specification<Product> { public Thrown(bool ok) { if (!ok) throw new ArgumentException(); Query.Skip(1); } }
+        public class CoalesceThrown : Specification<Product, string>
+        {
+            public CoalesceThrown(string? name)
+            {
+                _ = name ?? throw new ArgumentNullException(nameof(name));
+                Query.OrderBy(p => p.Price); // OSPEC002
+                Query.Select(p => p.Name).Distinct();
+            }
+        }
+        public class GuardedDup : Specification<Product>
+        {
+            public GuardedDup(int take)
+            {
+                if (take <= 0) throw new ArgumentOutOfRangeException(nameof(take));
+                Query.Take(take);
+                Query.Take(take); // OSPEC005
+            }
+        }
+        public class GuardedBothSelectors : Specification<Product, string>
+        {
+            public GuardedBothSelectors(bool ok)
+            {
+                if (!ok) throw new ArgumentException();
+                Query.Select(p => p.Name);
+                Query.SelectMany(p => p.Tags); // OSPEC006
+            }
+        }
+        public class GuardedPost : Specification<Product>
+        {
+            public GuardedPost(bool ok)
+            {
+                if (!ok) throw new ArgumentException();
+                Query.PostProcessingAction(x => x.Reverse());
+            }
+        }
         public class LambdaReturn : Specification<Product> { public LambdaReturn() { Func<int> f = () => { return 1; }; Query.Take(f()); } }
         public static class Calls
         {
             public static async Task Run(ProductRepository repo, IPagingFilter filter)
             {
                 await repo.PagedListAsync(new Guarded(true), filter);
-                await repo.PagedListAsync(new Thrown(true), filter);
+                await repo.PagedListAsync(new Thrown(true), filter); // OSPEC003
+                await repo.CountAsync(new GuardedPost(true)); // OSPEC004
                 await repo.PagedListAsync(new LambdaReturn(), filter); // OSPEC003
                 await repo.PagedListAsync(Specification.For<Product>(q => { if (filter.Page is null) return; q.Take(5); }), filter);
+                await repo.PagedListAsync(Specification.For<Product>(q => { if (filter.Page is null) throw new ArgumentException(); q.Take(5); }), filter); // OSPEC003
             }
         }
         """);
 
     [Fact]
-    public Task SkipZeroAndNegativeTakeDontTrapPagedQueries() => VerifyAsync("""
+    public Task SkipZeroIsTheOnlyNonTrappingConstantForPagedQueries() => VerifyAsync("""
         public class FirstPage : Specification<Product> { public FirstPage() => Query.Skip(0); }
-        public class NoTake : Specification<Product> { public NoTake() => Query.Take(-1); }
+        public class NegativeSkip : Specification<Product> { public NegativeSkip() => Query.Skip(-1); }
+        public class NegativeTake : Specification<Product> { public NegativeTake() => Query.Take(-1); }
         public class TakeZero : Specification<Product> { public TakeZero() => Query.Take(0); }
         public static class Calls
         {
             public static async Task Run(ProductRepository repo, IPagingFilter filter)
             {
                 await repo.PagedListAsync(new FirstPage(), filter);
-                await repo.PagedListAsync(new NoTake(), filter);
+                await repo.PagedListAsync(new NegativeSkip(), filter); // OSPEC003
+                await repo.PagedListAsync(new NegativeTake(), filter); // OSPEC003
                 await repo.PagedListAsync(new TakeZero(), filter); // OSPEC003
+            }
+        }
+        """);
+
+    [Fact]
+    public Task ResolvesSingleAssignmentLocalsAndIgnoresUpcastGroupOrProjectedPaging() => VerifyAsync("""
+        public class FirstTen : Specification<Product> { public FirstTen() => Query.Take(10); }
+        public class GroupTake : Specification<Product, string> { public GroupTake() => Query.GroupBy(p => p.Category).Take(2).Select(g => g.Key); }
+        public class GroupSkip : Specification<Product, string> { public GroupSkip() => Query.GroupBy(p => p.Category).Select(g => g.Key).Skip(1); }
+        public class ProjectedTake : Specification<Product, string> { public ProjectedTake() => Query.Select(p => p.Name).Take(3); }
+        public class ProjectedSkip : Specification<Product, string> { public ProjectedSkip() => Query.Select(p => p.Name).Skip(2); }
+        public class OneConstructorTakes : Specification<Product>
+        {
+            public OneConstructorTakes() { }
+            public OneConstructorTakes(int take) => Query.Take(take);
+        }
+        public class MixedEntityAndGroupTake : Specification<Product, string>
+        {
+            public MixedEntityAndGroupTake() { Query.Take(10); Query.Select(p => p.Name); }
+            public MixedEntityAndGroupTake(int take) => Query.GroupBy(p => p.Category).Take(take).Select(g => g.Key);
+        }
+        public static class Calls
+        {
+            private static void Mutate(ref ISpecification<Product> s) => s = new OneConstructorTakes();
+
+            public static async Task Run(ProductRepository repo, ShopContext db, IPagingFilter filter, List<Product> products, bool flag, MixedEntityAndGroupTake mixed)
+            {
+                var inlineTake = Specification.For<Product>(q => q.Take(5));
+                await repo.PagedListAsync(inlineTake, filter); // OSPEC003
+
+                ISpecification<Product> interfaceInlineTake = Specification.For<Product>(q => q.Take(5));
+                await repo.PagedListAsync(interfaceInlineTake, filter); // OSPEC003
+                interfaceInlineTake.EvaluatePaged(products, filter); // OSPEC003
+
+                var inlinePost = Specification.For<Product>(q => q.PostProcessingAction(items => items));
+                await repo.CountAsync(inlinePost); // OSPEC004
+
+                var ctorTake = new OneConstructorTakes(3);
+                await repo.PagedListAsync(ctorTake, filter); // OSPEC003
+
+                var ctorSafe = new OneConstructorTakes();
+                await repo.PagedListAsync(ctorSafe, filter);
+
+                var reassigned = Specification.For<Product>(q => q.Take(5));
+                if (flag) reassigned = Specification.For<Product>(q => q.Where(p => p.Price > 0));
+                await repo.PagedListAsync(reassigned, filter);
+
+                ISpecification<Product> refPassed = Specification.For<Product>(q => q.Take(5));
+                if (flag) Mutate(ref refPassed);
+                await repo.PagedListAsync(refPassed, filter);
+
+                var captured = Specification.For<Product>(q => q.Take(5));
+                Action reassignLater = () => captured = Specification.For<Product>(q => q.Where(p => p.Price > 0));
+                await repo.PagedListAsync(captured, filter);
+                reassignLater();
+
+                var conditional = flag ? Specification.For<Product>(q => q.Take(5)) : Specification.For<Product>(q => q.Where(p => p.Price > 0));
+                await repo.PagedListAsync(conditional, filter);
+
+                // Upcast grouped/projected specs do not trigger OSPEC003 on ISpecification<T> paged calls.
+                await repo.PagedListAsync((ISpecification<Product>)new GroupTake(), filter);
+                await db.Products.ToPagedListAsync((ISpecification<Product>)new GroupSkip(), filter);
+                await repo.PagedListAsync((ISpecification<Product>)new ProjectedTake(), filter);
+                await db.Products.ToPagedListAsync((ISpecification<Product>)new ProjectedSkip(), filter);
+                ((ISpecification<Product>)new GroupTake()).EvaluatePaged(products, filter);
+                ((Specification<Product>)new GroupTake()).EvaluatePaged(products, filter);
+                ((ISpecification<Product>)new ProjectedTake()).EvaluatePaged(products, filter);
+                ISpecification<Product> upcastGroupLocal = new GroupTake();
+                await repo.PagedListAsync(upcastGroupLocal, filter);
+                await repo.PagedListAsync((ISpecification<Product>)mixed, filter);
+
+                // Projection paged calls and upcast entity paging still report OSPEC003.
+                await repo.PagedListAsync((ISpecification<Product>)new FirstTen(), filter); // OSPEC003
+                new GroupTake().EvaluatePaged(products, filter); // OSPEC003
+                new ProjectedTake().EvaluatePaged(products, filter); // OSPEC003
+                ISpecification<Product, string> projGroupLocal = new GroupTake();
+                projGroupLocal.EvaluatePaged(products, filter); // OSPEC003
+                await repo.PagedListAsync(mixed, filter); // OSPEC003
             }
         }
         """);
@@ -605,6 +920,73 @@ public class ReviewEdgeTests
                 await repo.PagedListAsync(new Derived(), filter); // OSPEC003
                 await repo.PagedListAsync(either, filter); // OSPEC003
                 await repo.PagedListAsync(unknown, filter);
+            }
+        }
+        """);
+
+    [Fact]
+    public Task FollowsImplicitBaseAndPrimaryConstructorTrapsAndChainedCalls() => VerifyAsync("""
+        public class MixedBase : Specification<Product>
+        {
+            public MixedBase() => Query.Take(10);
+            public MixedBase(bool _) { }
+            public MixedBase(int take) => Query.Take(take);
+        }
+        public class ImplicitDerived : MixedBase { }
+        public class ExplicitNoInit : MixedBase { public ExplicitNoInit() { } }
+        public class ExplicitSafe : MixedBase { public ExplicitSafe() : base(true) { } }
+        public class PrimaryDerived(int take) : MixedBase(take);
+        public class PrimarySafe(bool ok) : MixedBase(ok);
+        public class PrimaryImplicit(int _) : MixedBase;
+        public class PrimaryChained(int take) : MixedBase(take)
+        {
+            public PrimaryChained() : this(10) => Query.Take(5); // OSPEC005
+        }
+        public class EmptyDefaultBase : Specification<Product>
+        {
+            public EmptyDefaultBase() { }
+            public EmptyDefaultBase(int take) => Query.Take(take);
+        }
+        public class PrimaryOnlyArgChained(int take) : EmptyDefaultBase(take)
+        {
+            public PrimaryOnlyArgChained() : this(10) => Query.Take(5); // OSPEC005
+        }
+        public class GenericBase<T> : Specification<Product>
+        {
+            public GenericBase() => Query.Take(10);
+            public GenericBase(bool _) { }
+        }
+        public class GenericDerived : GenericBase<int> { }
+        public class OptionalBase : Specification<Product>
+        {
+            public OptionalBase(int take = 10) => Query.Take(take);
+            public OptionalBase(bool _) { }
+        }
+        public class OptionalDerived : OptionalBase { }
+        public static class Calls
+        {
+            public static async Task Run(
+                ProductRepository repo,
+                IPagingFilter filter,
+                ImplicitDerived implicitVar,
+                ExplicitNoInit explicitVar,
+                PrimaryDerived primaryVar,
+                PrimarySafe primarySafeVar,
+                PrimaryImplicit primaryImplicitVar)
+            {
+                await repo.PagedListAsync(new ImplicitDerived(), filter); // OSPEC003
+                await repo.PagedListAsync(implicitVar, filter); // OSPEC003
+                await repo.PagedListAsync(new ExplicitNoInit(), filter); // OSPEC003
+                await repo.PagedListAsync(explicitVar, filter); // OSPEC003
+                await repo.PagedListAsync(new ExplicitSafe(), filter);
+                await repo.PagedListAsync(new PrimaryDerived(3), filter); // OSPEC003
+                await repo.PagedListAsync(primaryVar, filter); // OSPEC003
+                await repo.PagedListAsync(new PrimarySafe(true), filter);
+                await repo.PagedListAsync(primarySafeVar, filter);
+                await repo.PagedListAsync(new PrimaryImplicit(1), filter); // OSPEC003
+                await repo.PagedListAsync(primaryImplicitVar, filter); // OSPEC003
+                await repo.PagedListAsync(new GenericDerived(), filter); // OSPEC003
+                await repo.PagedListAsync(new OptionalDerived(), filter); // OSPEC003
             }
         }
         """);
@@ -664,7 +1046,11 @@ public class ReviewEdgeTests2
         }
         public class GroupedThenBy : Specification<Product, string>
         {
-            public GroupedThenBy() => Query.GroupBy(p => p.Category).OrderBy(g => g.Key).ThenBy(g => g.Count()).Select(g => g.Key).OrderBy(k => k).ThenBy(k => k.Length);
+            public GroupedThenBy() => Query.GroupBy(p => p.Category).OrderBy(g => g.Key).ThenBy(g => g.Count()).Select(g => g.Key);
+        }
+        public class GroupedResultThenBy : Specification<Product, string>
+        {
+            public GroupedResultThenBy() => Query.GroupBy(p => p.Category).Select(g => g.Key).OrderBy(k => k).ThenBy(k => k.Length);
         }
         """);
 
@@ -686,4 +1072,54 @@ public class ReviewEdgeTests2
                 q.ApplyCriteria(Specification.For<Product, int>(o => o.Where(p => p.Price > 0).Select(p => p.Id))));
         }
         """);
+
+    [Fact]
+    public void AnalyzeExecutionAllocatesNothingOnNonSpecificationInvocations()
+    {
+        var compilation = CreateCompilation("""
+            public static class PlainEfCalls
+            {
+                public static async Task Run(ShopContext db)
+                {
+                    _ = await db.Products.ToListAsync();
+                    _ = await db.Products.FirstOrDefaultAsync();
+                    _ = await db.Products.SingleOrDefaultAsync();
+                    _ = await db.Products.CountAsync();
+                    _ = await db.Products.AnyAsync();
+                }
+            }
+            """);
+
+        var symbols = OpenSpecification.Analyzers.KnownSymbols.Create(compilation)!;
+        var analysis = new OpenSpecification.Analyzers.SpecificationAnalyzer.CompilationAnalysis(compilation, symbols);
+        var tree = compilation.SyntaxTrees[0];
+        var model = compilation.GetSemanticModel(tree);
+        var invocations = tree.GetRoot()
+            .DescendantNodes()
+            .OfType<Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax>()
+            .Select(node => model.GetOperation(node))
+            .OfType<Microsoft.CodeAnalysis.Operations.IInvocationOperation>()
+            .Where(op => op.TargetMethod.Name is "ToListAsync" or "FirstOrDefaultAsync" or "SingleOrDefaultAsync" or "CountAsync" or "AnyAsync")
+            .ToArray();
+
+        invocations.Should().HaveCount(5);
+
+        Action<Microsoft.CodeAnalysis.Diagnostic> noop = static _ => { };
+        foreach (var invocation in invocations)
+        {
+            analysis.AnalyzeExecution(invocation, noop);
+        }
+
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < 100; i++)
+        {
+            foreach (var invocation in invocations)
+            {
+                analysis.AnalyzeExecution(invocation, noop);
+            }
+        }
+
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        allocated.Should().Be(0);
+    }
 }
