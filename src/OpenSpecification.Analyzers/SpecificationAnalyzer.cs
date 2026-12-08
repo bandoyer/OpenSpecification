@@ -29,7 +29,7 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
     // The projection list paths, which apply a projection-level PostProcessingAction and reject an entity-level one.
     private static readonly HashSet<string> ProjectionListMethods = ["ListAsync", "ToListAsync", "ToEnumerableAsync"];
 
-    private static readonly HashSet<string> SelectorMethods = ["Select", "SelectMany", "GroupBy"];
+    private static readonly HashSet<string> SelectorMethods = ["Select", "SelectMany"];
 
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics { get; } =
     [
@@ -457,12 +457,16 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
             return string.Join(" and ", parts);
         }
 
-        // Whether a Select, SelectMany or GroupBy call may set this specification's selector: its chain starts at the
-        // specification's own builder, or at a builder the analyzer can't place, such as a helper's parameter. A chain
-        // on another specification's Query, or on another Specification.For lambda's parameter, sets that one's.
+        // Whether a Select, SelectMany, grouped Select, or 2-arg GroupBy(key, result) call may set this
+        // specification's selector: its chain starts at the specification's own builder, or at a builder the analyzer
+        // can't place, such as a helper's parameter. A chain on another specification's Query, or on another
+        // Specification.For lambda's parameter, sets that one's.
         private bool SetsSelector(IInvocationOperation call, Func<IOperation, bool> ownStart)
         {
-            if (!_symbols.IsBuilderExtension(call.TargetMethod) || !SelectorMethods.Contains(call.TargetMethod.Name))
+            var method = call.TargetMethod;
+            if (!_symbols.IsBuilderExtension(method)
+                || !(SelectorMethods.Contains(method.Name)
+                    || (method.Name == "GroupBy" && _symbols.IsGroupedResultBuilder(method.ReturnType))))
             {
                 return false;
             }
@@ -481,8 +485,9 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
             };
         }
 
-        // Whether any code in the class may set a selector: a Select, SelectMany or GroupBy call on its own Query anywhere
-        // in it, under a condition or not, or Query or the instance handed to code the analyzer doesn't read.
+        // Whether any code in the class may set a selector: a Select, SelectMany, grouped Select, or 2-arg
+        // GroupBy(key, result) call on its own Query anywhere in it, under a condition or not, or Query or the
+        // instance handed to code the analyzer doesn't read.
         private bool ClassMaySetSelector(INamedTypeSymbol type)
         {
             foreach (var reference in type.DeclaringSyntaxReferences)

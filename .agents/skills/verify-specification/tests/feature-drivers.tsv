@@ -38,4 +38,5 @@ criteria-composition-efcore	replace	criteria-composition/efcore	-	HEAD
 like-selector-cache-efcore	replace	like-selector-cache/efcore	-	HEAD,75334aa
 actionable-exceptions-describe-efcore	replace	actionable-exceptions-describe/efcore	-	HEAD
 agent-docs-efcore	replace	agent-docs/efcore	-	HEAD
+deleterange-addrange-efcore	replace	deleterange-addrange/efcore	-	HEAD
 post-projection-paging-and-guards-efcore	replace	post-projection-paging-and-guards/efcore	-	HEAD

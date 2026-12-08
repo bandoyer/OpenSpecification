@@ -283,6 +283,97 @@ public class InMemoryRepositoryWriteTests
         repository.Should().BeAssignableTo<IRepositoryBase<City>>().And.BeAssignableTo<IUnitOfWork>();
     }
 
+    [Fact]
+    public async Task DeleteRangeAsync_ThrowsNotSupportedException_GivenProjectionSpec_AndDeletesNothing()
+    {
+        var repository = new InMemoryRepository<City>(Cities());
+        var specs = new (ISpecification<City> Spec, string ExpectedName)[]
+        {
+            (new CitySelectSpec(), nameof(CitySelectSpec)),
+            (new CitySelectManySpec(), nameof(CitySelectManySpec)),
+            (new CityGroupBySpec(), nameof(CityGroupBySpec)),
+            (new CustomProjectedCitySpec(), nameof(CustomProjectedCitySpec)),
+        };
+
+        foreach (var (spec, expectedName) in specs)
+        {
+            (await FluentActions.Awaiting(() => repository.DeleteRangeAsync(spec))
+                .Should().ThrowAsync<NotSupportedException>())
+                .WithMessage($"*{expectedName}*");
+        }
+
+        (await repository.CountAsync()).Should().Be(5);
+    }
+
+    [Fact]
+    public async Task DeleteRangeAsync_PrefersPostProcessingActionError_OverProjectionError()
+    {
+        var repository = new InMemoryRepository<City>(Cities());
+        var spec = new PostProcessedCityProjectionSpec();
+
+        (await FluentActions.Awaiting(() => repository.DeleteRangeAsync(spec))
+            .Should().ThrowAsync<NotSupportedException>())
+            .WithMessage("*PostProcessingAction*");
+
+        (await repository.CountAsync()).Should().Be(5);
+    }
+
+    [Fact]
+    public async Task DeleteRangeAsync_AcceptsCrossEntitySpec_ThatAlsoImplementsOtherProjection()
+    {
+        var repository = new InMemoryRepository<City>(Cities());
+        var spec = new CrossEntityCitySpec("Oslo");
+
+        (await repository.DeleteRangeAsync(spec)).Should().Be(1);
+        (await repository.CountAsync()).Should().Be(4);
+    }
+
+    [Fact]
+    public async Task DeleteRangeAsync_ThrowsOperationCanceled_BeforeEvaluatingSpec_GivenCanceledToken()
+    {
+        var repository = new InMemoryRepository<City>(Cities());
+        var evaluated = false;
+        Func<bool> markEvaluated = () =>
+        {
+            evaluated = true;
+            return true;
+        };
+        var spec = new Specification<City>();
+        spec.Query.Where(c => markEvaluated() && c.Name == "Oslo");
+
+        await FluentActions.Awaiting(() => repository.DeleteRangeAsync(spec, new CancellationToken(true)))
+            .Should().ThrowAsync<OperationCanceledException>();
+
+        evaluated.Should().BeFalse();
+        (await repository.CountAsync()).Should().Be(5);
+    }
+
+    [Fact]
+    public async Task AddRangeAsync_EnumeratesDeferredSequenceOnce_ReturnsStoredInstances_AndThrowsOnNull()
+    {
+        var repository = new InMemoryRepository<City>();
+        var enumerations = 0;
+        var deferred = new[] { "Bodo", "Alta" }.Select((name, idx) =>
+        {
+            enumerations++;
+            return NewCity(idx + 1, name);
+        });
+
+        var returned = await repository.AddRangeAsync(deferred);
+        var firstPass = returned.ToList();
+        var secondPass = returned.ToList();
+        var stored = await repository.ListAsync();
+
+        enumerations.Should().Be(2);
+        firstPass.Should().HaveCount(2);
+        firstPass[0].Should().BeSameAs(secondPass[0]).And.BeSameAs(stored[0]);
+        firstPass[1].Should().BeSameAs(secondPass[1]).And.BeSameAs(stored[1]);
+
+        (await FluentActions.Awaiting(() => repository.AddRangeAsync(null!))
+            .Should().ThrowAsync<ArgumentNullException>())
+            .WithParameterName("entities");
+    }
+
     public sealed class Country
     {
         public required string CountryId { get; set; }
@@ -319,5 +410,94 @@ public class InMemoryRepositoryWriteTests
     private sealed class PostProcessedCities : Specification<City>
     {
         public PostProcessedCities() => Query.PostProcessingAction(cities => cities);
+    }
+
+    private sealed class CitySelectSpec : Specification<City, string>
+    {
+        public CitySelectSpec() => Query.Where(c => c.Country == "Norway").Select(c => c.Name);
+    }
+
+    private sealed class CitySelectManySpec : Specification<City, char>
+    {
+        public CitySelectManySpec() => Query.Where(c => c.Country == "Norway").SelectMany(c => c.Name);
+    }
+
+    private sealed class CityGroupBySpec : Specification<City, string>
+    {
+        public CityGroupBySpec() => Query.GroupBy(c => c.Country).Select(g => g.Key);
+    }
+
+    private sealed class PostProcessedCityProjectionSpec : Specification<City, string>
+    {
+        public PostProcessedCityProjectionSpec()
+            => Query.Where(c => c.Country == "Norway").Select(c => c.Name).PostProcessingAction(names => names);
+    }
+
+    private sealed class CustomProjectedCitySpec : ISpecification<City, string>
+    {
+        private readonly Specification<City, string> _inner = new CitySelectSpec();
+        public System.Linq.Expressions.Expression<Func<City, string>>? Selector => _inner.Selector;
+        public System.Linq.Expressions.Expression<Func<City, IEnumerable<string>>>? SelectorMany => _inner.SelectorMany;
+        public Func<IEnumerable<string>, IEnumerable<string>>? PostProcessingAction => _inner.PostProcessingAction;
+        Func<IEnumerable<City>, IEnumerable<City>>? ISpecification<City>.PostProcessingAction => null;
+        public IEnumerable<OrderExpressionInfo<string>> ResultOrderExpressions => _inner.ResultOrderExpressions;
+        public int ResultSkip => _inner.ResultSkip;
+        public int ResultTake => _inner.ResultTake;
+        public bool IsGrouped => _inner.IsGrouped;
+        public Dictionary<string, object> Items => _inner.Items;
+        public IEnumerable<WhereExpressionInfo<City>> WhereExpressions => _inner.WhereExpressions;
+        public IEnumerable<OrderExpressionInfo<City>> OrderExpressions => _inner.OrderExpressions;
+        public IEnumerable<IncludeExpressionInfo<City>> IncludeExpressions => _inner.IncludeExpressions;
+        public IEnumerable<string> IncludeStrings => _inner.IncludeStrings;
+        public IEnumerable<SearchExpressionInfo<City>> SearchCriterias => _inner.SearchCriterias;
+        public int Take => _inner.Take;
+        public int Skip => _inner.Skip;
+        public bool IgnoreQueryFilters => _inner.IgnoreQueryFilters;
+        public IEnumerable<string> IgnoredQueryFilters => _inner.IgnoredQueryFilters;
+        public bool IgnoreAutoIncludes => _inner.IgnoreAutoIncludes;
+        public bool AsSplitQuery => _inner.AsSplitQuery;
+        public bool AsNoTracking => _inner.AsNoTracking;
+        public bool AsTracking => _inner.AsTracking;
+        public bool AsNoTrackingWithIdentityResolution => _inner.AsNoTrackingWithIdentityResolution;
+        public bool IsDistinct => _inner.IsDistinct;
+        public IEnumerable<string> QueryTags => _inner.QueryTags;
+        public IEnumerable<string> Evaluate(IEnumerable<City> entities) => _inner.Evaluate(entities);
+        IEnumerable<City> ISpecification<City>.Evaluate(IEnumerable<City> entities) => ((ISpecification<City>)_inner).Evaluate(entities);
+        public bool IsSatisfiedBy(City entity) => _inner.IsSatisfiedBy(entity);
+        public PagedResult<string> EvaluatePaged(IEnumerable<City> entities, IPagingFilter filter) => _inner.EvaluatePaged(entities, filter);
+        public PagedResult<string> EvaluatePaged(IEnumerable<City> entities, IPagingFilter filter, PaginationSettings settings) => _inner.EvaluatePaged(entities, filter, settings);
+        PagedResult<City> ISpecification<City>.EvaluatePaged(IEnumerable<City> entities, IPagingFilter filter) => ((ISpecification<City>)_inner).EvaluatePaged(entities, filter);
+        PagedResult<City> ISpecification<City>.EvaluatePaged(IEnumerable<City> entities, IPagingFilter filter, PaginationSettings settings) => ((ISpecification<City>)_inner).EvaluatePaged(entities, filter, settings);
+    }
+
+    private sealed class CrossEntityCitySpec : Specification<City>, ISpecification<Country, string>
+    {
+        private readonly Specification<Country, string> _other = new();
+
+        public CrossEntityCitySpec(string cityName)
+        {
+            Query.Where(c => c.Name == cityName);
+            _other.Query.Select(c => c.Name);
+        }
+
+        System.Linq.Expressions.Expression<Func<Country, string>>? ISpecification<Country, string>.Selector => _other.Selector;
+        System.Linq.Expressions.Expression<Func<Country, IEnumerable<string>>>? ISpecification<Country, string>.SelectorMany => _other.SelectorMany;
+        Func<IEnumerable<string>, IEnumerable<string>>? ISpecification<Country, string>.PostProcessingAction => _other.PostProcessingAction;
+        Func<IEnumerable<Country>, IEnumerable<Country>>? ISpecification<Country>.PostProcessingAction => null;
+        IEnumerable<OrderExpressionInfo<string>> ISpecification<Country, string>.ResultOrderExpressions => _other.ResultOrderExpressions;
+        int ISpecification<Country, string>.ResultSkip => _other.ResultSkip;
+        int ISpecification<Country, string>.ResultTake => _other.ResultTake;
+        bool ISpecification<Country, string>.IsGrouped => _other.IsGrouped;
+        IEnumerable<WhereExpressionInfo<Country>> ISpecification<Country>.WhereExpressions => _other.WhereExpressions;
+        IEnumerable<OrderExpressionInfo<Country>> ISpecification<Country>.OrderExpressions => _other.OrderExpressions;
+        IEnumerable<IncludeExpressionInfo<Country>> ISpecification<Country>.IncludeExpressions => _other.IncludeExpressions;
+        IEnumerable<SearchExpressionInfo<Country>> ISpecification<Country>.SearchCriterias => _other.SearchCriterias;
+        IEnumerable<string> ISpecification<Country, string>.Evaluate(IEnumerable<Country> entities) => _other.Evaluate(entities);
+        IEnumerable<Country> ISpecification<Country>.Evaluate(IEnumerable<Country> entities) => ((ISpecification<Country>)_other).Evaluate(entities);
+        bool ISpecification<Country>.IsSatisfiedBy(Country entity) => _other.IsSatisfiedBy(entity);
+        PagedResult<string> ISpecification<Country, string>.EvaluatePaged(IEnumerable<Country> entities, IPagingFilter filter) => _other.EvaluatePaged(entities, filter);
+        PagedResult<string> ISpecification<Country, string>.EvaluatePaged(IEnumerable<Country> entities, IPagingFilter filter, PaginationSettings settings) => _other.EvaluatePaged(entities, filter, settings);
+        PagedResult<Country> ISpecification<Country>.EvaluatePaged(IEnumerable<Country> entities, IPagingFilter filter) => ((ISpecification<Country>)_other).EvaluatePaged(entities, filter);
+        PagedResult<Country> ISpecification<Country>.EvaluatePaged(IEnumerable<Country> entities, IPagingFilter filter, PaginationSettings settings) => ((ISpecification<Country>)_other).EvaluatePaged(entities, filter, settings);
     }
 }

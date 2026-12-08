@@ -267,12 +267,15 @@ public abstract class ContextFactoryRepositoryBaseOfT<TEntity, TContext> : IRepo
     /// <inheritdoc/>
     public virtual async Task<IEnumerable<TEntity>> AddRangeAsync(IEnumerable<TEntity> entities, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(entities);
+        var materialized = entities as ICollection<TEntity> ?? entities.ToList();
+
         await using var dbContext = _dbContextFactory.CreateDbContext();
-        dbContext.Set<TEntity>().AddRange(entities);
+        dbContext.Set<TEntity>().AddRange(materialized);
 
         await SaveChangesAsync(dbContext, cancellationToken);
 
-        return entities;
+        return materialized;
     }
 
     /// <summary>
@@ -355,9 +358,11 @@ public abstract class ContextFactoryRepositoryBaseOfT<TEntity, TContext> : IRepo
     {
         ArgumentNullException.ThrowIfNull(specification);
         PostProcessingGuard.EnsureNotSet(specification, nameof(DeleteRangeAsync));
+        BulkSpecificationGuard.EnsureEntitySpecification(specification);
+        cancellationToken.ThrowIfCancellationRequested();
         await using var dbContext = _dbContextFactory.CreateDbContext();
-        var query = ApplySpecification(specification, dbContext);
-        dbContext.Set<TEntity>().RemoveRange(query);
+        var entities = await ApplySpecification(specification, dbContext).ToListAsync(cancellationToken);
+        dbContext.Set<TEntity>().RemoveRange(entities);
 
         var result = await SaveChangesAsync(dbContext, cancellationToken);
         return result;

@@ -18,7 +18,7 @@ A call with a `bool condition` argument, even a constant one, a call under an `i
 
 | Rule | Warns when | Throws at run time |
 |---|---|---|
-| [OSPEC001](#ospec001) | A projection specification never calls `Select`, `SelectMany` or `GroupBy` | `SelectorNotFoundException` |
+| [OSPEC001](#ospec001) | A projection specification never calls `Select`, `SelectMany`, `GroupBy(...).Select(...)` or `GroupBy(key, result)` | `SelectorNotFoundException` |
 | [OSPEC002](#ospec002) | Entity `OrderBy` is combined with `Distinct()` or post-projection ordering | `NotSupportedException` |
 | [OSPEC003](#ospec003) | A specification that sets `Skip` or `Take` is passed to a paged query | `ArgumentException` |
 | [OSPEC004](#ospec004) | A specification with `PostProcessingAction` is passed to a path that doesn't apply it | `NotSupportedException` |
@@ -29,16 +29,21 @@ All six are warnings in the `Usage` category.
 
 ## OSPEC001
 
-**Projection specification has no selector.** A `Specification<T, TResult>` subclass, or a `Specification.For<T, TResult>` lambda, that never calls `Select`, `SelectMany` or `GroupBy`. Every query that evaluates it throws `SelectorNotFoundException`.
+**Projection specification has no selector.** A `Specification<T, TResult>` subclass, or a `Specification.For<T, TResult>` lambda, that never calls `Select`, `SelectMany`, a grouped `Select` after `GroupBy`, or the two-argument `GroupBy(key, result)` overload. Calling one-argument `Query.GroupBy(key)` alone does not define a projection. Every query that evaluates it throws `SelectorNotFoundException`.
 
 ```csharp
 public class ProductNames : Specification<Product, string> // OSPEC001
 {
     public ProductNames() => Query.Where(p => p.Price > 0);
 }
+
+public class Categories : Specification<Product, string> // OSPEC001
+{
+    public Categories() => Query.GroupBy(p => p.Category);
+}
 ```
 
-Fix: add the projection, `Query.Select(p => p.Name)`. The rule stays silent for an abstract class, a class deriving from a base class of your own, and a class that hands `Query` to other code.
+Fix: add the projection, `Query.Select(p => p.Name)`, or for a grouped specification chain `.Select(g => g.Key)` or use `Query.GroupBy(p => p.Category, g => g.Key)`. The rule stays silent for an abstract class, a class deriving from a base class of your own, and a class that hands `Query` (or a grouped builder) to other code.
 
 ## OSPEC002
 

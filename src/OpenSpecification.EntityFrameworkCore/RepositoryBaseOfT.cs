@@ -37,14 +37,17 @@ public abstract class RepositoryBase<T> : IRepositoryBase<T>, IUnitOfWork where 
     /// <inheritdoc/>
     public virtual async Task<IEnumerable<T>> AddRangeAsync(IEnumerable<T> entities, CancellationToken cancellationToken = default)
     {
-        DbContext.Set<T>().AddRange(entities);
+        ArgumentNullException.ThrowIfNull(entities);
+        var materialized = entities as ICollection<T> ?? entities.ToList();
+
+        DbContext.Set<T>().AddRange(materialized);
 
         if (AutoSaveChanges)
         {
             await SaveChangesAsync(cancellationToken);
         }
 
-        return entities;
+        return materialized;
     }
 
     /// <summary>
@@ -131,9 +134,11 @@ public abstract class RepositoryBase<T> : IRepositoryBase<T>, IUnitOfWork where 
     {
         ArgumentNullException.ThrowIfNull(specification);
         PostProcessingGuard.EnsureNotSet(specification, nameof(DeleteRangeAsync));
+        BulkSpecificationGuard.EnsureEntitySpecification(specification);
+        cancellationToken.ThrowIfCancellationRequested();
 
-        var query = ApplySpecification(specification);
-        DbContext.Set<T>().RemoveRange(query);
+        var entities = await ApplySpecification(specification).ToListAsync(cancellationToken);
+        DbContext.Set<T>().RemoveRange(entities);
 
         return AutoSaveChanges
             ? await SaveChangesAsync(cancellationToken)

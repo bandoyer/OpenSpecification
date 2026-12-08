@@ -10,6 +10,10 @@ lock="$HOME/.cache/specification-spec-sql.lock"
 mkdir -p "$(dirname "$lock")"
 
 export SPECIFICATION_TEST_SQL_SERVER="${SPECIFICATION_TEST_SQL_SERVER:-Server=localhost,1433;User Id=sa;Password=P@ssW0rd!;TrustServerCertificate=True}"
+# Keep MSBuild workers and compiler servers owned by each invocation (prevents cross-namespace node reuse / MSB4166).
+export MSBUILDDISABLENODEREUSE=1
+export DOTNET_CLI_USE_MSBUILD_SERVER=0
+export UseSharedCompilation=false
 
 usage() {
   cat <<'EOF'
@@ -67,7 +71,7 @@ if [[ -n $filter ]]; then
   fi
   for target in "${targets[@]}"; do
     echo "=== dotnet test $target --framework $framework --filter $filter"
-    flock --close "$lock" dotnet test "$target" --framework "$framework" --filter "$filter"
+    flock --close "$lock" dotnet test "$target" --disable-build-servers -p:UseSharedCompilation=false --framework "$framework" --filter "$filter"
   done
   exit 0
 fi
@@ -79,7 +83,7 @@ if [[ ${#targets[@]} -gt 0 ]]; then
 fi
 
 echo "=== dotnet build ci.slnf --configuration Release"
-dotnet build "$root/ci.slnf" --configuration Release
+dotnet build "$root/ci.slnf" --configuration Release --disable-build-servers -p:UseSharedCompilation=false
 
 for tfm in net10.0 net11.0; do
   echo "=== dotnet test ci.slnf --framework $tfm"

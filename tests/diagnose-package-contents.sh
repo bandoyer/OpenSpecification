@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# Compares `dotnet pack` + `tests/package-contents.sh` across ordinary vs private-TMPDIR (sandbox) execution
-# with MSBuild node reuse enabled vs disabled, preserving SDK details, pack.log, package locations, and exit codes.
+# Compares `dotnet pack` + `tests/package-contents.sh` + `verify-specification` consumer builds across ordinary vs
+# private-TMPDIR (sandbox) execution with MSBuild node reuse enabled vs disabled, preserving SDK details, pack.log,
+# consumer build logs, package locations, and exit codes.
 #
 # Usage:
 #   tests/diagnose-package-contents.sh [--check] [commit] [output-dir]
-#   --check exits non-zero if `tests/package-contents.sh` fails under any case (including sandbox-reuse-on,
-#   which is the deterministic regression for cross-namespace MSBuild node reuse fixed in c9bf318).
+#   --check exits non-zero if `tests/package-contents.sh` or the cross-sandbox consumer build fails under any case
+#   (including sandbox-reuse-on, which is the deterministic regression for cross-namespace MSBuild node reuse).
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -49,19 +50,21 @@ run_case() {
 
   local -a env_args=() pack_args=()
   if [[ $reuse == "disabled" ]]; then
-    env_args=(MSBUILDDISABLENODEREUSE=1 DOTNET_CLI_USE_MSBUILD_SERVER=0)
-    pack_args=(--disable-build-servers)
+    env_args=(MSBUILDDISABLENODEREUSE=1 DOTNET_CLI_USE_MSBUILD_SERVER=0 UseSharedCompilation=false)
+    pack_args=(--disable-build-servers -p:UseSharedCompilation=false)
   else
     env_args=(MSBUILDDISABLENODEREUSE=0)
   fi
 
-  local script
+  local verify_scratch
+  verify_scratch="/tmp/verify-specification-$(id -u)-diag-$name-$$"
+  local script consumer_script
   script=$(cat <<EOF
 set -uo pipefail
 cd "$clone"
 echo "TMPDIR=\${TMPDIR:-<unset>}"
 echo "dotnet=\$(command -v dotnet) (\$(dotnet --version))"
-dotnet build ci.slnf --configuration Release -nologo -tl:off > "$case_dir/build.log" 2>&1
+dotnet build ci.slnf --configuration Release ${pack_args[*]} -nologo -tl:off > "$case_dir/build.log" 2>&1
 build_rc=\$?
 echo "build_exit=\$build_rc"
 if (( build_rc != 0 )); then exit \$build_rc; fi
@@ -79,33 +82,56 @@ echo "package_contents_exit=\$pkg_rc"
 exit \$pkg_rc
 EOF
 )
+  consumer_script=$(cat <<EOF
+set -uo pipefail
+cd "$clone"
+export VERIFY_SPECIFICATION_SCRATCH="$verify_scratch"
+v="$clone/.agents/skills/verify-specification/bin/verify"
+t=\$("\$v" tree HEAD) || exit \$?
+c=\$("\$v" efcore-consumer "\$t" "diag-consumer") || exit \$?
+"\$v" build "\$c" > "$case_dir/consumer-build.log" 2>&1
+cb_rc=\$?
+"\$v" cleanup >/dev/null 2>&1 || true
+rm -rf -- "$verify_scratch"
+echo "consumer_build_exit=\$cb_rc"
+exit \$cb_rc
+EOF
+)
 
+  local consumer_exit=0
   set +e
   if [[ $mode == "sandbox" && -n $sandbox ]]; then
     env -u TMPDIR "${env_args[@]}" "$sandbox" bash -c "$script" > "$case_dir/meta.txt" 2>&1
     pkg_exit=$?
+    # Run the verify consumer build in a second fresh sandbox invocation to exercise cross-sandbox worker isolation.
+    env -u TMPDIR "${env_args[@]}" "$sandbox" bash -c "$consumer_script" >> "$case_dir/meta.txt" 2>&1
+    consumer_exit=$?
   elif [[ $mode == "sandbox" ]]; then
     echo "SKIP: bin/sandbox not found" > "$case_dir/meta.txt"
     pkg_exit=0
+    consumer_exit=0
   else
     env "${env_args[@]}" bash -c "$script" > "$case_dir/meta.txt" 2>&1
     pkg_exit=$?
+    env "${env_args[@]}" bash -c "$consumer_script" >> "$case_dir/meta.txt" 2>&1
+    consumer_exit=$?
   fi
   set -e
 
-  rm -rf -- "$work"
+  rm -rf -- "$work" "$verify_scratch"
   pack_exit=$(sed -n 's/^pack_exit=//p' "$case_dir/meta.txt" | tail -n 1)
   local nupkg_count
   nupkg_count=$(grep -c '\.nupkg$' "$case_dir/feed-listing.txt" 2>/dev/null || true)
-  echo "case=$name mode=$mode reuse=$reuse pack_exit=${pack_exit:-?} feed_nupkgs=${nupkg_count:-0} package_contents_exit=$pkg_exit" | tee -a "$out_dir/summary.txt"
+  echo "case=$name mode=$mode reuse=$reuse pack_exit=${pack_exit:-?} feed_nupkgs=${nupkg_count:-0} package_contents_exit=$pkg_exit consumer_build_exit=$consumer_exit" | tee -a "$out_dir/summary.txt"
 }
 
 failed=0
 run_case_checked() {
   run_case "$@"
-  local rc
-  rc=$(sed -n 's/^package_contents_exit=//p' "$out_dir/$1/meta.txt" | tail -n 1)
-  if (( check_mode )) && [[ ${rc:-0} != "0" ]]; then
+  local pkg_rc cb_rc
+  pkg_rc=$(sed -n 's/^package_contents_exit=//p' "$out_dir/$1/meta.txt" | tail -n 1)
+  cb_rc=$(sed -n 's/^consumer_build_exit=//p' "$out_dir/$1/meta.txt" | tail -n 1)
+  if (( check_mode )) && { [[ ${pkg_rc:-0} != "0" ]] || [[ ${cb_rc:-0} != "0" ]]; }; then
     failed=1
   fi
 }

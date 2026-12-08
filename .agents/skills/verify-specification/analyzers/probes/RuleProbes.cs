@@ -11,6 +11,11 @@ public class NoSelector : Specification<Product, string> // PROBE ospec001-subcl
     public NoSelector() => Query.Where(p => p.Price > 1);
 }
 
+public class GroupByWithoutSelect : Specification<Product, string> // PROBE ospec001-groupby-subclass: OSPEC001
+{
+    public GroupByWithoutSelect() => Query.GroupBy(p => p.Category);
+}
+
 public class DistinctAfterEntityOrder : Specification<Product, string>
 {
     public DistinctAfterEntityOrder()
@@ -89,6 +94,9 @@ public static class RuleProbes
 {
     public static object InlineNoSelector()
         => Specification.For<Product, string>(q => q.Where(p => p.Price > 1)); // PROBE ospec001-inline: OSPEC001
+
+    public static object InlineGroupByWithoutSelect()
+        => Specification.For<Product, string>(q => q.GroupBy(p => p.Category)); // PROBE ospec001-groupby-inline: OSPEC001
 
     public static object InlineEntityOrder() => Specification.For<Product, string>(q =>
     {

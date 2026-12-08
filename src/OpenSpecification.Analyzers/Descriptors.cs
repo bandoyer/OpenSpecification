@@ -12,8 +12,8 @@ internal static class Descriptors
     public static readonly DiagnosticDescriptor MissingSelector = Create(
         "OSPEC001",
         "Projection specification has no selector",
-        "Specification '{0}' projects to '{1}' but never calls Select, SelectMany or GroupBy, so evaluating it throws SelectorNotFoundException. Add Query.Select(...), Query.SelectMany(...) or Query.GroupBy(...).",
-        "A Specification<T, TResult> needs a Select, SelectMany or GroupBy call; without one, every query that evaluates it throws SelectorNotFoundException.");
+        "Specification '{0}' projects to '{1}' but never calls Select, SelectMany or GroupBy(...).Select(...), so evaluating it throws SelectorNotFoundException. Add Query.Select(...), Query.SelectMany(...) or Query.GroupBy(...).Select(...).",
+        "A Specification<T, TResult> needs a Select, SelectMany or grouped Select call (GroupBy(...).Select(...) or GroupBy(key, result)); without one, every query that evaluates it throws SelectorNotFoundException.");
 
     public static readonly DiagnosticDescriptor EntityOrderWithProjectionOrder = Create(
         "OSPEC002",

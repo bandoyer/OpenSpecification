@@ -124,11 +124,12 @@ public class InMemoryRepository<[DynamicallyAccessedMembers(DynamicallyAccessedM
     }
 
     /// <inheritdoc/>
-    /// <exception cref="NotSupportedException">If <paramref name="specification"/> defines a <c>PostProcessingAction</c>.</exception>
     public virtual Task<int> DeleteRangeAsync(ISpecification<T> specification, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(specification);
         PostProcessingGuard.EnsureNotSet(specification, nameof(DeleteRangeAsync));
+        BulkSpecificationGuard.EnsureEntitySpecification(specification);
+        cancellationToken.ThrowIfCancellationRequested();
         return DeleteRangeAsync(_evaluator.Evaluate(Saved, specification).ToList(), cancellationToken);
     }
 

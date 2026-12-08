@@ -65,6 +65,11 @@ public class Grouped : Specification<Product, string>
     }
 }
 
+public class GroupedTwoArg : Specification<Product, string> // PROBE quiet-grouped-two-arg: none
+{
+    public GroupedTwoArg() => Query.GroupBy(p => p.Category, g => g.Key);
+}
+
 public class ComposedNames : Specification<Product, string>
 {
     public ComposedNames() => Query.ApplyCriteria(new CheapProducts()).Select(p => p.Name); // PROBE quiet-apply-criteria: none
@@ -84,6 +89,9 @@ public static class QuietProbes
 {
     public static object InlineSelect()
         => Specification.For<Product, string>(q => q.ApplyCriteria(new CheapProducts()).Select(p => p.Name).OrderBy(n => n)); // PROBE quiet-inline-select: none
+
+    public static object InlineGroupedTwoArg()
+        => Specification.For<Product, string>(q => q.GroupBy(p => p.Category, g => g.Key)); // PROBE quiet-inline-grouped-two-arg: none
 
     public static object InlineHelper() => Specification.For<Product, string>(q => Configure(q)); // PROBE quiet-inline-helper: none
 

@@ -10,12 +10,13 @@ set -euo pipefail
 # cannot hand work to a lingering MSBuild worker in another mount namespace.
 export MSBUILDDISABLENODEREUSE=1
 export DOTNET_CLI_USE_MSBUILD_SERVER=0
+export UseSharedCompilation=false
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 feed=$(mktemp -d "${TMPDIR:-/tmp}/package-contents.XXXXXX")
 trap 'rm -rf -- "$feed"' EXIT
 
-dotnet pack "$root/ci.slnf" --configuration Release --no-build --disable-build-servers --output "$feed" -nologo -tl:off > "$feed/pack.log" 2>&1 \
+dotnet pack "$root/ci.slnf" --configuration Release --no-build --disable-build-servers -p:UseSharedCompilation=false --output "$feed" -nologo -tl:off > "$feed/pack.log" 2>&1 \
   || { cat "$feed/pack.log"; echo "FAIL: dotnet pack failed; build ci.slnf in Release first"; exit 1; }
 
 failed=0

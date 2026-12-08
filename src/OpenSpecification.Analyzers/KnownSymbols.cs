@@ -13,7 +13,8 @@ internal sealed class KnownSymbols
         INamedTypeSymbol specificationInterface,
         INamedTypeSymbol projectionSpecificationInterface,
         INamedTypeSymbol builderExtensions,
-        INamedTypeSymbol factory)
+        INamedTypeSymbol factory,
+        INamedTypeSymbol? groupedResultBuilder)
     {
         Specification = specification;
         ProjectionSpecification = projectionSpecification;
@@ -21,6 +22,7 @@ internal sealed class KnownSymbols
         ProjectionSpecificationInterface = projectionSpecificationInterface;
         BuilderExtensions = builderExtensions;
         Factory = factory;
+        GroupedResultBuilder = groupedResultBuilder;
     }
 
     public INamedTypeSymbol Specification { get; }
@@ -36,6 +38,8 @@ internal sealed class KnownSymbols
     // The static Specification class that holds Specification.For.
     public INamedTypeSymbol Factory { get; }
 
+    public INamedTypeSymbol? GroupedResultBuilder { get; }
+
     public static KnownSymbols? Create(Compilation compilation)
     {
         var specification = compilation.GetTypeByMetadataName("OpenSpecification.Specification`1");
@@ -44,11 +48,16 @@ internal sealed class KnownSymbols
         var projectionInterface = compilation.GetTypeByMetadataName("OpenSpecification.ISpecification`2");
         var extensions = compilation.GetTypeByMetadataName("OpenSpecification.SpecificationBuilderExtensions");
         var factory = compilation.GetTypeByMetadataName("OpenSpecification.Specification");
+        var groupedResultBuilder = extensions?.ContainingAssembly.GetTypeByMetadataName("OpenSpecification.IGroupedResultSpecificationBuilder`2");
         return specification is null || projection is null || specificationInterface is null || projectionInterface is null
             || extensions is null || factory is null
             ? null
-            : new KnownSymbols(specification, projection, specificationInterface, projectionInterface, extensions, factory);
+            : new KnownSymbols(specification, projection, specificationInterface, projectionInterface, extensions, factory, groupedResultBuilder);
     }
+
+    public bool IsGroupedResultBuilder(ITypeSymbol type)
+        => GroupedResultBuilder is not null
+            && SymbolEqualityComparer.Default.Equals(type.OriginalDefinition, GroupedResultBuilder);
 
     public bool IsBuilderExtension(IMethodSymbol method)
         => method.IsExtensionMethod && SymbolEqualityComparer.Default.Equals(method.ContainingType, BuilderExtensions);
