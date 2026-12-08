@@ -92,41 +92,243 @@ public static partial class SpecificationBuilderExtensions
 
         var target = builder.Specification;
 
-        // Read both lists before adding anything, so a specification can apply its own criteria.
-        var whereExpressions = specification.WhereExpressions.ToArray();
-        var searchExpressions = specification.SearchCriterias.ToArray();
+        if (TryGetOwnSearchExpressions(specification, out var ownSearch, out var fallbackSearch))
+        {
+            if (ownSearch.IsEmpty)
+            {
+                AddWhereExpressions(target, specification);
+                return builder;
+            }
+
+            var nextGroup = GetMaxSearchGroup(target);
+
+            if (ownSearch.SingleOrDefault is { } singleSearch)
+            {
+                if (nextGroup == int.MaxValue)
+                {
+                    throw CreateSearchGroupOverflowException(specification, nextGroup);
+                }
+
+                AddWhereExpressions(target, specification);
+                target.Add(new SearchExpressionInfo<T>(singleSearch.Selector, singleSearch.SearchTerm, nextGroup + 1));
+                return builder;
+            }
+
+            var sourceList = ownSearch.List;
+            var searchCount = sourceList.Count;
+
+            // Specification<T>.Add(SearchExpressionInfo<T>) keeps _searchExpressions sorted ascending by SearchGroup.
+            var distinctGroups = 1;
+            var prevGroup = sourceList[0].SearchGroup;
+            for (var i = 1; i < searchCount; i++)
+            {
+                var group = sourceList[i].SearchGroup;
+                if (group != prevGroup)
+                {
+                    distinctGroups++;
+                    prevGroup = group;
+                }
+            }
+
+            if (nextGroup > int.MaxValue - distinctGroups)
+            {
+                throw CreateSearchGroupOverflowException(specification, int.MaxValue);
+            }
+
+            AddWhereExpressions(target, specification);
+
+            // Safe for self-application (specification == target): every new group is strictly above maxGroup,
+            // so AddSorted appends after searchCount without shifting indices 0..searchCount-1.
+            var currentSourceGroup = sourceList[0].SearchGroup;
+            var mappedGroup = ++nextGroup;
+            for (var i = 0; i < searchCount; i++)
+            {
+                var searchExpression = sourceList[i];
+                if (searchExpression.SearchGroup != currentSourceGroup)
+                {
+                    currentSourceGroup = searchExpression.SearchGroup;
+                    mappedGroup = ++nextGroup;
+                }
+
+                target.Add(new SearchExpressionInfo<T>(searchExpression.Selector, searchExpression.SearchTerm, mappedGroup));
+            }
+
+            return builder;
+        }
+
+        if (IsKnownEmpty(fallbackSearch!))
+        {
+            AddWhereExpressions(target, specification);
+            return builder;
+        }
+
+        var searchExpressions = fallbackSearch as SearchExpressionInfo<T>[] ?? fallbackSearch!.ToArray();
+        if (searchExpressions.Length == 0)
+        {
+            AddWhereExpressions(target, specification);
+            return builder;
+        }
 
         // Number the added search groups before adding anything, so a failure leaves this specification unchanged.
-        var nextGroup = 1;
-        foreach (var searchExpression in target.SearchCriterias)
-        {
-            if (searchExpression.SearchGroup > nextGroup) nextGroup = searchExpression.SearchGroup;
-        }
+        var fallbackNextGroup = GetMaxSearchGroup(target);
 
         // A custom ISpecification<T> may not list its searches sorted by group, so number the groups in ascending order.
         var groups = new Dictionary<int, int>();
         foreach (var group in searchExpressions.Select(x => x.SearchGroup).Distinct().Order())
         {
-            if (nextGroup == int.MaxValue)
+            if (fallbackNextGroup == int.MaxValue)
             {
-                throw new InvalidOperationException(
-                    $"ApplyCriteria can't give the Search clauses of {specification.GetType().Name} a search group above {nextGroup}, " +
-                    "this specification's highest. Use lower search group numbers in this specification's Search calls.");
+                throw CreateSearchGroupOverflowException(specification, fallbackNextGroup);
             }
 
-            groups[group] = ++nextGroup;
+            groups[group] = ++fallbackNextGroup;
         }
 
-        foreach (var whereExpression in whereExpressions)
-        {
-            target.Add(whereExpression);
-        }
+        AddWhereExpressions(target, specification);
 
-        foreach (var searchExpression in searchExpressions)
+        for (var i = 0; i < searchExpressions.Length; i++)
         {
+            var searchExpression = searchExpressions[i];
             target.Add(new SearchExpressionInfo<T>(searchExpression.Selector, searchExpression.SearchTerm, groups[searchExpression.SearchGroup]));
         }
 
         return builder;
     }
+
+    private static void AddWhereExpressions<T>(Specification<T> target, ISpecification<T> specification)
+    {
+        if (TryGetOwnWhereExpressions(specification, out var ownWhere, out var fallbackWhere))
+        {
+            if (ownWhere.IsEmpty)
+            {
+                return;
+            }
+
+            if (ownWhere.SingleOrDefault is { } singleWhere)
+            {
+                target.Add(singleWhere);
+                return;
+            }
+
+            var list = ownWhere.List;
+            // Capture count before adding so self-application adds each existing clause once.
+            var count = list.Count;
+            for (var i = 0; i < count; i++)
+            {
+                target.Add(list[i]);
+            }
+
+            return;
+        }
+
+        // Snapshot custom or explicitly re-implemented WhereExpressions before mutating target so
+        // views over target.WhereExpressions don't throw Collection was modified and throwing enumerators stay atomic.
+        var snapshot = fallbackWhere!.GetType() == typeof(WhereExpressionInfo<T>[])
+            ? (WhereExpressionInfo<T>[])fallbackWhere
+            : fallbackWhere.ToArray();
+        for (var i = 0; i < snapshot.Length; i++)
+        {
+            target.Add(snapshot[i]);
+        }
+    }
+
+    private static bool TryGetOwnWhereExpressions<T>(
+        ISpecification<T> specification,
+        out OneOrMany<WhereExpressionInfo<T>> ownWhere,
+        out IEnumerable<WhereExpressionInfo<T>>? fallbackWhere)
+    {
+        if (specification is Specification<T> sourceSpec)
+        {
+            if (sourceSpec.IsExactBuiltInType)
+            {
+                ownWhere = sourceSpec.OneOrManyWhereExpressions;
+                fallbackWhere = null;
+                return true;
+            }
+
+            var interfaceWhere = specification.WhereExpressions;
+            if (ReferenceEquals(interfaceWhere, sourceSpec.WhereExpressions))
+            {
+                ownWhere = sourceSpec.OneOrManyWhereExpressions;
+                fallbackWhere = null;
+                return true;
+            }
+
+            ownWhere = default;
+            fallbackWhere = interfaceWhere;
+            return false;
+        }
+
+        ownWhere = default;
+        fallbackWhere = specification.WhereExpressions;
+        return false;
+    }
+
+    private static bool TryGetOwnSearchExpressions<T>(
+        ISpecification<T> specification,
+        out OneOrMany<SearchExpressionInfo<T>> ownSearch,
+        out IEnumerable<SearchExpressionInfo<T>>? fallbackSearch)
+    {
+        if (specification is Specification<T> sourceSpec)
+        {
+            if (sourceSpec.IsExactBuiltInType)
+            {
+                ownSearch = sourceSpec.OneOrManySearchExpressions;
+                fallbackSearch = null;
+                return true;
+            }
+
+            var interfaceSearch = specification.SearchCriterias;
+            if (ReferenceEquals(interfaceSearch, sourceSpec.SearchCriterias))
+            {
+                ownSearch = sourceSpec.OneOrManySearchExpressions;
+                fallbackSearch = null;
+                return true;
+            }
+
+            ownSearch = default;
+            fallbackSearch = interfaceSearch;
+            return false;
+        }
+
+        ownSearch = default;
+        fallbackSearch = specification.SearchCriterias;
+        return false;
+    }
+
+    private static bool IsKnownEmpty<TItem>(IEnumerable<TItem> sequence)
+        => ReferenceEquals(sequence, Enumerable.Empty<TItem>())
+            || sequence is ICollection<TItem> { Count: 0 }
+            || sequence is IReadOnlyCollection<TItem> { Count: 0 };
+
+    private static int GetMaxSearchGroup<T>(Specification<T> target)
+    {
+        var maxGroup = 1;
+        var searches = target.OneOrManySearchExpressions;
+        if (searches.IsEmpty)
+        {
+            return maxGroup;
+        }
+
+        if (searches.SingleOrDefault is { } single)
+        {
+            return single.SearchGroup > maxGroup ? single.SearchGroup : maxGroup;
+        }
+
+        var list = searches.List;
+        for (var i = 0; i < list.Count; i++)
+        {
+            if (list[i].SearchGroup > maxGroup)
+            {
+                maxGroup = list[i].SearchGroup;
+            }
+        }
+
+        return maxGroup;
+    }
+
+    private static InvalidOperationException CreateSearchGroupOverflowException<T>(ISpecification<T> specification, int highestGroup)
+        => new(
+            $"ApplyCriteria can't give the Search clauses of {specification.GetType().Name} a search group above {highestGroup}, " +
+            "this specification's highest. Use lower search group numbers in this specification's Search calls.");
 }

@@ -30,12 +30,8 @@ public class Specification<T, TResult> : Specification<T>, ISpecification<T, TRe
 
     private OneOrMany<OrderExpressionInfo<TResult>> _resultOrderSteps = new();
 
-    // The value ResultOrderExpressions returns, kept until the steps change, so an evaluator can tell, by reference,
-    // whether a subclass re-implements ISpecification<T, TResult>.ResultOrderExpressions.
-    private IEnumerable<OrderExpressionInfo<TResult>>? _resultOrderExpressions;
-
     /// <inheritdoc/>
-    public IEnumerable<OrderExpressionInfo<TResult>> ResultOrderExpressions => _resultOrderExpressions ??= _resultOrderSteps.Values;
+    public IEnumerable<OrderExpressionInfo<TResult>> ResultOrderExpressions => _resultOrderSteps.Values;
 
     private bool _hasResultSkip;
     private bool _hasResultTake;
@@ -89,7 +85,6 @@ public class Specification<T, TResult> : Specification<T>, ISpecification<T, TRe
     internal void AddResultOrderStep<TOrderKey>(Expression<Func<TResult, TOrderKey>> keySelector, OrderTypeEnum orderType)
     {
         _resultOrderSteps.Add(OrderExpressionInfo<TResult>.Create(keySelector, orderType));
-        _resultOrderExpressions = null;
     }
 
     internal Func<T, TResult> CompileSelector(Expression<Func<T, TResult>> selector)
@@ -123,7 +118,6 @@ public class Specification<T, TResult> : Specification<T>, ISpecification<T, TRe
     internal void SetResultOrderSteps(OneOrMany<OrderExpressionInfo<TResult>> steps)
     {
         _resultOrderSteps = steps;
-        _resultOrderExpressions = null;
     }
 
     internal override bool IsProjection => true;
@@ -222,7 +216,7 @@ public class Specification<T> : ISpecification<T>
     private OneOrMany<OrderExpressionInfo<T>> _orderExpressions = new();
     private OneOrMany<IncludeExpressionInfo<T>> _includeExpressions = new();
     private OneOrMany<string> _includeStrings = new();
-    // Stores OneOrMany<string>.RawValue for QueryTags directly (null, string, or List<string>),
+    // Stores OneOrMany<string>.RawValue for QueryTags directly (null, string, string[1], or List<string>),
     // or a QueryMetadata box once IgnoredQueryFilters is populated, avoiding an extra reference field on empty Specification<T>.
     private object? _queryMetadata;
     private Dictionary<string, object>? _items;
@@ -485,7 +479,10 @@ public class Specification<T> : ISpecification<T>
     public IEnumerable<string> IncludeStrings => _includeStrings.Values;
 
     /// <inheritdoc/>
-    public IEnumerable<string> QueryTags => OneOrManyQueryTags.Values;
+    public IEnumerable<string> QueryTags
+        => _queryMetadata is QueryMetadata metadata
+            ? metadata.QueryTags.Values
+            : OneOrMany<string>.GetValues(ref _queryMetadata);
 
     /// <inheritdoc/>
     public IEnumerable<string> IgnoredQueryFilters

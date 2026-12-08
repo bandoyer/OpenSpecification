@@ -26,6 +26,49 @@ public class IgnoreQueryFiltersEvaluator : IEvaluator
                 return query;
             }
 
+            if (specification is Specification<T> spec
+                && (spec.IsExactBuiltInType || ReferenceEquals(filterKeys, spec.IgnoredQueryFilters)))
+            {
+                return query.IgnoreQueryFilters((IReadOnlyCollection<string>)filterKeys);
+            }
+
+            if (filterKeys.GetType() == typeof(List<string>))
+            {
+                var list = (List<string>)filterKeys;
+                if (list.Count == 0)
+                {
+                    return query;
+                }
+
+                for (var i = 0; i < list.Count; i++)
+                {
+                    if (string.IsNullOrWhiteSpace(list[i]))
+                    {
+                        throw new ArgumentException("Filter key cannot be null or whitespace.", nameof(specification));
+                    }
+                }
+
+                return query.IgnoreQueryFilters(list);
+            }
+
+            if (filterKeys is string[] array)
+            {
+                if (array.Length == 0)
+                {
+                    return query;
+                }
+
+                for (var i = 0; i < array.Length; i++)
+                {
+                    if (string.IsNullOrWhiteSpace(array[i]))
+                    {
+                        throw new ArgumentException("Filter key cannot be null or whitespace.", nameof(specification));
+                    }
+                }
+
+                return query.IgnoreQueryFilters(array);
+            }
+
             if (filterKeys is IReadOnlyCollection<string> collection)
             {
                 if (collection.Count == 0)
