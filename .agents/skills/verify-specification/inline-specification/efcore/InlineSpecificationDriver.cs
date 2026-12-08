@@ -221,7 +221,9 @@ async Task VerifyFailuresAsync()
 
         var spec = Specification.For<Country>(q => q.PostProcessingAction(countries => countries.Reverse()));
         var before = commands.Count;
+#pragma warning disable OSPEC004
         var outcome = await Outcome(() => repo.CountAsync(spec));
+#pragma warning restore OSPEC004
         var ran = commands.Count - before;
         Console.WriteLine($"failure-postprocessing-count: {outcome} | sql commands {ran}");
         Check("failure-postprocessing-count",

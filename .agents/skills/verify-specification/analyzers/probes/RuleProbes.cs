@@ -109,7 +109,10 @@ public class ExplicitNoInitializerTake : MixedBaseTake
 
 public class PrimaryDerivedTake(int take) : MixedBaseTake(take);
 
-public class PrimaryImplicitTake(int _) : MixedBaseTake;
+public class PrimaryImplicitTake(int tag) : MixedBaseTake
+{
+    public int Tag { get; } = tag;
+}
 
 public class GroupTake : Specification<Product, string>
 {
