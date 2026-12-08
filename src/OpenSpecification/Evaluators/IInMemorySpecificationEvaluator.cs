@@ -38,6 +38,8 @@ public interface IInMemorySpecificationEvaluator
     /// <param name="filter">The page and page size requested.</param>
     /// <returns>The page's projected items and pagination details.</returns>
     /// <remarks>Uses <see cref="PaginationSettings.Default"/> for the default page size and limit.</remarks>
+    /// <exception cref="ArgumentException">If the specification sets <c>Skip</c> or <c>Take</c>, including a group <c>Skip</c> or <c>Take</c> (analyzer rule OSPEC003): the filter sets the page.</exception>
+    /// <exception cref="NotSupportedException">If the specification defines an entity-level or projection-level <c>PostProcessingAction</c>, before the source is enumerated (OSPEC004).</exception>
     PagedResult<TResult> EvaluatePaged<T, TResult>(IEnumerable<T> source, ISpecification<T, TResult> specification, IPagingFilter filter);
 
     /// <summary>
@@ -50,6 +52,8 @@ public interface IInMemorySpecificationEvaluator
     /// <param name="filter">The page and page size requested.</param>
     /// <param name="settings">The default page size and the page size limit.</param>
     /// <returns>The page's projected items and pagination details.</returns>
+    /// <exception cref="ArgumentException">If the specification sets <c>Skip</c> or <c>Take</c>, including a group <c>Skip</c> or <c>Take</c> (analyzer rule OSPEC003): the filter sets the page.</exception>
+    /// <exception cref="NotSupportedException">If the specification defines an entity-level or projection-level <c>PostProcessingAction</c>, before the source is enumerated (OSPEC004).</exception>
     PagedResult<TResult> EvaluatePaged<T, TResult>(IEnumerable<T> source, ISpecification<T, TResult> specification, IPagingFilter filter, PaginationSettings settings);
 
     /// <summary>
@@ -61,6 +65,8 @@ public interface IInMemorySpecificationEvaluator
     /// <param name="filter">The page and page size requested.</param>
     /// <returns>The page's items and pagination details.</returns>
     /// <remarks>Uses <see cref="PaginationSettings.Default"/> for the default page size and limit.</remarks>
+    /// <exception cref="ArgumentException">If the specification sets <c>Skip</c> or <c>Take</c>, including a group <c>Skip</c> or <c>Take</c> (analyzer rule OSPEC003): the filter sets the page.</exception>
+    /// <exception cref="NotSupportedException">If the specification defines an entity-level or projection-level <c>PostProcessingAction</c>, before the source is enumerated (OSPEC004).</exception>
     PagedResult<T> EvaluatePaged<T>(IEnumerable<T> source, ISpecification<T> specification, IPagingFilter filter);
 
     /// <summary>
@@ -72,5 +78,7 @@ public interface IInMemorySpecificationEvaluator
     /// <param name="filter">The page and page size requested.</param>
     /// <param name="settings">The default page size and the page size limit.</param>
     /// <returns>The page's items and pagination details.</returns>
+    /// <exception cref="ArgumentException">If the specification sets <c>Skip</c> or <c>Take</c>, including a group <c>Skip</c> or <c>Take</c> (analyzer rule OSPEC003): the filter sets the page.</exception>
+    /// <exception cref="NotSupportedException">If the specification defines an entity-level or projection-level <c>PostProcessingAction</c>, before the source is enumerated (OSPEC004).</exception>
     PagedResult<T> EvaluatePaged<T>(IEnumerable<T> source, ISpecification<T> specification, IPagingFilter filter, PaginationSettings settings);
 }

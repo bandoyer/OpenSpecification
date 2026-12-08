@@ -24,20 +24,22 @@ public class ActiveCustomersSpec : Specification<Customer>
     }
 }
 
-// A projection: exactly one Select, SelectMany or GroupBy(...).Select(...).
-// After Select, Distinct/OrderBy/Skip/Take apply to the projected values, in LINQ order.
+// A projection: one Select, SelectMany or GroupBy(...).Select(...).
+// Ordering the entities before a plain Select keeps the SQL translatable for a positional record such as CustomerDto.
 public class CustomerNamesSpec : Specification<Customer, CustomerDto>
 {
     public CustomerNamesSpec()
     {
         Query.Where(c => c.IsActive)
-             .Select(c => new CustomerDto(c.Id, c.Name))
-             .OrderBy(dto => dto.Name);
+             .OrderBy(c => c.Name)
+             .Select(c => new CustomerDto(c.Id, c.Name));
     }
 }
 ```
 
 Group with `Query.GroupBy(c => c.City).Having(g => g.Count() > 1).Select(g => new CityCount(g.Key, g.Count()))` in a `Specification<Customer, CityCount>`. Inline, for a query used once: `Specification.For<Customer>(q => q.Where(c => c.Age >= 18))`. Reuse another specification's `Where`/`Search` with `Query.ApplyCriteria(spec)`. `spec.Describe()` prints a one-line summary of its clauses.
+
+After `Select`/`SelectMany`, `Distinct()` and `OrderBy` then run on the projected values; `Skip`/`Take` run after the projection when one of them is set, and otherwise on the entities before it (so `SelectMany(...).Take(2)` alone takes two entities and returns all their rows). EF Core can't translate an `OrderBy` on a positional record's member after `Select`; order the entities first, as above, or project to a scalar or a member-initialized DTO.
 
 ## Run it
 
@@ -86,8 +88,8 @@ var found = await repo.ListAsync(new ActiveCustomersSpec("Oslo"));
 The bundled analyzer reports most of these at build time as warnings OSPEC001 to OSPEC006 ([rules](https://bandoyer.github.io/OpenSpecification/usage/analyzers.html)).
 
 
-- `PostProcessingAction` runs only in `ListAsync`, `DbSet` `ToListAsync`/`ToEnumerableAsync` and `Evaluate`; every other method throws `NotSupportedException` for a specification that has one (OSPEC004).
-- Entity `OrderBy` can't be combined with `Distinct()` or ordering after `Select` (OSPEC002); order after the projection.
+- `PostProcessingAction` runs only in `ListAsync`, `DbSet` `ToListAsync`/`ToEnumerableAsync` and `Evaluate`; every other execution method throws `NotSupportedException` for a specification that has one (OSPEC004). `WithSpecification(spec)` and `SpecificationEvaluator.GetQuery` ignore it, so a query composed from them returns unprocessed rows even once materialized.
+- On a projection, an entity `OrderBy` can't be combined with a projected `Distinct()` or an `OrderBy` after `Select` (OSPEC002); order after the projection. On an entity specification, `OrderBy` with `Distinct()` is fine.
 - `CountAsync`/`AnyAsync` on a projection specification count projected results (distinct values, groups, flattened rows), as `PagedListAsync` reports `TotalItems`.
 - `UpdateAsync` on a detached entity marks only the root `Modified`.
 - Removed from Ardalis.Specification and 10.x: `GetBySpecAsync` (use `FirstOrDefaultAsync`), `SingleResultSpecification` (use `Specification<T>`), `OrderByResult` (use `Select(...).OrderBy(...)`), `EnableCache`/`WithCacheKey` (they never cached; cache in your own layer, e.g. `HybridCache`), `EFRepositoryFactory` (inject `IDbContextFactory<TContext>`).

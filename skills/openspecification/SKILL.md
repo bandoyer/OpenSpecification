@@ -45,7 +45,7 @@ var page = await repository.PagedListAsync(adults, filter, cancellationToken);
 
 ## Project with Select, SelectMany or GroupBy
 
-Derive from `Specification<T, TResult>`. A projection specification needs exactly one selector: `Select`, `SelectMany`, or `GroupBy(...).Select(...)`. After `Select`/`SelectMany`, the builder moves to the projected stage, where `Distinct()`, `OrderBy`/`ThenBy` on `TResult`, `Skip`, `Take` and `PostProcessingAction` chain in LINQ order.
+Derive from `Specification<T, TResult>`. A projection specification needs one selector: `Select`, `SelectMany`, or `GroupBy(...).Select(...)`. After `Select`/`SelectMany`, the builder moves to the projected stage, where `Distinct()`, `OrderBy`/`ThenBy` on `TResult`, `Skip`, `Take` and `PostProcessingAction` chain. `Distinct()` and `OrderBy` then run on the projected values; `Skip`/`Take` run after the projection when one of them is set, and otherwise on the entities before it (so `SelectMany(...).Take(2)` alone takes two entities and returns all their rows).
 
 ```csharp
 using OpenSpecification;
@@ -75,7 +75,8 @@ public class CustomersPerCitySpec : Specification<Customer, CityCount>
 }
 ```
 
-- Entity `OrderBy` before `Select` orders entities; it can't be combined with `Distinct()` or with an `OrderBy` after `Select`. Order after the projection instead.
+- Entity `OrderBy` before `Select` orders entities; it can't be combined with a projected `Distinct()` or with an `OrderBy` after `Select`. Order after the projection instead. (On an entity specification, `OrderBy` with `Distinct()` is fine.)
+- EF Core can't translate an `OrderBy` on a positional record's member after `Select`, such as `Select(c => new CustomerDto(c.Id, c.Name)).OrderBy(d => d.Name)`. Order the entities before a plain `Select`, or project to a scalar or a member-initialized DTO.
 - `GroupBy(key, result)` is a shorthand when you need no `Having` or group ordering.
 
 ## Run it
@@ -130,7 +131,7 @@ Out-of-range pages and sizes are clamped (defaults 10 per page, at most 100; ove
 
 ## PostProcessingAction
 
-`Query.PostProcessingAction(items => ...)` runs in memory on the returned rows, and only these methods apply it: `ListAsync`, `DbSet` `ToListAsync`/`ToEnumerableAsync`, and `Evaluate`. Every other path (`FirstOrDefaultAsync`, `SingleOrDefaultAsync`, `CountAsync`, `AnyAsync`, `AsAsyncEnumerable`, `PagedListAsync`, `ToPagedListAsync`, `EvaluatePaged`, `DeleteRangeAsync(spec)`, `ExecuteDeleteAsync`, `ExecuteUpdateAsync`) throws `NotSupportedException` before sending SQL. Put filters in `Where`.
+`Query.PostProcessingAction(items => ...)` runs in memory on the returned rows, and only these methods apply it: `ListAsync`, `DbSet` `ToListAsync`/`ToEnumerableAsync`, and `Evaluate`. Every other path (`FirstOrDefaultAsync`, `SingleOrDefaultAsync`, `CountAsync`, `AnyAsync`, `AsAsyncEnumerable`, `PagedListAsync`, `ToPagedListAsync`, `EvaluatePaged`, `DeleteRangeAsync(spec)`, `ExecuteDeleteAsync`, `ExecuteUpdateAsync`) throws `NotSupportedException` before sending SQL. `WithSpecification(spec)` and `SpecificationEvaluator.GetQuery` ignore it, so a query composed from them returns unprocessed rows even once materialized. Put filters in `Where`.
 
 ## Write
 
@@ -205,7 +206,8 @@ From Ardalis.Specification (each fails to compile, or names a removed API):
 | `Query.EnableCache(...)`, `WithCacheKey`, `CacheKey` | Removed (never cached). Cache in your own layer, e.g. `HybridCache`. |
 | `repository.SaveChangesAsync()` through `IRepositoryBase<T>` | Inject `IUnitOfWork` (the same `RepositoryBase<T>` instance) |
 | `EFRepositoryFactory`, `IRepositoryFactory` | Inject `IDbContextFactory<TContext>`, or derive from `ContextFactoryRepositoryBaseOfT<TEntity, TContext>` |
-| `Specification<T>.IsChainDiscarded`, `IDistinctSpecification` | Removed; read `ISpecification<T>.IsDistinct` |
+| `Specification<T>.IsChainDiscarded` | Removed; delete the reference (builders track discarded chains themselves) |
+| `IDistinctSpecification`, `IIgnoredQueryFiltersSpecification` | Read `ISpecification<T>.IsDistinct` and `ISpecification<T>.IgnoredQueryFilters` |
 | `new OrderExpressionInfo<T>(...)`, `new IncludeExpressionInfo(...)` | `OrderExpressionInfo<T>.Create(...)`, `IncludeExpressionInfo<T>.Include(...)` |
 
 ## More

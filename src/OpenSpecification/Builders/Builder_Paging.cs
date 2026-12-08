@@ -12,6 +12,7 @@ public static partial class SpecificationBuilderExtensions
     /// <returns>The updated projected specification builder.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="builder"/> is <see langword="null"/>.</exception>
     /// <exception cref="DuplicateTakeException">If take value is already set.</exception>
+    /// <remarks>For a paged query, leave <c>Skip</c> and <c>Take</c> unset and pass an <c>IPagingFilter</c>: <c>PagedListAsync</c>, <c>ToPagedListAsync</c> and <c>EvaluatePaged</c> throw <see cref="ArgumentException"/> for a specification that sets them (analyzer rule OSPEC003).</remarks>
     public static IProjectedSpecificationBuilder<T, TResult> Take<T, TResult>(
         this IProjectedSpecificationBuilder<T, TResult> builder,
         int take)
@@ -28,6 +29,7 @@ public static partial class SpecificationBuilderExtensions
     /// <returns>The updated projected specification builder.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="builder"/> is <see langword="null"/>.</exception>
     /// <exception cref="DuplicateTakeException">If take value is already set.</exception>
+    /// <remarks>For a paged query, leave <c>Skip</c> and <c>Take</c> unset and pass an <c>IPagingFilter</c>: <c>PagedListAsync</c>, <c>ToPagedListAsync</c> and <c>EvaluatePaged</c> throw <see cref="ArgumentException"/> for a specification that sets them (analyzer rule OSPEC003).</remarks>
     public static IProjectedSpecificationBuilder<T, TResult> Take<T, TResult>(
         this IProjectedSpecificationBuilder<T, TResult> builder,
         int take,
@@ -53,6 +55,7 @@ public static partial class SpecificationBuilderExtensions
     /// <returns>The updated projected specification builder.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="builder"/> is <see langword="null"/>.</exception>
     /// <exception cref="DuplicateSkipException">If the skip value is already set.</exception>
+    /// <remarks>For a paged query, leave <c>Skip</c> and <c>Take</c> unset and pass an <c>IPagingFilter</c>: <c>PagedListAsync</c>, <c>ToPagedListAsync</c> and <c>EvaluatePaged</c> throw <see cref="ArgumentException"/> for a specification that sets them (analyzer rule OSPEC003).</remarks>
     public static IProjectedSpecificationBuilder<T, TResult> Skip<T, TResult>(
         this IProjectedSpecificationBuilder<T, TResult> builder,
         int skip)
@@ -69,6 +72,7 @@ public static partial class SpecificationBuilderExtensions
     /// <returns>The updated projected specification builder.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="builder"/> is <see langword="null"/>.</exception>
     /// <exception cref="DuplicateSkipException">If the skip value is already set.</exception>
+    /// <remarks>For a paged query, leave <c>Skip</c> and <c>Take</c> unset and pass an <c>IPagingFilter</c>: <c>PagedListAsync</c>, <c>ToPagedListAsync</c> and <c>EvaluatePaged</c> throw <see cref="ArgumentException"/> for a specification that sets them (analyzer rule OSPEC003).</remarks>
     public static IProjectedSpecificationBuilder<T, TResult> Skip<T, TResult>(
         this IProjectedSpecificationBuilder<T, TResult> builder,
         int skip,

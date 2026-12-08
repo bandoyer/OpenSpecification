@@ -1,6 +1,6 @@
 // Self-checking verification driver for #137's consumer skill (skills/openspecification/SKILL.md, "Pitfalls"):
 // each pitfall-* line runs one "don't" from the skill's list as written, through RepositoryBase<T> on SQL Server, and
-// prints the exception it throws and the SQL commands it sent before throwing. The skill names the exception, and the
+// prints the exception it throws and the SQL commands (reads, writes and scalars) it sent before throwing. The skill names the exception, and the
 // OSPEC warning a package consumer's build shows for the same line; `verify build` on a --package consumer shows those
 // warnings here, one per pitfall-* specification.
 using System.Data.Common;
@@ -186,5 +186,30 @@ public sealed class CommandCounter : DbCommandInterceptor
     {
         Interlocked.Increment(ref _count);
         return base.ReaderExecuting(command, eventData, result);
+    }
+
+    // Writes and scalars count too, so a pitfall that changed rows before throwing can't print "0 sql".
+    public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(DbCommand command, CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+    {
+        Interlocked.Increment(ref _count);
+        return base.NonQueryExecutingAsync(command, eventData, result, cancellationToken);
+    }
+
+    public override InterceptionResult<int> NonQueryExecuting(DbCommand command, CommandEventData eventData, InterceptionResult<int> result)
+    {
+        Interlocked.Increment(ref _count);
+        return base.NonQueryExecuting(command, eventData, result);
+    }
+
+    public override ValueTask<InterceptionResult<object>> ScalarExecutingAsync(DbCommand command, CommandEventData eventData, InterceptionResult<object> result, CancellationToken cancellationToken = default)
+    {
+        Interlocked.Increment(ref _count);
+        return base.ScalarExecutingAsync(command, eventData, result, cancellationToken);
+    }
+
+    public override InterceptionResult<object> ScalarExecuting(DbCommand command, CommandEventData eventData, InterceptionResult<object> result)
+    {
+        Interlocked.Increment(ref _count);
+        return base.ScalarExecuting(command, eventData, result);
     }
 }

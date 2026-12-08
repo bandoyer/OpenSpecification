@@ -46,6 +46,7 @@ public static partial class SpecificationBuilderExtensions
     /// <typeparam name="TResult">The type of the result.</typeparam>
     /// <param name="builder">The specification builder.</param>
     /// <returns>The updated specification builder.</returns>
+    /// <remarks>On a projection specification this deduplicates the projected values, as <c>Select(...).Distinct()</c> does; prefer that order. With an entity <c>OrderBy</c>, evaluation throws <see cref="NotSupportedException"/> (analyzer rule OSPEC002).</remarks>
     public static ISpecificationBuilder<T, TResult> Distinct<T, TResult>(
         this ISpecificationBuilder<T, TResult> builder)
     {
@@ -61,6 +62,7 @@ public static partial class SpecificationBuilderExtensions
     /// <param name="builder">The specification builder.</param>
     /// <param name="condition">The condition to evaluate.</param>
     /// <returns>The updated specification builder.</returns>
+    /// <remarks>On a projection specification this deduplicates the projected values, as <c>Select(...).Distinct()</c> does; prefer that order. With an entity <c>OrderBy</c>, evaluation throws <see cref="NotSupportedException"/> (analyzer rule OSPEC002).</remarks>
     public static ISpecificationBuilder<T, TResult> Distinct<T, TResult>(
         this ISpecificationBuilder<T, TResult> builder,
         bool condition)

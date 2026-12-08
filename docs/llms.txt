@@ -30,13 +30,20 @@ Packages: `OpenSpecification` (specifications, `Query` builder, repository inter
 - [Search](https://bandoyer.github.io/OpenSpecification/features/search.html): SQL `LIKE` patterns, OR within a group and AND across groups.
 - [Include](https://bandoyer.github.io/OpenSpecification/features/include.html): `Include`, `ThenInclude` and string includes.
 - [OrderBy](https://bandoyer.github.io/OpenSpecification/features/orderby.html): entity ordering, `ThenBy`, one primary chain per stage.
-- [Skip](https://bandoyer.github.io/OpenSpecification/features/skip.html) and [Take](https://bandoyer.github.io/OpenSpecification/features/take.html): slicing, and why paged queries leave them unset.
+- [Skip](https://bandoyer.github.io/OpenSpecification/features/skip.html): skipping rows; for pages, use Paged results instead.
+- [Take](https://bandoyer.github.io/OpenSpecification/features/take.html): limiting rows; for pages, use Paged results instead.
 - [Select](https://bandoyer.github.io/OpenSpecification/features/select.html): `Select`, `SelectMany`, and post-projection `Distinct`/`OrderBy`/`Skip`/`Take`.
 - [Distinct](https://bandoyer.github.io/OpenSpecification/features/distinct.html): entity and projected `Distinct()`, counting, and the entity-`OrderBy` conflict.
 - [GroupBy](https://bandoyer.github.io/OpenSpecification/features/groupby.html): grouped projections, `Having`, group ordering and paging.
 - [PostProcessingAction](https://bandoyer.github.io/OpenSpecification/features/postprocessingaction.html): the in-memory step, the methods that apply it, and the ones that throw.
 - [WithProjectionOf](https://bandoyer.github.io/OpenSpecification/features/withprojectionof.html): combining an entity specification with a projection.
-- [AsNoTracking](https://bandoyer.github.io/OpenSpecification/features/asnotracking.html), [AsNoTrackingWithIdentityResolution](https://bandoyer.github.io/OpenSpecification/features/asnotrackingwithidentityresolution.html), [AsTracking](https://bandoyer.github.io/OpenSpecification/features/astracking.html), [AsSplitQuery](https://bandoyer.github.io/OpenSpecification/features/assplitquery.html), [IgnoreQueryFilters](https://bandoyer.github.io/OpenSpecification/features/ignorequeryfilters.html), [IgnoreAutoIncludes](https://bandoyer.github.io/OpenSpecification/features/ignoreautoincludes.html), [TagWith](https://bandoyer.github.io/OpenSpecification/features/tagwith.html): EF Core query flags.
+- [AsNoTracking](https://bandoyer.github.io/OpenSpecification/features/asnotracking.html): EF Core flag: read without change tracking.
+- [AsNoTrackingWithIdentityResolution](https://bandoyer.github.io/OpenSpecification/features/asnotrackingwithidentityresolution.html): EF Core flag: untracked, one instance per key.
+- [AsTracking](https://bandoyer.github.io/OpenSpecification/features/astracking.html): EF Core flag: track the results.
+- [AsSplitQuery](https://bandoyer.github.io/OpenSpecification/features/assplitquery.html): EF Core flag: one SQL query per included collection.
+- [IgnoreQueryFilters](https://bandoyer.github.io/OpenSpecification/features/ignorequeryfilters.html): EF Core flag: skip global or named query filters.
+- [IgnoreAutoIncludes](https://bandoyer.github.io/OpenSpecification/features/ignoreautoincludes.html): EF Core flag: skip auto-included navigations.
+- [TagWith](https://bandoyer.github.io/OpenSpecification/features/tagwith.html): EF Core flag: tag the SQL with a comment.
 
 ## Extensions
 
@@ -46,5 +53,8 @@ Packages: `OpenSpecification` (specifications, `Query` builder, repository inter
 ## Optional
 
 - [Overview](https://bandoyer.github.io/OpenSpecification/): the documentation home.
-- [Patterns used](https://bandoyer.github.io/OpenSpecification/related-resources/patterns-used.html), [Articles](https://bandoyer.github.io/OpenSpecification/related-resources/articles.html), [Podcasts](https://bandoyer.github.io/OpenSpecification/related-resources/podcasts.html), [Training](https://bandoyer.github.io/OpenSpecification/related-resources/training.html): background on the Specification pattern.
+- [Patterns used](https://bandoyer.github.io/OpenSpecification/related-resources/patterns-used.html): the patterns behind the library.
+- [Articles](https://bandoyer.github.io/OpenSpecification/related-resources/articles.html): articles on the Specification pattern.
+- [Podcasts](https://bandoyer.github.io/OpenSpecification/related-resources/podcasts.html): podcast episodes on the Specification pattern.
+- [Training](https://bandoyer.github.io/OpenSpecification/related-resources/training.html): courses on the Specification pattern.
 - [Source](https://github.com/bandoyer/OpenSpecification): the repository.
