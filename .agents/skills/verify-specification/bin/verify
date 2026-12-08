@@ -658,18 +658,33 @@ prepare_benchmark() {
     printf 'tree %s\n' "$(head -1 "$tree/$MARKER")" > "$BENCH_DIR/$MARKER"
 }
 
-# Runs the workload in BENCH_DIR under the tree $1's canonical lock, with BenchmarkDotNet's artifacts and the run's whole
-# output in BENCH_OUT. No compiler server or MSBuild node outlives the run, BenchmarkDotNet's own builds of the workload
-# included.
+# Refuses a method or workload name that isn't a C# identifier, since run_benchmark puts it in a BenchmarkDotNet
+# --filter glob, where * or ? would select other methods.
+check_method_names() {
+    local name
+    for name; do
+        [[ $name =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || die "refused: $name is not a C# method name"
+    done
+}
+
+# Runs the methods $2... of the workload in BENCH_DIR, and no other, under the tree $1's canonical lock, with
+# BenchmarkDotNet's artifacts and the run's whole output in BENCH_OUT. Each method is one --filter glob, *.<method>,
+# which BenchmarkDotNet matches against the whole <namespace>.<class>.<method> name, so Search_Evaluate doesn't also
+# select Search_EvaluateAfterManyPatterns. No compiler server or MSBuild node outlives the run, BenchmarkDotNet's own
+# builds of the workload included.
 run_benchmark() {
-    local tree=$1 lock_file
+    local tree=$1 lock_file method
+    shift
+    local -a filters=()
+    for method; do filters+=("*.$method"); done
     lock_file=$(tree_lock_file "$tree")
     flock --close "$lock_file" bash -c '
         bench_dir=$1 bench_out=$2
+        shift 2
         cd "$bench_dir"
         exec env MSBUILDDISABLENODEREUSE=1 DOTNET_CLI_USE_MSBUILD_SERVER=0 UseSharedCompilation=false \
-            dotnet run -c Release -- --filter "*" --artifacts "$bench_out" > "$bench_out/run.log" 2>&1
-    ' _ "$BENCH_DIR" "$BENCH_OUT"
+            dotnet run -c Release -- --filter "$@" --artifacts "$bench_out" > "$bench_out/run.log" 2>&1
+    ' _ "$BENCH_DIR" "$BENCH_OUT" "${filters[@]}"
 }
 
 cmd_benchmark() {
@@ -684,9 +699,10 @@ cmd_benchmark() {
     tree=$(item trees "$1")
     folder=$(realpath -e -- "$2" 2>/dev/null) || die "$2 doesn't exist"
     shift 2
+    check_method_names "$@"
     sha=$(head -1 "$tree/$MARKER")
     prepare_benchmark "$tree" "$folder" "benchmark-${sha:0:12}" "results-${sha:0:12}"
-    run_benchmark "$tree" || status=$?
+    run_benchmark "$tree" "$@" || status=$?
     report_allocations "$BENCH_OUT" "$@" || failed=1
     echo "benchmark: exit $status"
     [[ $status -eq 0 ]] || { tail -20 "$BENCH_OUT/run.log" >&2; return $status; }
@@ -708,6 +724,7 @@ cmd_compare() {
     base_pattern=${base_library//./\\.}
     folder=$(realpath -e -- "$3" 2>/dev/null) || die "$3 doesn't exist"
     shift 3
+    check_method_names "$@"
     [[ -f $folder/base-files ]] || die "$folder has no base-files, the list of the base's provider files to compile in"
     local -a files=()
     while IFS= read -r file; do
@@ -731,7 +748,10 @@ cmd_compare() {
         } | sed "s/\b$base_pattern\b/$branch_library/g" > "$copy"
         grep -q '^namespace MergeBase;$' "$copy" || die "$file has no line namespace $base_library.EntityFrameworkCore;"
     done
-    run_benchmark "$branch" || status=$?
+    local workload
+    local -a methods=()
+    for workload; do methods+=("MergeBase_$workload" "Branch_$workload"); done
+    run_benchmark "$branch" "${methods[@]}" || status=$?
     report_comparison "$BENCH_OUT" "$@" || failed=1
     echo "benchmark: exit $status"
     [[ $status -eq 0 ]] || { tail -20 "$BENCH_OUT/run.log" >&2; return $status; }

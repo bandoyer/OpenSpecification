@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Checks that `verify benchmark` passes only when every expected method has an allocation result, and its compare mode
-# only when every workload also has the branch's Ratio and RatioSD. A stand-in dotnet on PATH plays BenchmarkDotNet
+# only when every workload also has the branch's Ratio and RatioSD, and that both pass BenchmarkDotNet a --filter that
+# selects only the methods named. A stand-in dotnet on PATH plays BenchmarkDotNet
 # back from saved runs in benchmark-reports/: #6's report with allocations, #4's `SingleSearch | NA | NA` report, #6's
 # first run, which BenchmarkDotNet rejected for an IQueryable return and which wrote only a log, and #7's same-process
 # comparison. Both failures exited 0. The [pr] suite in skillflow.toml runs it.
@@ -27,7 +28,7 @@ RESULTS=$WORKLOAD/results-$(basename "$TREE")
 echo '// The workload; the stand-in dotnet never builds it.' > "$WORKLOAD/Program.cs"
 
 # `dotnet run ... --artifacts <folder>` copies $REPORT into the folder's results/ and $LOG into the folder, as
-# BenchmarkDotNet would write them, and exits 0. It exits 3 when the helper didn't set up the project beside it, for
+# BenchmarkDotNet would write them, and exits 0. With ARGS_FILE set, it writes its arguments there, one per line. It exits 3 when the helper didn't set up the project beside it, for
 # the helper's DEFAULT_FRAMEWORK, which the consumers also target.
 FRAMEWORK=$(sed -n 's/^DEFAULT_FRAMEWORK=//p' "$V")
 [[ -n $FRAMEWORK ]] || { echo "FAIL: $V has no DEFAULT_FRAMEWORK= line"; exit 1; }
@@ -36,6 +37,7 @@ cat > "$STANDIN/dotnet" <<'EOF'
 #!/usr/bin/env bash
 [[ -f Program.cs && -f Benchmark.csproj ]] && ! grep -q '@[A-Z]*@' Benchmark.csproj \
     && grep -q "<TargetFramework>$FRAMEWORK</TargetFramework>" Benchmark.csproj || exit 3
+[[ -z ${ARGS_FILE:-} ]] || printf '%s\n' "$@" > "$ARGS_FILE"
 while [[ $# -gt 0 && $1 != --artifacts ]]; do shift; done
 artifacts=$2
 mkdir -p "$artifacts/results"
@@ -75,6 +77,36 @@ else
     fail "the raw log isn't in $RESULTS"
 fi
 
+# The BenchmarkDotNet --filter values the helper passed in its last run: each argument after --filter up to the next
+# option, joined by spaces.
+export ARGS_FILE=$STANDIN/args
+passed_filter() {
+    awk '/^--/ { on = ($0 == "--filter"); next } on { printf "%s%s", sep, $0; sep = " " }' "$ARGS_FILE"
+}
+# check_filter <case> <expected filter> <command>...
+check_filter() {
+    local case=$1 want=$2 out got
+    shift 2
+    rm -f -- "$ARGS_FILE"
+    out=$(PATH=$STANDIN:$PATH "$@" 2>&1) || true
+    got=$([[ -f $ARGS_FILE ]] && passed_filter)
+    if [[ $got == "$want" ]]; then
+        pass "$case"
+    else
+        fail "$case: --filter $got, want --filter $want; output: ${out//$'\n'/ | }"
+    fi
+}
+# #130's run asked for four of a workload's sixteen methods, and the helper's --filter "*" timed all sixteen.
+REPORT=$SAVED/include-strings-a07fc11-report-github.md LOG= \
+    check_filter "benchmark runs only the methods it is given" "*.Like_FewPatterns *.Search_Evaluate" \
+    "$V" benchmark "$TREE" "$WORKLOAD" Like_FewPatterns Search_Evaluate
+out=$(PATH=$STANDIN:$PATH REPORT= LOG= "$V" benchmark "$TREE" "$WORKLOAD" 'Like*' 2>&1) && status=0 || status=$?
+if [[ $status -ne 0 && $out == *refused* ]]; then
+    pass "a method that isn't a C# identifier is refused"
+else
+    fail "a method with a glob: exit $status, output: ${out//$'\n'/ | }"
+fi
+
 rm -rf -- "$RESULTS"
 mkdir "$RESULTS"
 echo keep > "$RESULTS/keep"
@@ -108,6 +140,10 @@ compare() {
 REPORT=$SAME_PROCESS LOG= \
     compare "#7's same-process report passes" 0 "compare OneKey: allocated 1616 B, then 1488 B; Ratio 1.00, RatioSD 0.02" \
     NoOrder OneKey TwoKeys FourKeys
+REPORT=$SAME_PROCESS LOG= \
+    check_filter "compare runs only its workloads' MergeBase_ and Branch_ methods" \
+    "*.MergeBase_OneKey *.Branch_OneKey *.MergeBase_TwoKeys *.Branch_TwoKeys" \
+    "$V" benchmark compare "$TREE" "$TREE" "$WORKLOAD" OneKey TwoKeys
 # The stand-in builds nothing, so this checks what the copy holds for the real build: each of the provider's global
 # usings as a plain using, the branch's library namespace, no byte order mark, the namespace MergeBase, and no other
 # name for the library. The second case takes the base's file from main before #47 (3e2e749), whose library is
