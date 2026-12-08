@@ -389,18 +389,30 @@ public class InMemorySpecificationEvaluatorPagedTests
         groupSkip.Query.GroupBy(x => x.Group).Skip(1).Select(g => g.Key);
         var groupTake = new Specification<Customer, string>();
         groupTake.Query.GroupBy(x => x.Group).Select(g => g.Key).Take(1);
+        var resultSkip = new Specification<Customer, string>();
+        resultSkip.Query.Select(x => x.FirstName).Skip(1);
+        var resultTake = new Specification<Customer, string>();
+        resultTake.Query.Select(x => x.FirstName).Take(1);
+        var resultTakeZero = new Specification<Customer, string>();
+        resultTakeZero.Query.Select(x => x.FirstName).Take(0);
 
         Action a1 = () => entitySkip.EvaluatePaged(source, filter);
         Action a2 = () => entityTake.EvaluatePaged(source, filter);
         Action a3 = () => entityTakeZero.EvaluatePaged(source, filter);
         Action a4 = () => groupSkip.EvaluatePaged(source, filter);
         Action a5 = () => groupTake.EvaluatePaged(source, filter);
+        Action a6 = () => resultSkip.EvaluatePaged(source, filter);
+        Action a7 = () => resultTake.EvaluatePaged(source, filter);
+        Action a8 = () => resultTakeZero.EvaluatePaged(source, filter);
 
         a1.Should().Throw<ArgumentException>().WithParameterName("specification");
         a2.Should().Throw<ArgumentException>().WithParameterName("specification");
         a3.Should().Throw<ArgumentException>().WithParameterName("specification");
         a4.Should().Throw<ArgumentException>().WithParameterName("specification");
         a5.Should().Throw<ArgumentException>().WithParameterName("specification");
+        a6.Should().Throw<ArgumentException>().WithParameterName("specification");
+        a7.Should().Throw<ArgumentException>().WithParameterName("specification");
+        a8.Should().Throw<ArgumentException>().WithParameterName("specification");
         source.EnumerationCount.Should().Be(0);
 
         var entitySkipZero = new Specification<Customer>();
@@ -412,6 +424,23 @@ public class InMemorySpecificationEvaluatorPagedTests
         groupSkipZero.Query.GroupBy(x => x.Group).Skip(0).Select(g => g.Key);
         var okGroup = groupSkipZero.EvaluatePaged([new(1, "A", "xy", "G1")], filter);
         okGroup.Items.Should().Equal("G1");
+
+        var resultSkipZero = new Specification<Customer, string>();
+        resultSkipZero.Query.Select(x => x.FirstName).Skip(0);
+        var okResult = resultSkipZero.EvaluatePaged([new(1, "A", "xy", "G1"), new(2, "B", "xy", "G2")], filter);
+        okResult.Items.Should().Equal("A", "B");
+
+        var groupedWithInterfaceResultTakeZero = new GroupedWithExplicitResultTakeZeroSpec();
+        var unenumeratedSource = new SinglePassEnumerable<Customer>([new(1, "A", "xy", "G1")]);
+        FluentActions.Invoking(() => groupedWithInterfaceResultTakeZero.EvaluatePaged(unenumeratedSource, filter))
+            .Should().Throw<ArgumentException>().WithParameterName("specification");
+        unenumeratedSource.EnumerationCount.Should().Be(0);
+    }
+
+    private sealed class GroupedWithExplicitResultTakeZeroSpec : Specification<Customer, string>, ISpecification<Customer, string>
+    {
+        public GroupedWithExplicitResultTakeZeroSpec() => Query.GroupBy(x => x.Group).Select(g => g.Key);
+        int ISpecification<Customer, string>.ResultTake => 0;
     }
 
     [Fact]
@@ -473,6 +502,26 @@ public class InMemorySpecificationEvaluatorPagedTests
         groupOrderWithPostSelect.Query.GroupBy(x => x.Group).OrderBy(g => g.Key).Select(g => g.Key).OrderBy(k => k);
         Action a10 = () => groupOrderWithPostSelect.EvaluatePaged(empty, filter);
         a10.Should().Throw<NotSupportedException>();
+
+        var mixedCrossStage = new Specification<Customer, string>();
+        mixedCrossStage.Query.Skip(1).Select(x => x.FirstName).Take(2);
+        FluentActions.Invoking(() => mixedCrossStage.EvaluatePaged(empty, filter))
+            .Should().Throw<NotSupportedException>().WithMessage("*combines entity Skip or Take with post-projection Skip or Take*");
+
+        var entitySkipWithDistinct = new Specification<Customer, string>();
+        entitySkipWithDistinct.Query.Skip(1).Select(x => x.Group).Distinct();
+        FluentActions.Invoking(() => entitySkipWithDistinct.EvaluatePaged(empty, filter))
+            .Should().Throw<NotSupportedException>().WithMessage("*entity Skip or Take before a distinct projection*");
+
+        var entitySkipWithResultOrder = new Specification<Customer, string>();
+        entitySkipWithResultOrder.Query.Skip(1).Select(x => x.FirstName).OrderBy(n => n);
+        FluentActions.Invoking(() => entitySkipWithResultOrder.EvaluatePaged(empty, filter))
+            .Should().Throw<NotSupportedException>().WithMessage("*entity Skip or Take before post-projection OrderBy*");
+
+        var entityTakeZeroGroupBy = new Specification<Customer, string>();
+        entityTakeZeroGroupBy.Query.Take(0).GroupBy(x => x.Group).Select(g => g.Key);
+        FluentActions.Invoking(() => entityTakeZeroGroupBy.EvaluatePaged(empty, filter))
+            .Should().Throw<NotSupportedException>().WithMessage("*entity Skip or Take before GroupBy*");
     }
 
     [Fact]

@@ -338,6 +338,8 @@ public class Repository_DeleteRangeAndAddRangeTests(TestFactory factory) : Integ
         public Func<IEnumerable<string?>, IEnumerable<string?>>? PostProcessingAction => _inner.PostProcessingAction;
         Func<IEnumerable<Country>, IEnumerable<Country>>? ISpecification<Country>.PostProcessingAction => null;
         public IEnumerable<OrderExpressionInfo<string?>> ResultOrderExpressions => _inner.ResultOrderExpressions;
+        public int ResultSkip => _inner.ResultSkip;
+        public int ResultTake => _inner.ResultTake;
         public bool IsGrouped => _inner.IsGrouped;
         public Dictionary<string, object> Items => _inner.Items;
         public IEnumerable<WhereExpressionInfo<Country>> WhereExpressions => _inner.WhereExpressions;
@@ -380,6 +382,8 @@ public class Repository_DeleteRangeAndAddRangeTests(TestFactory factory) : Integ
         Func<IEnumerable<string>, IEnumerable<string>>? ISpecification<Company, string>.PostProcessingAction => _other.PostProcessingAction;
         Func<IEnumerable<Company>, IEnumerable<Company>>? ISpecification<Company>.PostProcessingAction => null;
         IEnumerable<OrderExpressionInfo<string>> ISpecification<Company, string>.ResultOrderExpressions => _other.ResultOrderExpressions;
+        int ISpecification<Company, string>.ResultSkip => _other.ResultSkip;
+        int ISpecification<Company, string>.ResultTake => _other.ResultTake;
         bool ISpecification<Company, string>.IsGrouped => _other.IsGrouped;
         IEnumerable<WhereExpressionInfo<Company>> ISpecification<Company>.WhereExpressions => _other.WhereExpressions;
         IEnumerable<OrderExpressionInfo<Company>> ISpecification<Company>.OrderExpressions => _other.OrderExpressions;

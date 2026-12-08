@@ -92,10 +92,7 @@ internal static class PagedQuery
         if (specification.Selector is null && specification.SelectorMany is null) throw SpecificationErrors.SelectorNotFound(specification);
         if (specification.Selector is not null && specification.SelectorMany is not null) throw SpecificationErrors.ConcurrentSelectors(specification);
 
-        if (DistinctEvaluator.IsDistinctSpecification(specification) || ResultOrderHelper.HasOrdering(specification))
-        {
-            ResultOrderHelper.ValidateNonGroupedProjection(specification);
-        }
+        ResultOrderHelper.ValidateNonGroupedProjection(specification);
     }
 
     // EF Core 10 throws InvalidOperationException when translating Distinct().CountAsync() over a projection that

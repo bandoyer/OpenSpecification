@@ -441,6 +441,8 @@ public class InMemoryRepositoryWriteTests
         public Func<IEnumerable<string>, IEnumerable<string>>? PostProcessingAction => _inner.PostProcessingAction;
         Func<IEnumerable<City>, IEnumerable<City>>? ISpecification<City>.PostProcessingAction => null;
         public IEnumerable<OrderExpressionInfo<string>> ResultOrderExpressions => _inner.ResultOrderExpressions;
+        public int ResultSkip => _inner.ResultSkip;
+        public int ResultTake => _inner.ResultTake;
         public bool IsGrouped => _inner.IsGrouped;
         public Dictionary<string, object> Items => _inner.Items;
         public IEnumerable<WhereExpressionInfo<City>> WhereExpressions => _inner.WhereExpressions;
@@ -483,6 +485,8 @@ public class InMemoryRepositoryWriteTests
         Func<IEnumerable<string>, IEnumerable<string>>? ISpecification<Country, string>.PostProcessingAction => _other.PostProcessingAction;
         Func<IEnumerable<Country>, IEnumerable<Country>>? ISpecification<Country>.PostProcessingAction => null;
         IEnumerable<OrderExpressionInfo<string>> ISpecification<Country, string>.ResultOrderExpressions => _other.ResultOrderExpressions;
+        int ISpecification<Country, string>.ResultSkip => _other.ResultSkip;
+        int ISpecification<Country, string>.ResultTake => _other.ResultTake;
         bool ISpecification<Country, string>.IsGrouped => _other.IsGrouped;
         IEnumerable<WhereExpressionInfo<Country>> ISpecification<Country>.WhereExpressions => _other.WhereExpressions;
         IEnumerable<OrderExpressionInfo<Country>> ISpecification<Country>.OrderExpressions => _other.OrderExpressions;

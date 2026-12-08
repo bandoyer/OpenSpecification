@@ -10,7 +10,8 @@ public static class SpecificationExtensions
     /// </summary>
     /// <remarks>
     /// <para>This method clones the source specification and applies the projection specification's select
-    /// statements to create a new specification. The input specifications remain unchanged.</para>
+    /// statements, post-projection ordering, post-projection <c>Skip</c>/<c>Take</c>, <c>GroupBy</c> plan, and
+    /// projection-level <c>PostProcessingAction</c> to create a new specification. The input specifications remain unchanged.</para>
     /// <para>The new specification's <c>IsDistinct</c> is <paramref name="projectionSpec"/>'s, replacing <paramref name="source"/>'s.
     /// On <paramref name="source"/>, <c>Distinct()</c> removes duplicate entities before projection; on the new projection
     /// specification it would remove duplicate projected values instead, so keeping it would merge rows that differ only
@@ -23,8 +24,12 @@ public static class SpecificationExtensions
     /// <see langword="null"/>.</param>
     /// <returns>A new <see cref="Specification{T, TResult}"/> that represents the result of applying the projection to the
     /// source specification.</returns>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="source"/> or <paramref name="projectionSpec"/> is <see langword="null"/>.</exception>
     public static Specification<T, TResult> WithProjectionOf<T, TResult>(this Specification<T> source, Specification<T, TResult> projectionSpec)
     {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(projectionSpec);
+
         var newSpec = source.Clone<TResult>();
         newSpec.Selector = projectionSpec.Selector;
         newSpec.SelectorMany = projectionSpec.SelectorMany;
@@ -32,6 +37,7 @@ public static class SpecificationExtensions
         newSpec.IsDistinct = projectionSpec.IsDistinct;
         newSpec.GroupByPlan = projectionSpec.GroupByPlan?.Clone();
         newSpec.SetResultOrderSteps(projectionSpec.CloneResultOrderSteps());
+        newSpec.CopyResultPagingFrom(projectionSpec);
         return newSpec;
     }
 }

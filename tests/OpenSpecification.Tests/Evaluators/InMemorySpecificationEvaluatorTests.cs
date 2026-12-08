@@ -290,11 +290,11 @@ public class InMemorySpecificationEvaluatorTests
 
         var spec = new Specification<Customer, string>();
         spec.Query
+            .Select(x => x.FirstName)
             .Distinct()
             .Skip(1)
             .Take(2)
-            .PostProcessingAction(items => items.Select(x => x.ToUpperInvariant()))
-            .Select(x => x.FirstName);
+            .PostProcessingAction(items => items.Select(x => x.ToUpperInvariant()));
 
         var actual = spec.Evaluate(input).ToList();
 
@@ -313,15 +313,35 @@ public class InMemorySpecificationEvaluatorTests
 
         var spec = new Specification<CustomerWithMails, string>();
         spec.Query
+            .SelectMany(x => x.Emails)
             .Distinct()
             .Skip(1)
             .Take(2)
-            .PostProcessingAction(items => items.Select(x => $"*{x}"))
-            .SelectMany(x => x.Emails);
+            .PostProcessingAction(items => items.Select(x => $"*{x}"));
 
         var actual = spec.Evaluate(input).ToList();
 
         actual.Should().Equal(["*m2", "*m3"]);
+    }
+
+    [Fact]
+    public void Evaluate_ThrowsNotSupportedException_GivenEntitySkipOrTakeWithDistinctProjection()
+    {
+        var selectSpec = new Specification<Customer, string>();
+        selectSpec.Query.Skip(1).Select(x => x.FirstName).Distinct();
+
+        var selectManySpec = new Specification<CustomerWithMails, string>();
+        selectManySpec.Query.Take(1).Distinct().SelectMany(x => x.Emails);
+
+        var skipZeroSpec = new Specification<Customer, string>();
+        skipZeroSpec.Query.Skip(0).Select(x => x.FirstName).Distinct();
+
+        FluentActions.Invoking(() => _evaluator.Evaluate([], selectSpec).ToList())
+            .Should().Throw<NotSupportedException>().WithMessage("*entity Skip or Take before a distinct projection*");
+        FluentActions.Invoking(() => _evaluator.Evaluate([], selectManySpec).ToList())
+            .Should().Throw<NotSupportedException>().WithMessage("*entity Skip or Take before a distinct projection*");
+        FluentActions.Invoking(() => _evaluator.Evaluate([], skipZeroSpec).ToList())
+            .Should().Throw<NotSupportedException>().WithMessage("*entity Skip or Take before a distinct projection*");
     }
 
     [Fact]

@@ -658,6 +658,8 @@ sealed class CustomProjectedWidgetSpec : ISpecification<Widget, string>
     public System.Linq.Expressions.Expression<Func<Widget, IEnumerable<string>>>? SelectorMany => _inner.SelectorMany;
     public Func<IEnumerable<string>, IEnumerable<string>>? PostProcessingAction => _inner.PostProcessingAction;
     public IEnumerable<OrderExpressionInfo<string>> ResultOrderExpressions => _inner.ResultOrderExpressions;
+    public int ResultSkip => _inner.ResultSkip;
+    public int ResultTake => _inner.ResultTake;
     public bool IsGrouped => _inner.IsGrouped;
     public Dictionary<string, object> Items => _inner.Items;
     public IEnumerable<WhereExpressionInfo<Widget>> WhereExpressions => _inner.WhereExpressions;
@@ -700,6 +702,8 @@ sealed class CrossEntityWidgetSpec : Specification<Widget>, ISpecification<Other
     System.Linq.Expressions.Expression<Func<OtherEntity, IEnumerable<string>>>? ISpecification<OtherEntity, string>.SelectorMany => _other.SelectorMany;
     Func<IEnumerable<string>, IEnumerable<string>>? ISpecification<OtherEntity, string>.PostProcessingAction => _other.PostProcessingAction;
     IEnumerable<OrderExpressionInfo<string>> ISpecification<OtherEntity, string>.ResultOrderExpressions => _other.ResultOrderExpressions;
+    int ISpecification<OtherEntity, string>.ResultSkip => _other.ResultSkip;
+    int ISpecification<OtherEntity, string>.ResultTake => _other.ResultTake;
     bool ISpecification<OtherEntity, string>.IsGrouped => _other.IsGrouped;
     IEnumerable<WhereExpressionInfo<OtherEntity>> ISpecification<OtherEntity>.WhereExpressions => _other.WhereExpressions;
     IEnumerable<OrderExpressionInfo<OtherEntity>> ISpecification<OtherEntity>.OrderExpressions => _other.OrderExpressions;

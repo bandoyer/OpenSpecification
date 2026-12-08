@@ -57,18 +57,23 @@ public class SpecificationEvaluator : ISpecificationEvaluator
         if (specification.Selector is null && specification.SelectorMany is null) throw SpecificationErrors.SelectorNotFound(specification);
         if (specification.Selector is not null && specification.SelectorMany is not null) throw SpecificationErrors.ConcurrentSelectors(specification);
 
-        if (DistinctEvaluator.IsDistinctSpecification(specification) || ResultOrderHelper.HasOrdering(specification))
+        var orderSteps = ResultOrderHelper.GetSteps(specification);
+        var hasResultOrdering = ResultOrderHelper.HasPrimary(orderSteps);
+        ResultOrderHelper.ValidateNonGroupedProjection(specification, hasResultOrdering);
+
+        if (DistinctEvaluator.IsDistinctSpecification(specification) || hasResultOrdering)
         {
-            ResultOrderHelper.ValidateNonGroupedProjection(specification);
             query = GetQuery(query, (ISpecification<T>)specification, SpecificationEvaluationStage.ProjectionInput);
-            return ResultOrderHelper.ApplyPostProjection(query, specification);
+            return ResultOrderHelper.ApplyPostProjection(query, specification, orderSteps);
         }
 
         query = GetQuery(query, (ISpecification<T>)specification);
 
-        return specification.Selector is not null
+        var projected = specification.Selector is not null
           ? query.Select(specification.Selector)
           : query.SelectMany(specification.SelectorMany!);
+
+        return ResultOrderHelper.ApplyResultPaging(projected, specification.ResultSkip, specification.ResultTake);
     }
 
     /// <inheritdoc/>

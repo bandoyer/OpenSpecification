@@ -113,7 +113,7 @@ void VerifyDescribe()
 
     // Criterion 3: projections.
     Check("describe-select", new ActiveNamesSpec().Describe(),
-        "ActiveNamesSpec: Where(1), Select, Distinct, ResultOrderBy(1), Take(5), PostProcessingAction(result)");
+        "ActiveNamesSpec: Where(1), Select, Distinct, ResultOrderBy(1), ResultTake(5), PostProcessingAction(result)");
     Check("describe-select-many", Specification.For<Customer, Order>(q => q.SelectMany(c => c.Orders)).Describe(),
         "Specification<Customer, Order>: SelectMany");
 
@@ -273,8 +273,8 @@ public sealed class ActiveNamesSpec : Specification<Customer, string>
 {
     public ActiveNamesSpec()
     {
-        Query.Where(c => c.IsActive).Take(5);
-        Query.Select(c => c.Name).Distinct().OrderBy(n => n).PostProcessingAction(names => names);
+        Query.Where(c => c.IsActive);
+        Query.Select(c => c.Name).Distinct().OrderBy(n => n).Take(5).PostProcessingAction(names => names);
     }
 }
 
@@ -410,6 +410,8 @@ public sealed class CustomProjection() : CustomEntitySpec([]), ISpecification<Cu
     public Expression<Func<Customer, IEnumerable<string>>>? SelectorMany { get; init; }
     public new Func<IEnumerable<string>, IEnumerable<string>>? PostProcessingAction => null;
     public IEnumerable<OrderExpressionInfo<string>> ResultOrderExpressions { get; init; } = [];
+    public int ResultSkip => -1;
+    public int ResultTake => -1;
     public bool IsGrouped => false;
     public new IEnumerable<string> Evaluate(IEnumerable<Customer> entities) => InMemorySpecificationEvaluator.Default.Evaluate(entities, this);
     public new PagedResult<string> EvaluatePaged(IEnumerable<Customer> entities, IPagingFilter filter) => throw new NotImplementedException();
