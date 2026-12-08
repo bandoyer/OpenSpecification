@@ -128,6 +128,8 @@ public class Specification<T, TResult> : Specification<T>, ISpecification<T, TRe
 
     internal override bool IsProjection => true;
 
+    internal override bool IsExactBuiltInType => GetType() == typeof(Specification<T, TResult>);
+
     internal override void DescribeProjection(SpecificationDescription description)
     {
         if (GroupByPlan is { } plan)
@@ -152,7 +154,10 @@ public class Specification<T, TResult> : Specification<T>, ISpecification<T, TRe
     internal override void DescribeResultPostProcessing(SpecificationDescription description)
         => description.Flag("PostProcessingAction(result)", PostProcessingAction is not null);
 
-    internal override bool HasPostProcessingAction => PostProcessingAction is not null || base.HasPostProcessingAction;
+    internal override bool HasPostProcessingAction
+        => ((ISpecification<T, TResult>)this).PostProcessingAction is not null
+            || PostProcessingAction is not null
+            || base.HasPostProcessingAction;
 
     /// <inheritdoc/>
     public new virtual IEnumerable<TResult> Evaluate(IEnumerable<T> entities)
@@ -351,6 +356,8 @@ public class Specification<T> : ISpecification<T>
     public bool IsDistinct { get; internal set; } = false;
 
     internal virtual bool IsProjection => false;
+
+    internal virtual bool IsExactBuiltInType => GetType() == typeof(Specification<T>);
 
     /// <summary>
     /// Returns a one-line summary of the clauses this specification defines, for logs, test failure messages and the

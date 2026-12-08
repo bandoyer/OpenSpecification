@@ -275,9 +275,7 @@ public class InMemorySpecificationEvaluator : IInMemorySpecificationEvaluator
         if (GroupByHelper.GetPlan(specification) is { } groupByPlan)
         {
             GroupByHelper.Validate(specification, groupByPlan);
-            return isDistinct
-                ? groupByPlan.ApplyDistinctCount(criteria.AsQueryable()).Count()
-                : groupByPlan.ApplyCount(criteria.AsQueryable()).Count();
+            return groupByPlan.Count(criteria, isDistinct);
         }
 
         ValidateProjection(specification);
@@ -304,7 +302,7 @@ public class InMemorySpecificationEvaluator : IInMemorySpecificationEvaluator
         if (GroupByHelper.GetPlan(specification) is { } groupByPlan)
         {
             GroupByHelper.Validate(specification, groupByPlan);
-            return groupByPlan.ApplyCount(criteria.AsQueryable()).Any();
+            return groupByPlan.Any(criteria);
         }
 
         ValidateProjection(specification);
