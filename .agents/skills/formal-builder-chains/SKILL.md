@@ -19,7 +19,9 @@ Verifies the immutable per-builder chain-discarding state machines across two TL
 
 ## Coverage record
 
-**Sync commit:** `75334aafe389ca650339c36763ddd2dee1d9f45d`
+**Sync commit:** `b2e9a549d5a91a331f26a89059af315973b30245`
+
+#136 (b2e9a54) changed covered files without changing chain discarding: `Specification.cs` gained `Describe()` and type-named Skip/Take errors, `Builder_GroupBy.cs` passes the specification to the group `SetSkip`/`SetTake` for type-named errors, `GroupByPlan.cs` and `ResultOrderPlan.cs` pass the specification into `Apply` so their existing `DuplicateOrderChainException` throws name it, and `OrderEvaluator.cs` throws `ArgumentException` for a leading `ThenBy` instead of passing null to `ThenBy`. How steps are added and discarded, and the order they are applied in, are unchanged, and `check regressions` passed at 4d8569f.
 
 Move the sync commit forward only after confirming that `spec/BuilderChains.tla` and `spec/ResultOrderChains.tla` still describe every file below at the new commit (run `/maintain-formal-verification-skill` after changes that skipped this skill).
 
@@ -44,7 +46,7 @@ Move the sync commit forward only after confirming that `spec/BuilderChains.tla`
 Before running, check whether covered code moved or changed since the sync commit:
 
 ```bash
-git diff 75334aafe389ca650339c36763ddd2dee1d9f45d..HEAD -- \
+git diff b2e9a549d5a91a331f26a89059af315973b30245..HEAD -- \
   src/OpenSpecification/Specification.cs \
   src/OpenSpecification/Builders/SpecificationBuilder.cs \
   src/OpenSpecification/Builders/IncludableSpecificationBuilder.cs \
@@ -83,7 +85,7 @@ Run through skillflow's `bin/sandbox` inside a skillflow run.
 
 **Always read every TLA+ result with the `/statechart` skill**, pointing it at `spec/BuilderChains.tla` (`BuilderChains.cfg` or `LinearChains.cfg`, `BuilderChains.view.mjs`) and `spec/ResultOrderChains.tla` (`ResultOrderChains.cfg` or `LinearResultOrderChains.cfg`, `ResultOrderChains.view.mjs`). `/statechart` prints each broken invariant's shortest path in plain words and draws the statechart when the model fits its 500-state budget.
 
-## Current status at sync commit `75334aa`
+## Current status at sync commit `b2e9a54`
 
 - **`BuilderChains.tla` `full` (`BuilderChains.cfg`): PASSES** (490 distinct states, 14,154 transitions; `TypeOK`, `NoOrphanContinuation`, `NoSilentDrop`, and `NoDeadlock` all hold).
 - **`BuilderChains.tla` `linear` (`LinearChains.cfg`): PASSES** (8 distinct states, 45 transitions; `TypeOK`, `NoOrphanContinuation`, `NoSilentDrop`, and `NoDeadlock` all hold).

@@ -152,13 +152,14 @@ try
         var nullThrows = ThrowsArgNull("keySelector", () => OrderExpressionInfo<OrdItem>.Create<int>(null!, OrderTypeEnum.OrderBy));
         Check("failure-null-key-selector", nullThrows);
 
-        // A custom spec whose only step is ThenBy has no primary ordering to continue. The merge base throws
-        // ArgumentNullException (ParamName "source") from Queryable/Enumerable.ThenBy here, and so does #131.
+        // A custom spec whose only step is ThenBy has no primary ordering to continue. Before #136 this threw
+        // ArgumentNullException (ParamName "source") from Queryable/Enumerable.ThenBy; since #136 the evaluators throw
+        // ArgumentException (ParamName "specification") naming the spec type.
         var thenOnly = new CustomOrderSpec([OrderExpressionInfo<OrdItem>.Create(x => x.Id, OrderTypeEnum.ThenBy)]);
         before = sqlCounter.Count;
-        var thenOnlySql = ThrowsArgNull("source", () => SpecificationEvaluator.Default.GetQuery(db.Items, thenOnly));
+        var thenOnlySql = ThrowsLeadingThenBy(() => SpecificationEvaluator.Default.GetQuery(db.Items, thenOnly));
         var thenOnlySent = sqlCounter.Count - before;
-        var thenOnlyMem = ThrowsArgNull("source", () => InMemorySpecificationEvaluator.Default.Evaluate(seed, thenOnly).ToList());
+        var thenOnlyMem = ThrowsLeadingThenBy(() => InMemorySpecificationEvaluator.Default.Evaluate(seed, thenOnly).ToList());
         Check("failure-thenby-only-root",
             thenOnlySql && thenOnlySent == 0 && thenOnlyMem,
             $"sqlThrows={thenOnlySql}, sqlSent={thenOnlySent}, memThrows={thenOnlyMem}");
@@ -250,6 +251,20 @@ static async Task<bool> ThrowsAsync<TException>(Func<Task> action) where TExcept
     catch (TException)
     {
         return true;
+    }
+}
+
+static bool ThrowsLeadingThenBy(Action action)
+{
+    try
+    {
+        action();
+        return false;
+    }
+    catch (ArgumentException ex) when (ex.GetType() == typeof(ArgumentException))
+    {
+        return ex.ParamName == "specification" && ex.Message.Contains("'CustomOrderSpec'", StringComparison.Ordinal)
+            && ex.Message.Contains("leading OrderBy or OrderByDescending", StringComparison.Ordinal);
     }
 }
 

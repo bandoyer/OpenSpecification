@@ -1,8 +1,11 @@
-﻿using OpenSpecification.Paging;
+﻿using System.Diagnostics;
+using System.Text;
+using OpenSpecification.Paging;
 
 namespace OpenSpecification;
 
 /// <inheritdoc cref="ISpecification{T, TResult}"/>
+[DebuggerDisplay("{Describe(),nq}")]
 public class Specification<T, TResult> : Specification<T>, ISpecification<T, TResult>
 {
     /// <summary>
@@ -109,6 +112,24 @@ public class Specification<T, TResult> : Specification<T>, ISpecification<T, TRe
 
     internal override bool IsProjection => true;
 
+    internal override void DescribeProjection(SpecificationDescription description)
+    {
+        if (GroupByPlan is { } plan)
+        {
+            plan.Describe(description);
+            return;
+        }
+
+        description.Flag("Select", Selector is not null);
+        description.Flag("SelectMany", SelectorMany is not null);
+    }
+
+    internal override void DescribeResultOrdering(SpecificationDescription description)
+        => description.Count("ResultOrderBy", _resultOrderSteps.Count);
+
+    internal override void DescribeResultPostProcessing(SpecificationDescription description)
+        => description.Flag("PostProcessingAction(result)", PostProcessingAction is not null);
+
     internal override bool HasPostProcessingAction => PostProcessingAction is not null || base.HasPostProcessingAction;
 
     /// <inheritdoc/>
@@ -164,6 +185,7 @@ public class Specification<T, TResult> : Specification<T>, ISpecification<T, TRe
 }
 
 /// <inheritdoc cref="ISpecification{T}"/>
+[DebuggerDisplay("{Describe(),nq}")]
 public class Specification<T> : ISpecification<T>
 {
     // The state is null initially, but we're spending 8 bytes per reference (on x64).
@@ -260,14 +282,14 @@ public class Specification<T> : ISpecification<T>
 
     internal void SetTake(int take)
     {
-        if (_hasTake) throw new DuplicateTakeException();
+        if (_hasTake) throw SpecificationErrors.DuplicateTake(this);
         _hasTake = true;
         Take = take;
     }
 
     internal void SetSkip(int skip)
     {
-        if (_hasSkip) throw new DuplicateSkipException();
+        if (_hasSkip) throw SpecificationErrors.DuplicateSkip(this);
         _hasSkip = true;
         Skip = skip;
     }
@@ -299,6 +321,95 @@ public class Specification<T> : ISpecification<T>
     public bool IsDistinct { get; internal set; } = false;
 
     internal virtual bool IsProjection => false;
+
+    /// <summary>
+    /// Returns a one-line summary of the clauses this specification defines, for logs, test failure messages and the
+    /// debugger, such as <c>OrdersByCustomerSpec: Where(2), Search(1), Include(1), OrderBy(2), Skip(10), Take(20), AsNoTracking</c>.
+    /// <para>
+    /// The summary starts with the specification's type name and a colon, then lists each clause that is set, in the order
+    /// evaluation applies them: <c>Where(n)</c>, <c>Search(n)</c>, <c>Include(n)</c>, <c>ThenInclude(n)</c>,
+    /// <c>IncludeString(n)</c>, <c>OrderBy(n)</c>, then <c>Select</c>, <c>SelectMany</c> or
+    /// <c>GroupBy(Having(n), OrderBy(n), Select, Skip(n), Take(n))</c>, then <c>Distinct</c>, <c>ResultOrderBy(n)</c>
+    /// (post-projection ordering), <c>Skip(n)</c>, <c>Take(n)</c>, <c>PostProcessingAction(entity)</c>,
+    /// <c>PostProcessingAction(result)</c>, <c>AsTracking</c>, <c>AsNoTracking</c>, <c>AsNoTrackingWithIdentityResolution</c>,
+    /// <c>AsSplitQuery</c>, <c>IgnoreQueryFilters</c>, <c>IgnoreQueryFilters(n)</c> (named filters), <c>IgnoreAutoIncludes</c>,
+    /// <c>TagWith(n)</c> and <c>Items(n)</c>. A specification with no clause reads <c>&lt;TypeName&gt;: (empty)</c>.
+    /// </para>
+    /// <para>
+    /// The counts come from the specification's own state: it never compiles or evaluates an expression and never
+    /// touches a database, and the same specification always gives the same summary.
+    /// </para>
+    /// </summary>
+    /// <returns>The summary of the specification's clauses.</returns>
+    public string Describe()
+    {
+        var builder = new StringBuilder(SpecificationErrors.TypeName(this)).Append(':');
+        var description = new SpecificationDescription(builder);
+
+        description.Count("Where", _whereExpressions.Count);
+        description.Count("Search", _searchExpressions.Count);
+        var thenIncludes = CountThenIncludes();
+        description.Count("Include", _includeExpressions.Count - thenIncludes);
+        description.Count("ThenInclude", thenIncludes);
+        description.Count("IncludeString", _includeStrings.Count);
+        description.Count("OrderBy", _orderExpressions.Count);
+        DescribeProjection(description);
+        description.Flag("Distinct", IsDistinct);
+        DescribeResultOrdering(description);
+        description.Count("Skip", Skip, _hasSkip);
+        description.Count("Take", Take, _hasTake);
+        description.Flag("PostProcessingAction(entity)", PostProcessingAction is not null);
+        DescribeResultPostProcessing(description);
+        description.Flag("AsTracking", AsTracking);
+        description.Flag("AsNoTracking", AsNoTracking);
+        description.Flag("AsNoTrackingWithIdentityResolution", AsNoTrackingWithIdentityResolution);
+        description.Flag("AsSplitQuery", AsSplitQuery);
+        description.Flag("IgnoreQueryFilters", IgnoreQueryFilters);
+        description.Count("IgnoreQueryFilters", _queryMetadata is QueryMetadata metadata ? metadata.IgnoredQueryFilters.Count : 0);
+        description.Flag("IgnoreAutoIncludes", IgnoreAutoIncludes);
+        description.Count("TagWith", OneOrManyQueryTags.Count);
+        description.Count("Items", _items?.Count ?? 0);
+
+        if (!description.HasClauses)
+        {
+            builder.Append(" (empty)");
+        }
+
+        return builder.ToString();
+    }
+
+    private int CountThenIncludes()
+    {
+        if (_includeExpressions.IsEmpty)
+        {
+            return 0;
+        }
+
+        if (_includeExpressions.HasSingleItem)
+        {
+            return _includeExpressions.Single.Type == IncludeTypeEnum.ThenInclude ? 1 : 0;
+        }
+
+        var count = 0;
+        foreach (var include in _includeExpressions.List)
+        {
+            if (include.Type == IncludeTypeEnum.ThenInclude) count++;
+        }
+
+        return count;
+    }
+
+    internal virtual void DescribeProjection(SpecificationDescription description)
+    {
+    }
+
+    internal virtual void DescribeResultOrdering(SpecificationDescription description)
+    {
+    }
+
+    internal virtual void DescribeResultPostProcessing(SpecificationDescription description)
+    {
+    }
 
     internal virtual bool HasPostProcessingAction => PostProcessingAction is not null;
 

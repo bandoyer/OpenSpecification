@@ -1,27 +1,44 @@
-﻿namespace Tests.Exceptions;
+namespace Tests.Exceptions;
 
 public class SelectorNotFoundExceptionTests
 {
-    private const string DEFAULT_MESSAGE = "The specification must have a selector transform defined. Ensure either Select() or SelectMany() is used in the specification!";
+    private const string DEFAULT_MESSAGE = "The specification must have a selector transform defined. Use Select(), SelectMany(), or GroupBy(...).Select(...) in the specification to define the projection.";
 
     [Fact]
     public void ThrowWithDefaultConstructor()
     {
-        Action sut = () => throw new SelectorNotFoundException();
+        var ex = new SelectorNotFoundException();
 
-        sut.Should().Throw<SelectorNotFoundException>()
-            .WithMessage(DEFAULT_MESSAGE);
+        ex.Message.Should().Be(DEFAULT_MESSAGE);
+        ex.InnerException.Should().BeNull();
     }
 
     [Fact]
     public void ThrowWithInnerException()
     {
         var inner = new Exception("test");
-        Action sut = () => throw new SelectorNotFoundException(inner);
+        var ex = new SelectorNotFoundException(inner);
 
-        sut.Should().Throw<SelectorNotFoundException>()
-            .WithMessage(DEFAULT_MESSAGE)
-            .WithInnerException<Exception>()
-            .WithMessage("test");
+        ex.Message.Should().Be(DEFAULT_MESSAGE);
+        ex.InnerException.Should().BeSameAs(inner);
+    }
+
+    [Fact]
+    public void ThrowWithMessage()
+    {
+        var ex = new SelectorNotFoundException("custom");
+
+        ex.Message.Should().Be("custom");
+        ex.InnerException.Should().BeNull();
+    }
+
+    [Fact]
+    public void ThrowWithMessageAndInnerException()
+    {
+        var inner = new Exception("test");
+        var ex = new SelectorNotFoundException("custom", inner);
+
+        ex.Message.Should().Be("custom");
+        ex.InnerException.Should().BeSameAs(inner);
     }
 }

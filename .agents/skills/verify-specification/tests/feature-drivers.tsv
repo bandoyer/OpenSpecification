@@ -36,3 +36,4 @@ inmemory-repository-efcore	replace	inmemory-repository/efcore	-	HEAD
 inline-specification-efcore	replace	inline-specification/efcore,inline-specification/probes	-	HEAD
 criteria-composition-efcore	replace	criteria-composition/efcore	-	HEAD
 like-selector-cache-efcore	replace	like-selector-cache/efcore	-	HEAD,75334aa
+actionable-exceptions-describe-efcore	replace	actionable-exceptions-describe/efcore	-	HEAD

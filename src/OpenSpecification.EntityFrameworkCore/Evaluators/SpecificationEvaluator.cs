@@ -50,11 +50,12 @@ public class SpecificationEvaluator : ISpecificationEvaluator
             return groupByPlan.Apply(
                 query,
                 DistinctEvaluator.IsDistinctSpecification(specification),
-                ResultOrderHelper.GetSteps(specification));
+                ResultOrderHelper.GetSteps(specification),
+                specification);
         }
 
-        if (specification.Selector is null && specification.SelectorMany is null) throw new SelectorNotFoundException();
-        if (specification.Selector is not null && specification.SelectorMany is not null) throw new ConcurrentSelectorsException();
+        if (specification.Selector is null && specification.SelectorMany is null) throw SpecificationErrors.SelectorNotFound(specification);
+        if (specification.Selector is not null && specification.SelectorMany is not null) throw SpecificationErrors.ConcurrentSelectors(specification);
 
         if (DistinctEvaluator.IsDistinctSpecification(specification) || ResultOrderHelper.HasOrdering(specification))
         {

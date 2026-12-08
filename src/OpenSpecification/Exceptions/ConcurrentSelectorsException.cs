@@ -1,14 +1,16 @@
-﻿namespace OpenSpecification;
+namespace OpenSpecification;
 
 /// <summary>
-/// Exception thrown when concurrent selector transforms are defined in a specification.
+/// Exception thrown when the specification defines more than one selector transform.
+/// Messages thrown by the library name the offending specification type and how to fix it.
 /// </summary>
 public class ConcurrentSelectorsException : Exception
 {
-    private const string MESSAGE = "Concurrent specification selector transforms defined. Ensure only one of the Select() or SelectMany() transforms is used in the same specification!";
+    internal const string FIX = "Keep only one of Select(), SelectMany(), or GroupBy(...).Select(...) in the specification.";
+    private const string MESSAGE = "The specification defines more than one selector transform. " + FIX;
 
     /// <summary>
-    /// Initializes a new instance of the <see cref="ConcurrentSelectorsException"/> class.
+    /// Initializes a new instance of the <see cref="ConcurrentSelectorsException"/> class with a default message that says how to fix the specification.
     /// </summary>
     public ConcurrentSelectorsException()
         : base(MESSAGE)
@@ -16,7 +18,26 @@ public class ConcurrentSelectorsException : Exception
     }
 
     /// <summary>
-    /// Initializes a new instance of the <see cref="ConcurrentSelectorsException"/> class with a specified inner exception.
+    /// Initializes a new instance of the <see cref="ConcurrentSelectorsException"/> class with a specified message.
+    /// </summary>
+    /// <param name="message">The message that describes the error.</param>
+    public ConcurrentSelectorsException(string message)
+        : base(message)
+    {
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="ConcurrentSelectorsException"/> class with a specified message and inner exception.
+    /// </summary>
+    /// <param name="message">The message that describes the error.</param>
+    /// <param name="innerException">The exception that is the cause of the current exception.</param>
+    public ConcurrentSelectorsException(string message, Exception innerException)
+        : base(message, innerException)
+    {
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="ConcurrentSelectorsException"/> class with the default message and a specified inner exception.
     /// </summary>
     /// <param name="innerException">The exception that is the cause of the current exception.</param>
     public ConcurrentSelectorsException(Exception innerException)

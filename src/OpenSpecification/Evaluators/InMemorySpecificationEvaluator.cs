@@ -60,15 +60,16 @@ public class InMemorySpecificationEvaluator : IInMemorySpecificationEvaluator
             var groupedQuery = groupByPlan.Apply(
                 criteriaSource,
                 DistinctEvaluator.IsDistinctSpecification(specification),
-                ResultOrderHelper.GetSteps(specification));
+                ResultOrderHelper.GetSteps(specification),
+                specification);
 
             return specification.PostProcessingAction is null
                 ? groupedQuery
                 : specification.PostProcessingAction(groupedQuery);
         }
 
-        if (specification.Selector is null && specification.SelectorMany is null) throw new SelectorNotFoundException();
-        if (specification.Selector != null && specification.SelectorMany != null) throw new ConcurrentSelectorsException();
+        if (specification.Selector is null && specification.SelectorMany is null) throw SpecificationErrors.SelectorNotFound(specification);
+        if (specification.Selector != null && specification.SelectorMany != null) throw SpecificationErrors.ConcurrentSelectors(specification);
 
         if (DistinctEvaluator.IsDistinctSpecification(specification) || ResultOrderHelper.HasOrdering(specification))
         {
@@ -168,13 +169,14 @@ public class InMemorySpecificationEvaluator : IInMemorySpecificationEvaluator
             var groupedQuery = groupByPlan.Apply(
                 criteriaSource,
                 DistinctEvaluator.IsDistinctSpecification(specification),
-                ResultOrderHelper.GetSteps(specification));
+                ResultOrderHelper.GetSteps(specification),
+                specification);
 
             return SlicePage(groupedQuery, filter, settings);
         }
 
-        if (specification.Selector is null && specification.SelectorMany is null) throw new SelectorNotFoundException();
-        if (specification.Selector != null && specification.SelectorMany != null) throw new ConcurrentSelectorsException();
+        if (specification.Selector is null && specification.SelectorMany is null) throw SpecificationErrors.SelectorNotFound(specification);
+        if (specification.Selector != null && specification.SelectorMany != null) throw SpecificationErrors.ConcurrentSelectors(specification);
 
         if (DistinctEvaluator.IsDistinctSpecification(specification) || ResultOrderHelper.HasOrdering(specification))
         {
@@ -309,8 +311,8 @@ public class InMemorySpecificationEvaluator : IInMemorySpecificationEvaluator
     // The checks a non-grouped projection's evaluation runs, so a count fails as a list would.
     private static void ValidateProjection<T, TResult>(ISpecification<T, TResult> specification)
     {
-        if (specification.Selector is null && specification.SelectorMany is null) throw new SelectorNotFoundException();
-        if (specification.Selector is not null && specification.SelectorMany is not null) throw new ConcurrentSelectorsException();
+        if (specification.Selector is null && specification.SelectorMany is null) throw SpecificationErrors.SelectorNotFound(specification);
+        if (specification.Selector is not null && specification.SelectorMany is not null) throw SpecificationErrors.ConcurrentSelectors(specification);
 
         if (DistinctEvaluator.IsDistinctSpecification(specification) || ResultOrderHelper.HasOrdering(specification))
         {

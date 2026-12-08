@@ -234,6 +234,8 @@ Both input specifications remain unchanged and isolated from later mutations. En
 | Defining two active primary post-select `OrderBy` / `OrderByDescending` chains | `DuplicateOrderChainException` | Evaluation time (0 SQL) |
 | Calling `PagedListAsync` / `ToPagedListAsync` on a grouped spec with group `Skip > 0` or `Take >= 0` | `ArgumentException` | Before query (0 SQL) |
 
+Each of these messages names the offending specification type and says how to fix it, for example `Specification 'CityTotalsSpec' calls GroupBy() more than once. Call GroupBy() only once in the same specification, ...`.
+
 ## Provider Caveats
 
 - **EF Core 10 positional-record `Distinct().CountAsync()` / `Distinct().OrderBy(...)` caveats**: when post-group `Distinct()` is enabled and the grouped `.Select(...)` projects a positional record (a record with a parameterized primary constructor), EF Core 10 throws `InvalidOperationException` on `.Distinct().CountAsync()`. `OpenSpecification.EntityFrameworkCore`'s `PagedListAsync` / `ToPagedListAsync` works around this automatically via a targeted `GroupBy(x => x).CountAsync()` fallback, and EF Core 11 fixes `.Distinct().CountAsync()` upstream. Calling `WithSpecification(spec).CountAsync()` directly on EF Core 10 or adding post-select `OrderBy` on a positional record (including in EF Core 11) still fails EF Core translation — use scalars, anonymous types, or member-initialized records/DTOs (`new SummaryDto { ... }`) for those cases. Non-`Distinct` grouped paging counts surviving groups directly and is unaffected. See [issue #94](https://github.com/bandoyer/OpenSpecification/issues/94).

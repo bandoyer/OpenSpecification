@@ -7,6 +7,7 @@ internal struct OneOrMany<T> where T : class
 
     public readonly bool IsEmpty => _value is null;
     public readonly bool HasSingleItem => _value is T;
+    public readonly int Count => _value switch { null => 0, List<T> list => list.Count, _ => 1 };
     internal readonly object? RawValue => _value;
     internal static OneOrMany<T> FromRaw(object? raw) => new() { _value = raw };
 
