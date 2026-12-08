@@ -22,7 +22,7 @@ public static partial class SpecificationBuilderExtensions
 
         if (builder.Specification.GroupByPlan is not null)
         {
-            throw new DuplicateGroupByException();
+            throw SpecificationErrors.DuplicateGroupBy(builder.Specification);
         }
 
         var plan = new GroupingStagePlan<T, TKey, TResult>(keySelector);
@@ -53,7 +53,7 @@ public static partial class SpecificationBuilderExtensions
 
         if (builder.Specification.GroupByPlan is not null)
         {
-            throw new DuplicateGroupByException();
+            throw SpecificationErrors.DuplicateGroupBy(builder.Specification);
         }
 
         var plan = new GroupingStagePlan<T, TKey, TResult>(keySelector)
@@ -281,7 +281,7 @@ public static partial class SpecificationBuilderExtensions
         if (builder is null) throw new ArgumentNullException(nameof(builder));
 
         var plan = GetGroupByPlan(builder);
-        SetGroupSkip(plan, skip, condition);
+        SetGroupSkip(builder.Specification, plan, skip, condition);
 
         return builder is OrderedGroupedSpecificationBuilder<T, TKey, TResult>
             ? new GroupedSpecificationBuilder<T, TKey, TResult>(builder.Specification, plan)
@@ -324,7 +324,7 @@ public static partial class SpecificationBuilderExtensions
         if (builder is null) throw new ArgumentNullException(nameof(builder));
 
         var plan = GetGroupByPlan(builder);
-        SetGroupTake(plan, take, condition);
+        SetGroupTake(builder.Specification, plan, take, condition);
 
         return builder is OrderedGroupedSpecificationBuilder<T, TKey, TResult>
             ? new GroupedSpecificationBuilder<T, TKey, TResult>(builder.Specification, plan)
@@ -406,19 +406,19 @@ public static partial class SpecificationBuilderExtensions
         => builder.Specification.GroupByPlan
             ?? throw new InvalidOperationException("The grouped result specification builder is not associated with a GroupBy plan.");
 
-    private static void SetGroupSkip<T, TResult>(IGroupByPlan<T, TResult> plan, int skip, bool condition)
+    private static void SetGroupSkip<T, TResult>(Specification<T, TResult> specification, IGroupByPlan<T, TResult> plan, int skip, bool condition)
     {
         if (condition)
         {
-            plan.SetSkip(skip);
+            plan.SetSkip(skip, specification);
         }
     }
 
-    private static void SetGroupTake<T, TResult>(IGroupByPlan<T, TResult> plan, int take, bool condition)
+    private static void SetGroupTake<T, TResult>(Specification<T, TResult> specification, IGroupByPlan<T, TResult> plan, int take, bool condition)
     {
         if (condition)
         {
-            plan.SetTake(take);
+            plan.SetTake(take, specification);
         }
     }
 
@@ -663,7 +663,7 @@ public static partial class SpecificationBuilderExtensions
     {
         if (builder is null) throw new ArgumentNullException(nameof(builder));
 
-        SetGroupSkip(GetGroupByPlan(builder), skip, condition);
+        SetGroupSkip(builder.Specification, GetGroupByPlan(builder), skip, condition);
         return StripOrderedResultBuilder(builder);
     }
 
@@ -700,7 +700,7 @@ public static partial class SpecificationBuilderExtensions
     {
         if (builder is null) throw new ArgumentNullException(nameof(builder));
 
-        SetGroupTake(GetGroupByPlan(builder), take, condition);
+        SetGroupTake(builder.Specification, GetGroupByPlan(builder), take, condition);
         return StripOrderedResultBuilder(builder);
     }
 

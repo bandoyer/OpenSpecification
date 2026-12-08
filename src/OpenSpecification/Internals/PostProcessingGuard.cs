@@ -95,16 +95,5 @@ internal static class PostProcessingGuard
             && iface.GetGenericTypeDefinition() == typeof(ISpecification<,>)
             && iface.GetGenericArguments()[0] == typeof(T);
 
-    private static string FormatTypeName(Type type)
-    {
-        if (!type.IsGenericType)
-        {
-            return type.Name;
-        }
-
-        var tickIndex = type.Name.IndexOf('`');
-        var baseName = tickIndex >= 0 ? type.Name[..tickIndex] : type.Name;
-        var args = string.Join(", ", type.GetGenericArguments().Select(FormatTypeName));
-        return $"{baseName}<{args}>";
-    }
+    private static string FormatTypeName(Type type) => SpecificationErrors.FormatTypeName(type);
 }

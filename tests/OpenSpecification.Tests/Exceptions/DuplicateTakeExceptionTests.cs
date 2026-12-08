@@ -1,27 +1,44 @@
-﻿namespace Tests.Exceptions;
+namespace Tests.Exceptions;
 
 public class DuplicateTakeExceptionTests
 {
-    private const string DEFAULT_MESSAGE = "Duplicate use of Take(). Ensure you don't use Take() more than once in the same specification!";
+    private const string DEFAULT_MESSAGE = "Duplicate use of Take(). Call Take() only once in the same specification.";
 
     [Fact]
     public void ThrowWithDefaultConstructor()
     {
-        Action sut = () => throw new DuplicateTakeException();
+        var ex = new DuplicateTakeException();
 
-        sut.Should().Throw<DuplicateTakeException>()
-            .WithMessage(DEFAULT_MESSAGE);
+        ex.Message.Should().Be(DEFAULT_MESSAGE);
+        ex.InnerException.Should().BeNull();
     }
 
     [Fact]
     public void ThrowWithInnerException()
     {
         var inner = new Exception("test");
-        Action sut = () => throw new DuplicateTakeException(inner);
+        var ex = new DuplicateTakeException(inner);
 
-        sut.Should().Throw<DuplicateTakeException>()
-            .WithMessage(DEFAULT_MESSAGE)
-            .WithInnerException<Exception>()
-            .WithMessage("test");
+        ex.Message.Should().Be(DEFAULT_MESSAGE);
+        ex.InnerException.Should().BeSameAs(inner);
+    }
+
+    [Fact]
+    public void ThrowWithMessage()
+    {
+        var ex = new DuplicateTakeException("custom");
+
+        ex.Message.Should().Be("custom");
+        ex.InnerException.Should().BeNull();
+    }
+
+    [Fact]
+    public void ThrowWithMessageAndInnerException()
+    {
+        var inner = new Exception("test");
+        var ex = new DuplicateTakeException("custom", inner);
+
+        ex.Message.Should().Be("custom");
+        ex.InnerException.Should().BeSameAs(inner);
     }
 }

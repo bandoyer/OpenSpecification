@@ -1,14 +1,45 @@
-﻿namespace OpenSpecification;
+namespace OpenSpecification;
 
+/// <summary>
+/// Exception thrown when the specification has no selector transform.
+/// Messages thrown by the library name the offending specification type and how to fix it.
+/// </summary>
 public class SelectorNotFoundException : Exception
 {
-    private const string MESSAGE = "The specification must have a selector transform defined. Ensure either Select() or SelectMany() is used in the specification!";
+    internal const string FIX = "Use Select(), SelectMany(), or GroupBy(...).Select(...) in the specification to define the projection.";
+    private const string MESSAGE = "The specification must have a selector transform defined. " + FIX;
 
+    /// <summary>
+    /// Initializes a new instance of the <see cref="SelectorNotFoundException"/> class with a default message that says how to fix the specification.
+    /// </summary>
     public SelectorNotFoundException()
         : base(MESSAGE)
     {
     }
 
+    /// <summary>
+    /// Initializes a new instance of the <see cref="SelectorNotFoundException"/> class with a specified message.
+    /// </summary>
+    /// <param name="message">The message that describes the error.</param>
+    public SelectorNotFoundException(string message)
+        : base(message)
+    {
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="SelectorNotFoundException"/> class with a specified message and inner exception.
+    /// </summary>
+    /// <param name="message">The message that describes the error.</param>
+    /// <param name="innerException">The exception that is the cause of the current exception.</param>
+    public SelectorNotFoundException(string message, Exception innerException)
+        : base(message, innerException)
+    {
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="SelectorNotFoundException"/> class with the default message and a specified inner exception.
+    /// </summary>
+    /// <param name="innerException">The exception that is the cause of the current exception.</param>
     public SelectorNotFoundException(Exception innerException)
         : base(MESSAGE, innerException)
     {

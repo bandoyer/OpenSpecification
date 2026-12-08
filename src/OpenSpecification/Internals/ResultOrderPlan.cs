@@ -39,8 +39,42 @@ internal static class ResultOrderHelper
             ? !spec.OneOrManyOrderExpressions.IsEmpty
             : specification.OrderExpressions.Any();
 
+    // Two primary steps in the post-projection ordering: Apply would throw DuplicateOrderChainException, so the
+    // validation throws it first, naming the specification.
+    internal static bool HasDuplicateResultChain<T, TResult>(ISpecification<T, TResult> specification)
+    {
+        var expressions = specification.ResultOrderExpressions;
+        return OwnSpecification(specification, expressions) is { } spec
+            ? HasDuplicatePrimary(spec.OneOrManyResultOrderSteps, static step => step.IsPrimary)
+            : expressions.Count(static step => step.IsPrimary) > 1;
+    }
+
+    internal static bool HasDuplicatePrimary<TStep>(OneOrMany<TStep> steps, Func<TStep, bool> isPrimary) where TStep : class
+    {
+        if (steps.IsEmpty || steps.HasSingleItem)
+        {
+            return false;
+        }
+
+        var primaries = 0;
+        foreach (var step in steps.List)
+        {
+            if (isPrimary(step) && ++primaries > 1)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     internal static void ValidateNonGroupedProjection<T, TResult>(ISpecification<T, TResult> specification)
     {
+        if (HasDuplicateResultChain(specification))
+        {
+            throw SpecificationErrors.DuplicateOrderChain(specification);
+        }
+
         var hasEntityOrdering = HasEntityOrdering(specification);
         if (!hasEntityOrdering)
         {
@@ -49,12 +83,12 @@ internal static class ResultOrderHelper
 
         if (DistinctEvaluator.IsDistinctSpecification(specification))
         {
-            throw new NotSupportedException("Ordering entities before a distinct projection is not supported. Remove OrderBy from the specification.");
+            throw SpecificationErrors.NotSupported(specification, "orders entities before a distinct projection", "Remove OrderBy from the specification.");
         }
 
         if (HasOrdering(specification))
         {
-            throw new NotSupportedException("Combining entity OrderBy with post-projection OrderBy is not supported. Remove either entity OrderBy or post-projection OrderBy from the specification.");
+            throw SpecificationErrors.NotSupported(specification, "combines entity OrderBy with post-projection OrderBy", "Remove either entity OrderBy or post-projection OrderBy from the specification.");
         }
     }
 

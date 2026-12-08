@@ -7,8 +7,10 @@ internal interface IGroupByPlan<T, TResult>
     bool HasOrdering { get; }
     int Skip { get; }
     int Take { get; }
-    void SetSkip(int skip);
-    void SetTake(int take);
+    bool HasDuplicateOrderChain { get; }
+    void Describe(SpecificationDescription description);
+    void SetSkip(int skip, object specification);
+    void SetTake(int take, object specification);
     IQueryable<TResult> Apply(IQueryable<T> criteriaSource, bool isDistinct, OneOrMany<OrderExpressionInfo<TResult>> resultOrderSteps);
     IEnumerable<TResult> Apply(IEnumerable<T> criteriaSource, bool isDistinct, OneOrMany<OrderExpressionInfo<TResult>> resultOrderSteps);
     IQueryable<int> ApplyCount(IQueryable<T> criteriaSource);
@@ -167,16 +169,41 @@ internal sealed class GroupingStagePlan<T, TKey, TResult> : IGroupByPlan<T, TRes
         Take = take;
     }
 
-    public void SetSkip(int skip)
+    // Two primary group order steps: Apply would throw DuplicateOrderChainException, so GroupByHelper.Validate throws it first, naming the specification.
+    public bool HasDuplicateOrderChain => ResultOrderHelper.HasDuplicatePrimary(_orderSteps, static step => step.IsPrimary);
+
+    public void Describe(SpecificationDescription description)
     {
-        if (_hasSkip) throw new DuplicateSkipException();
+        description.Flag("GroupBy", true);
+        var builder = description.Builder;
+        var start = builder.Length;
+        builder.Append('(');
+        var parts = new SpecificationDescription(builder, nested: true);
+        parts.Count("Having", _havingPredicates.Count);
+        parts.Count("OrderBy", _orderSteps.Count);
+        parts.Flag("Select", HasResultSelector);
+        parts.Count("Skip", Skip, _hasSkip);
+        parts.Count("Take", Take, _hasTake);
+        if (parts.HasClauses)
+        {
+            builder.Append(')');
+        }
+        else
+        {
+            builder.Length = start;
+        }
+    }
+
+    public void SetSkip(int skip, object specification)
+    {
+        if (_hasSkip) throw SpecificationErrors.DuplicateGroupSkip(specification);
         _hasSkip = true;
         Skip = skip;
     }
 
-    public void SetTake(int take)
+    public void SetTake(int take, object specification)
     {
-        if (_hasTake) throw new DuplicateTakeException();
+        if (_hasTake) throw SpecificationErrors.DuplicateGroupTake(specification);
         _hasTake = true;
         Take = take;
     }
@@ -384,7 +411,7 @@ internal static class GroupByHelper
         if (specification.IsGrouped)
         {
             throw new NotSupportedException(
-                $"Specification '{specification.GetType().Name}' returns IsGrouped = true, but only Query.GroupBy(...) on a Specification<T, TResult> can define a GroupBy. " +
+                $"Specification '{SpecificationErrors.TypeName(specification)}' returns IsGrouped = true, but only Query.GroupBy(...) on a Specification<T, TResult> can define a GroupBy. " +
                 "Derive the specification from Specification<T, TResult> and call Query.GroupBy(...), or return IsGrouped = false.");
         }
 
@@ -394,21 +421,24 @@ internal static class GroupByHelper
     internal static void Validate<T, TResult>(ISpecification<T, TResult> specification, IGroupByPlan<T, TResult> plan)
     {
         if (specification.Selector is not null || specification.SelectorMany is not null)
-            throw new ConcurrentSelectorsException();
+            throw SpecificationErrors.ConcurrentSelectors(specification);
 
         if (!plan.HasResultSelector)
-            throw new SelectorNotFoundException();
+            throw SpecificationErrors.SelectorNotFound(specification);
 
         if (ResultOrderHelper.HasEntityOrdering(specification))
-            throw new NotSupportedException("Ordering entities before GroupBy is not supported. Remove entity OrderBy from the specification.");
+            throw SpecificationErrors.NotSupported(specification, "orders entities before GroupBy", "Remove entity OrderBy from the specification.");
 
         if (specification.Skip != -1 || specification.Take != -1)
-            throw new NotSupportedException("Applying entity Skip or Take before GroupBy is not supported. Remove entity Skip and Take from the specification.");
+            throw SpecificationErrors.NotSupported(specification, "applies entity Skip or Take before GroupBy", "Remove entity Skip and Take from the specification.");
 
         if (DistinctEvaluator.IsDistinctSpecification(specification) && plan.HasOrdering)
-            throw new NotSupportedException("Ordering groups before a distinct grouped projection is not supported. Remove group OrderBy from the specification.");
+            throw SpecificationErrors.NotSupported(specification, "orders groups before a distinct grouped projection", "Remove group OrderBy from the specification.");
 
         if (plan.HasOrdering && ResultOrderHelper.HasOrdering(specification))
-            throw new NotSupportedException("Combining group OrderBy with post-select OrderBy is not supported. Remove either group OrderBy or post-select OrderBy from the specification.");
+            throw SpecificationErrors.NotSupported(specification, "combines group OrderBy with post-select OrderBy", "Remove either group OrderBy or post-select OrderBy from the specification.");
+
+        if (plan.HasDuplicateOrderChain || ResultOrderHelper.HasDuplicateResultChain(specification))
+            throw SpecificationErrors.DuplicateOrderChain(specification);
     }
 }

@@ -123,7 +123,7 @@ void VerifyDescribe()
 
     // Criterion 5: the debugger display and ToString().
     var display = string.Join(" | ", new[] { typeof(Specification<>), typeof(Specification<,>) }
-        .Select(t => $"{t.Name}={t.GetCustomAttribute<DebuggerDisplayAttribute>()?.Value ?? "none"}"));
+        .Select(t => $"{t.Name}={t.GetCustomAttribute<DebuggerDisplayAttribute>(inherit: false)?.Value ?? "none"}"));
     Check("describe-debugger-display", display, "Specification`1={Describe(),nq} | Specification`2={Describe(),nq}");
     Check("describe-tostring", spec.ToString() ?? "null", typeof(OrdersByCustomerSpec).FullName!);
 }

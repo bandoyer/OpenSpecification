@@ -104,4 +104,20 @@ var active = Specification.For<Customer>(q => q.ApplyCriteria(new ActiveCustomer
 - The added `Search` clauses keep their own OR-groups, but those groups get new numbers above `1` and above every group the specification has so far. They are ANDed with the specification's own `Search` clauses, including later ones in the default group. A later `Search` with an explicit group number can still join an added group.
 - The other specification isn't changed, and passing `null` throws `ArgumentNullException`. If the specification already uses search group `int.MaxValue`, no number is left above it, so applying another specification's `Search` clauses throws `InvalidOperationException` and adds nothing.
 
+## Describing a Specification
+
+`Describe()` returns a one-line summary of the clauses a specification defines, for a log line, a test failure message, or the debugger, which shows it in place of the type name:
+
+```csharp
+new OrdersByCustomerSpec().Describe();
+// OrdersByCustomerSpec: Where(2), Search(1), Include(1), ThenInclude(1), OrderBy(2), Skip(10), Take(20), AsNoTracking, TagWith(1)
+
+Specification.For<Customer, string>(q => q.GroupBy(c => c.City).Having(g => g.Count() > 1).Select(g => g.Key)).Describe();
+// Specification<Customer, String>: GroupBy(Having(1), Select)
+```
+
+Clauses appear in the order evaluation applies them, each only when set, with counts rather than expression text: `Where`, `Search`, `Include`, `ThenInclude`, `IncludeString`, `OrderBy`, then `Select`, `SelectMany` or `GroupBy(...)`, then `Distinct`, `ResultOrderBy` (ordering after `Select`), `Skip`, `Take`, `PostProcessingAction(entity)`, `PostProcessingAction(result)`, the tracking and query-filter flags, `TagWith` and `Items`. A specification with no clauses reads `<TypeName>: (empty)`. `Describe()` never evaluates an expression or touches a database, and `ToString()` still returns the type name.
+
+When a specification is built wrongly, such as calling `Skip` twice or projecting without a `Select`, the exception names the specification type and says how to fix it.
+
 From here, additional operators can be used to further refine the Specification. These operators follow LINQ syntax and are described in more detail in the [Features](../features/index.md) section.

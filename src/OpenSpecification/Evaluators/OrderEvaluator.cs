@@ -36,12 +36,12 @@ public class OrderEvaluator : IEvaluator, IInMemoryEvaluator
             if (orderExpression.OrderType is OrderTypeEnum.OrderBy or OrderTypeEnum.OrderByDescending)
             {
                 chainCount++;
-                if (chainCount == 2) throw new DuplicateOrderChainException();
+                if (chainCount == 2) throw SpecificationErrors.DuplicateOrderChain(specification);
                 orderedQuery = orderExpression.ApplyPrimary(query);
             }
             else if (orderExpression.OrderType is OrderTypeEnum.ThenBy or OrderTypeEnum.ThenByDescending)
             {
-                orderedQuery = orderExpression.ApplyThen(orderedQuery!);
+                orderedQuery = orderExpression.ApplyThen(orderedQuery ?? throw SpecificationErrors.LeadingThenBy(specification));
             }
         }
 
@@ -74,12 +74,12 @@ public class OrderEvaluator : IEvaluator, IInMemoryEvaluator
             if (orderExpression.OrderType is OrderTypeEnum.OrderBy or OrderTypeEnum.OrderByDescending)
             {
                 chainCount++;
-                if (chainCount == 2) throw new DuplicateOrderChainException();
+                if (chainCount == 2) throw SpecificationErrors.DuplicateOrderChain(specification);
                 orderedQuery = orderExpression.ApplyPrimary(query);
             }
             else if (orderExpression.OrderType is OrderTypeEnum.ThenBy or OrderTypeEnum.ThenByDescending)
             {
-                orderedQuery = orderExpression.ApplyThen(orderedQuery!);
+                orderedQuery = orderExpression.ApplyThen(orderedQuery ?? throw SpecificationErrors.LeadingThenBy(specification));
             }
         }
 
