@@ -1,0 +1,556 @@
+// Self-checking EF Core verification driver for #179:
+// 1. UpdateRangeAsync suppresses AutoDetectChangesEnabled during EntityUpdateHelper.StageUpdateRange when enabled,
+//    avoiding O(N^2) shared-principal collection-navigation scans and double-detection on AutoSaveChanges = true.
+// 2. Preserves tracked partial updates, unchanged 0-SQL, Added state, detached root-only updates (including inline
+//    ComplexProperty vs separate OwnsOne boundary), AutoDetectChangesEnabled = false per-entry detection without
+//    global DetectChanges(), try/finally restoration of AutoDetectChangesEnabled on duplicate-key InvalidOperationException,
+//    and eager ArgumentNullException on null elements.
+using System.Data.Common;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using OpenSpecification.EntityFrameworkCore;
+
+var connectionString = Environment.GetEnvironmentVariable("SPECIFICATION_TEST_SQL_SERVER")
+    ?? "Server=localhost,1433;User ID=sa;Password=P@ssword1;TrustServerCertificate=True;Encrypt=False;";
+var builder = new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(connectionString)
+{
+    InitialCatalog = "VerifySpecificationUpdateRangeDetectChangesEFCore",
+};
+
+var sqlCapture = new SqlCaptureInterceptor();
+var options = new DbContextOptionsBuilder<UpdateRangeDbContext>()
+    .UseSqlServer(builder.ConnectionString)
+    .AddInterceptors(sqlCapture)
+    .Options;
+
+var failures = new List<string>();
+
+await using (var setup = new UpdateRangeDbContext(options))
+{
+    await setup.Database.EnsureDeletedAsync();
+    await setup.Database.EnsureCreatedAsync();
+}
+
+try
+{
+    await VerifySharedPrincipalDeferredAsync();
+    await VerifySharedPrincipalAutoSaveAsync();
+    await VerifyFlatTrackedNoDoubleDetectAsync();
+    await VerifyDetachedRepoAndFactoryAsync();
+    await VerifyMixedStatesBatchAsync();
+    await VerifyAutoDetectFalsePreservedAsync();
+    await VerifyDuplicateKeyRestoresFlagAsync();
+    await VerifyNullElementEagerAsync();
+}
+finally
+{
+    await using var teardown = new UpdateRangeDbContext(options);
+    await teardown.Database.EnsureDeletedAsync();
+}
+
+if (failures.Count > 0)
+{
+    Console.Error.WriteLine($"FAILURES ({failures.Count}):");
+    foreach (var f in failures)
+    {
+        Console.Error.WriteLine($"  - {f}");
+    }
+    return 1;
+}
+
+Console.WriteLine("ALL CHECKS PASSED");
+return 0;
+
+void CheckCondition(string label, bool condition, string detail)
+{
+    Console.WriteLine($"{label}: {(condition ? "ok" : "FAIL")} ({detail})");
+    if (!condition)
+    {
+        failures.Add($"{label}: {detail}");
+    }
+}
+
+async Task ResetAsync()
+{
+    await using var db = new UpdateRangeDbContext(options);
+    db.Stores.RemoveRange(db.Stores);
+    db.Companies.RemoveRange(db.Companies);
+    db.Depots.RemoveRange(db.Depots);
+    await db.SaveChangesAsync();
+}
+
+async Task VerifySharedPrincipalDeferredAsync()
+{
+    await ResetAsync();
+    int companyId;
+    await using (var seed = new UpdateRangeDbContext(options))
+    {
+        var co = new Company { Name = "Acme" };
+        for (var i = 1; i <= 20; i++)
+        {
+            co.Stores.Add(new Store { Name = $"S{i}", City = $"City{i}" });
+        }
+        seed.Companies.Add(co);
+        await seed.SaveChangesAsync();
+        companyId = co.Id;
+    }
+
+    await using var db = new UpdateRangeDbContext(options);
+    var repo = new DeferredStoreRepository(db);
+    var company = await db.Companies.Include(c => c.Stores).SingleAsync(c => c.Id == companyId);
+    var stores = company.Stores.OrderBy(s => s.Id).ToList();
+    stores[0].Name = "S1-Mod";
+    stores[1].Name = "S2-Mod";
+
+    var allDetects = 0;
+    var companyDetects = 0;
+    var totalEntityDetects = 0;
+    db.ChangeTracker.DetectingAllChanges += (_, _) => allDetects++;
+    db.ChangeTracker.DetectingEntityChanges += (_, e) =>
+    {
+        totalEntityDetects++;
+        if (e.Entry.Entity is Company) companyDetects++;
+    };
+
+    sqlCapture.Clear();
+    var staged = await repo.UpdateRangeAsync(stores);
+    var stagingAll = allDetects;
+    var stagingCompany = companyDetects;
+    var stagingEntity = totalEntityDetects;
+    var autoDetectAfterStaging = db.ChangeTracker.AutoDetectChangesEnabled;
+    var sqlAfterStaging = sqlCapture.Commands.Count;
+
+    var written = await repo.SaveChangesAsync();
+    var updateSqls = sqlCapture.Commands.Where(c => c.Contains("UPDATE ", StringComparison.OrdinalIgnoreCase)).ToList();
+    var minimalSql = updateSqls.Count > 0
+        && updateSqls.All(c => c.Contains("[Stores]", StringComparison.OrdinalIgnoreCase)
+            && c.Contains("[Name]", StringComparison.OrdinalIgnoreCase)
+            && !c.Contains("[City]", StringComparison.OrdinalIgnoreCase)
+            && !c.Contains("[Companies]", StringComparison.OrdinalIgnoreCase));
+
+    CheckCondition("shared-principal-deferred",
+        staged == 0 && sqlAfterStaging == 0 && stagingAll == 0 && stagingCompany == 0 && stagingEntity == 0
+        && autoDetectAfterStaging && allDetects == 1 && companyDetects == 1 && totalEntityDetects == 21
+        && written == 2 && minimalSql,
+        $"staged={staged}, staging=(all:{stagingAll},co:{stagingCompany},ent:{stagingEntity}), afterSave=(all:{allDetects},co:{companyDetects},ent:{totalEntityDetects}), written={written}, minimalSql={minimalSql}");
+}
+
+async Task VerifySharedPrincipalAutoSaveAsync()
+{
+    await ResetAsync();
+    int companyId;
+    await using (var seed = new UpdateRangeDbContext(options))
+    {
+        var co = new Company { Name = "Globex" };
+        for (var i = 1; i <= 50; i++)
+        {
+            co.Stores.Add(new Store { Name = $"G{i}", City = $"Town{i}" });
+        }
+        seed.Companies.Add(co);
+        await seed.SaveChangesAsync();
+        companyId = co.Id;
+    }
+
+    await using var db = new UpdateRangeDbContext(options);
+    var repo = new StoreRepository(db);
+    var company = await db.Companies.Include(c => c.Stores).SingleAsync(c => c.Id == companyId);
+    var stores = company.Stores.OrderBy(s => s.Id).ToList();
+    for (var i = 0; i < 25; i++)
+    {
+        stores[i].Name = $"G{i + 1}-Updated";
+    }
+
+    var allDetects = 0;
+    var companyDetects = 0;
+    var totalEntityDetects = 0;
+    db.ChangeTracker.DetectingAllChanges += (_, _) => allDetects++;
+    db.ChangeTracker.DetectingEntityChanges += (_, e) =>
+    {
+        totalEntityDetects++;
+        if (e.Entry.Entity is Company) companyDetects++;
+    };
+
+    sqlCapture.Clear();
+    var written = await repo.UpdateRangeAsync(stores);
+    var autoDetect = db.ChangeTracker.AutoDetectChangesEnabled;
+
+    // Unchanged second call emits 0 SQL
+    sqlCapture.Clear();
+    var noop = await repo.UpdateRangeAsync(stores);
+    var noopSql = sqlCapture.Commands.Count;
+
+    await using var verify = new UpdateRangeDbContext(options);
+    var updatedCount = await verify.Stores.CountAsync(s => s.Name.EndsWith("-Updated"));
+    CheckCondition("shared-principal-autosave",
+        written == 25 && updatedCount == 25 && allDetects == 1 && companyDetects == 1 && totalEntityDetects == 51
+        && autoDetect && noop == 0 && noopSql == 0,
+        $"written={written}, dbUpdated={updatedCount}, all={allDetects}, co={companyDetects}, ent={totalEntityDetects}, autoDetect={autoDetect}, noop={noop}, noopSql={noopSql}");
+}
+
+async Task VerifyFlatTrackedNoDoubleDetectAsync()
+{
+    await ResetAsync();
+    await using (var seed = new UpdateRangeDbContext(options))
+    {
+        for (var i = 1; i <= 50; i++)
+        {
+            seed.Depots.Add(new Depot { Name = $"D{i}", Spot = new Spot { Label = $"L{i}" }, Primary = new Location { Aisle = $"A{i}" } });
+        }
+        await seed.SaveChangesAsync();
+    }
+
+    await using var db = new UpdateRangeDbContext(options);
+    var repo = new DepotRepository(db);
+    var depots = await db.Depots.OrderBy(d => d.Id).ToListAsync();
+    for (var i = 0; i < 25; i++)
+    {
+        depots[i].Name = $"D{i + 1}-FlatMod";
+    }
+
+    var allDetects = 0;
+    var entityDetects = 0;
+    db.ChangeTracker.DetectingAllChanges += (_, _) => allDetects++;
+    db.ChangeTracker.DetectingEntityChanges += (_, _) => entityDetects++;
+
+    var written = await repo.UpdateRangeAsync(depots);
+    // 50 Depots + 50 owned Locations = 100 entries scanned ONCE in SaveChangesAsync (not 200).
+    CheckCondition("flat-tracked-no-double-detect",
+        written == 25 && allDetects == 1 && entityDetects == 100 && db.ChangeTracker.AutoDetectChangesEnabled,
+        $"written={written}, all={allDetects}, ent={entityDetects}, autoDetect={db.ChangeTracker.AutoDetectChangesEnabled}");
+}
+
+async Task VerifyDetachedRepoAndFactoryAsync()
+{
+    await ResetAsync();
+    int companyId;
+    List<Store> detachedStores;
+    List<Depot> detachedDepots;
+    await using (var seed = new UpdateRangeDbContext(options))
+    {
+        var co = new Company { Name = "RootKeep" };
+        for (var i = 1; i <= 50; i++)
+        {
+            co.Stores.Add(new Store { Name = $"S{i}", City = $"C{i}" });
+        }
+        seed.Companies.Add(co);
+        seed.Depots.AddRange(
+            new Depot { Name = "B1", Spot = new Spot { Label = "L1" }, Primary = new Location { Aisle = "A1" } },
+            new Depot { Name = "B2", Spot = new Spot { Label = "L2" }, Primary = new Location { Aisle = "A2" } });
+        await seed.SaveChangesAsync();
+        companyId = co.Id;
+    }
+
+    await using (var reader = new UpdateRangeDbContext(options))
+    {
+        detachedStores = await reader.Stores.AsNoTracking().Include(s => s.Company).OrderBy(s => s.Id).ToListAsync();
+        detachedDepots = await reader.Depots.AsNoTracking().OrderBy(d => d.Id).ToListAsync();
+    }
+
+    // RepositoryBase<Store> detached batch
+    foreach (var s in detachedStores)
+    {
+        s.Name += "-Repo";
+        s.Company.Name = "MustNotOverwrite";
+    }
+    await using (var db = new UpdateRangeDbContext(options))
+    {
+        var allDetects = 0;
+        db.ChangeTracker.DetectingAllChanges += (_, _) => allDetects++;
+        var repo = new StoreRepository(db);
+        var written = await repo.UpdateRangeAsync(detachedStores);
+        CheckCondition("detached-repo-batch-50",
+            written == 50 && allDetects == 1 && db.ChangeTracker.AutoDetectChangesEnabled
+            && db.ChangeTracker.Entries().All(e => e.Entity is Store),
+            $"written={written}, all={allDetects}, autoDetect={db.ChangeTracker.AutoDetectChangesEnabled}");
+    }
+
+    // ContextFactoryRepositoryBaseOfT<Store> detached batch
+    foreach (var s in detachedStores)
+    {
+        s.Name += "-Factory";
+    }
+    var factoryAllDetects = 0;
+    var factory = new TrackingContextFactory(options, ctx => ctx.ChangeTracker.DetectingAllChanges += (_, _) => factoryAllDetects++);
+    var factoryRepo = new FactoryStoreRepository(factory);
+    var factoryWritten = await factoryRepo.UpdateRangeAsync(detachedStores);
+
+    // Detached Depot root-only boundary (ComplexProperty updates, OwnsOne stays unchanged)
+    foreach (var d in detachedDepots)
+    {
+        d.Name += "-Root";
+        d.Spot.Label += "-New";
+        d.Primary.Aisle += "-MustNotSave";
+    }
+    var factoryDepotRepo = new FactoryDepotRepository(new TrackingContextFactory(options, _ => { }));
+    var depotWritten = await factoryDepotRepo.UpdateRangeAsync(detachedDepots);
+
+    await using var verify = new UpdateRangeDbContext(options);
+    var companyName = (await verify.Companies.AsNoTracking().SingleAsync(c => c.Id == companyId)).Name;
+    var factoryCount = await verify.Stores.CountAsync(s => s.Name.EndsWith("-Repo-Factory"));
+    var depots = await verify.Depots.AsNoTracking().OrderBy(d => d.Id).ToListAsync();
+    var boundaryOk = depotWritten == 2
+        && depots[0].Name == "B1-Root" && depots[0].Spot.Label == "L1-New" && depots[0].Primary.Aisle == "A1"
+        && depots[1].Name == "B2-Root" && depots[1].Spot.Label == "L2-New" && depots[1].Primary.Aisle == "A2";
+
+    CheckCondition("detached-factory-and-boundary",
+        factoryWritten == 50 && factoryAllDetects == 1 && factoryCount == 50 && companyName == "RootKeep" && boundaryOk,
+        $"factoryWritten={factoryWritten}, all={factoryAllDetects}, dbCount={factoryCount}, company={companyName}, boundaryOk={boundaryOk}");
+}
+
+async Task VerifyMixedStatesBatchAsync()
+{
+    await ResetAsync();
+    int companyId;
+    int s1Id, s2Id, s3Id;
+    await using (var seed = new UpdateRangeDbContext(options))
+    {
+        var co = new Company { Name = "MixCo" };
+        var s1 = new Store { Name = "One", City = "BOS" };
+        var s2 = new Store { Name = "Two", City = "NYC" };
+        var s3 = new Store { Name = "Three", City = "SFO" };
+        co.Stores.AddRange([s1, s2, s3]);
+        seed.Companies.Add(co);
+        await seed.SaveChangesAsync();
+        companyId = co.Id;
+        s1Id = s1.Id;
+        s2Id = s2.Id;
+        s3Id = s3.Id;
+    }
+
+    await using var db = new UpdateRangeDbContext(options);
+    var repo = new DeferredStoreRepository(db);
+    var trackedMod = await db.Stores.SingleAsync(s => s.Id == s1Id);
+    var trackedUnchanged = await db.Stores.SingleAsync(s => s.Id == s2Id);
+    trackedMod.Name = "One-Mod";
+    var trackedAdded = new Store { Name = "Four-Added", City = "LA", CompanyId = companyId };
+    db.Stores.Add(trackedAdded);
+    var detached = new Store { Id = s3Id, Name = "Three-Det", City = "SFO", CompanyId = companyId };
+
+    var entityDetects = 0;
+    db.ChangeTracker.DetectingEntityChanges += (_, _) => entityDetects++;
+
+    await repo.UpdateRangeAsync([trackedMod, trackedUnchanged, trackedAdded, detached]);
+    var stagingDetects = entityDetects;
+    var autoDetect = db.ChangeTracker.AutoDetectChangesEnabled;
+    var written = await repo.SaveChangesAsync();
+
+    await using var verify = new UpdateRangeDbContext(options);
+    var names = await verify.Stores.AsNoTracking().OrderBy(s => s.Id).Select(s => s.Name).ToListAsync();
+    CheckCondition("mixed-states-batch",
+        stagingDetects == 0 && autoDetect && written == 3
+        && names.SequenceEqual(["One-Mod", "Two", "Three-Det", "Four-Added"]),
+        $"stagingDetects={stagingDetects}, autoDetect={autoDetect}, written={written}, names=[{string.Join(",", names)}]");
+}
+
+async Task VerifyAutoDetectFalsePreservedAsync()
+{
+    await ResetAsync();
+    int s1Id, s2Id, s3Id;
+    await using (var seed = new UpdateRangeDbContext(options))
+    {
+        var co = new Company { Name = "ManualCo" };
+        var s1 = new Store { Name = "BatchMod", City = "A" };
+        var s2 = new Store { Name = "BatchSame", City = "B" };
+        var s3 = new Store { Name = "Unrelated", City = "C" };
+        co.Stores.AddRange([s1, s2, s3]);
+        seed.Companies.Add(co);
+        await seed.SaveChangesAsync();
+        s1Id = s1.Id;
+        s2Id = s2.Id;
+        s3Id = s3.Id;
+    }
+
+    await using var db = new UpdateRangeDbContext(options);
+    var repo = new DeferredStoreRepository(db);
+    var s1Loaded = await db.Stores.SingleAsync(s => s.Id == s1Id);
+    var s2Loaded = await db.Stores.SingleAsync(s => s.Id == s2Id);
+    var s3Loaded = await db.Stores.SingleAsync(s => s.Id == s3Id);
+
+    db.ChangeTracker.AutoDetectChangesEnabled = false;
+    s1Loaded.Name = "BatchMod-Updated";
+    s3Loaded.Name = "Unrelated-MustNotDetect";
+
+    var allDetects = 0;
+    var entityDetects = 0;
+    db.ChangeTracker.DetectingAllChanges += (_, _) => allDetects++;
+    db.ChangeTracker.DetectingEntityChanges += (_, _) => entityDetects++;
+
+    await repo.UpdateRangeAsync([s1Loaded, s2Loaded]);
+    var autoDetect = db.ChangeTracker.AutoDetectChangesEnabled;
+    var state1 = db.Entry(s1Loaded).State;
+    var state2 = db.Entry(s2Loaded).State;
+    var state3 = db.Entry(s3Loaded).State;
+    var written = await repo.SaveChangesAsync();
+
+    await using var verify = new UpdateRangeDbContext(options);
+    var rows = await verify.Stores.AsNoTracking().OrderBy(s => s.Id).Select(s => s.Name).ToListAsync();
+    CheckCondition("auto-detect-false-preserved",
+        allDetects == 0 && entityDetects == 2 && !autoDetect
+        && state1 == EntityState.Modified && state2 == EntityState.Unchanged && state3 == EntityState.Unchanged
+        && written == 1 && rows.SequenceEqual(["BatchMod-Updated", "BatchSame", "Unrelated"]),
+        $"all={allDetects}, ent={entityDetects}, autoDetect={autoDetect}, states=({state1},{state2},{state3}), written={written}, rows=[{string.Join(",", rows)}]");
+}
+
+async Task VerifyDuplicateKeyRestoresFlagAsync()
+{
+    await using var dbTrue = new UpdateRangeDbContext(options);
+    var repoTrue = new DeferredStoreRepository(dbTrue);
+    sqlCapture.Clear();
+    var threwTrue = false;
+    try
+    {
+        await repoTrue.UpdateRangeAsync([new Store { Id = 999, Name = "A", CompanyId = 1 }, new Store { Id = 999, Name = "B", CompanyId = 1 }]);
+    }
+    catch (InvalidOperationException)
+    {
+        threwTrue = true;
+    }
+
+    await using var dbFalse = new UpdateRangeDbContext(options);
+    dbFalse.ChangeTracker.AutoDetectChangesEnabled = false;
+    var repoFalse = new DeferredStoreRepository(dbFalse);
+    var threwFalse = false;
+    try
+    {
+        await repoFalse.UpdateRangeAsync([new Store { Id = 999, Name = "A", CompanyId = 1 }, new Store { Id = 999, Name = "B", CompanyId = 1 }]);
+    }
+    catch (InvalidOperationException)
+    {
+        threwFalse = true;
+    }
+
+    CheckCondition("duplicate-key-restores-flag",
+        threwTrue && dbTrue.ChangeTracker.AutoDetectChangesEnabled
+        && threwFalse && !dbFalse.ChangeTracker.AutoDetectChangesEnabled
+        && sqlCapture.Commands.Count == 0,
+        $"threwTrue={threwTrue}, afterTrue={dbTrue.ChangeTracker.AutoDetectChangesEnabled}, threwFalse={threwFalse}, afterFalse={dbFalse.ChangeTracker.AutoDetectChangesEnabled}, sql={sqlCapture.Commands.Count}");
+}
+
+async Task VerifyNullElementEagerAsync()
+{
+    await using var db = new UpdateRangeDbContext(options);
+    var repo = new StoreRepository(db);
+    var created = 0;
+    var factoryRepo = new FactoryStoreRepository(new TrackingContextFactory(options, _ => created++));
+    var valid = new Store { Id = 1, Name = "Valid", CompanyId = 1 };
+
+    sqlCapture.Clear();
+    var threwRepo = false;
+    try { await repo.UpdateRangeAsync([valid, null!]); }
+    catch (ArgumentNullException) { threwRepo = true; }
+
+    var threwFactory = false;
+    try { await factoryRepo.UpdateRangeAsync([valid, null!]); }
+    catch (ArgumentNullException) { threwFactory = true; }
+
+    CheckCondition("null-element-eager",
+        threwRepo && threwFactory && sqlCapture.Commands.Count == 0 && created == 0
+        && db.ChangeTracker.AutoDetectChangesEnabled && !db.ChangeTracker.Entries().Any(),
+        $"threwRepo={threwRepo}, threwFactory={threwFactory}, sql={sqlCapture.Commands.Count}, factoryContexts={created}, autoDetect={db.ChangeTracker.AutoDetectChangesEnabled}");
+}
+
+sealed class SqlCaptureInterceptor : DbCommandInterceptor
+{
+    public List<string> Commands { get; } = [];
+    public void Clear() => Commands.Clear();
+
+    public override InterceptionResult<DbDataReader> ReaderExecuting(DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result)
+    {
+        Commands.Add(command.CommandText);
+        return base.ReaderExecuting(command, eventData, result);
+    }
+
+    public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+    {
+        Commands.Add(command.CommandText);
+        return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+    }
+
+    public override InterceptionResult<int> NonQueryExecuting(DbCommand command, CommandEventData eventData, InterceptionResult<int> result)
+    {
+        Commands.Add(command.CommandText);
+        return base.NonQueryExecuting(command, eventData, result);
+    }
+
+    public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(DbCommand command, CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+    {
+        Commands.Add(command.CommandText);
+        return base.NonQueryExecutingAsync(command, eventData, result, cancellationToken);
+    }
+}
+
+sealed class Company
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public List<Store> Stores { get; set; } = [];
+}
+
+sealed class Store
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public string City { get; set; } = string.Empty;
+    public int CompanyId { get; set; }
+    public Company Company { get; set; } = null!;
+}
+
+sealed class Spot
+{
+    public string Label { get; set; } = string.Empty;
+}
+
+sealed class Location
+{
+    public string Aisle { get; set; } = string.Empty;
+}
+
+sealed class Depot
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public Spot Spot { get; set; } = new();
+    public Location Primary { get; set; } = new();
+}
+
+sealed class UpdateRangeDbContext(DbContextOptions<UpdateRangeDbContext> options) : DbContext(options)
+{
+    public DbSet<Company> Companies => Set<Company>();
+    public DbSet<Store> Stores => Set<Store>();
+    public DbSet<Depot> Depots => Set<Depot>();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<Depot>(b =>
+        {
+            b.ComplexProperty(d => d.Spot);
+            b.OwnsOne(d => d.Primary);
+        });
+    }
+}
+
+sealed class StoreRepository(UpdateRangeDbContext dbContext) : RepositoryBase<Store>(dbContext);
+
+sealed class DeferredStoreRepository(UpdateRangeDbContext dbContext) : RepositoryBase<Store>(dbContext)
+{
+    protected override bool AutoSaveChanges => false;
+}
+
+sealed class DepotRepository(UpdateRangeDbContext dbContext) : RepositoryBase<Depot>(dbContext);
+
+sealed class FactoryStoreRepository(IDbContextFactory<UpdateRangeDbContext> factory)
+    : ContextFactoryRepositoryBaseOfT<Store, UpdateRangeDbContext>(factory);
+
+sealed class FactoryDepotRepository(IDbContextFactory<UpdateRangeDbContext> factory)
+    : ContextFactoryRepositoryBaseOfT<Depot, UpdateRangeDbContext>(factory);
+
+sealed class TrackingContextFactory(DbContextOptions<UpdateRangeDbContext> options, Action<UpdateRangeDbContext> onCreate)
+    : IDbContextFactory<UpdateRangeDbContext>
+{
+    public UpdateRangeDbContext CreateDbContext()
+    {
+        var ctx = new UpdateRangeDbContext(options);
+        onCreate(ctx);
+        return ctx;
+    }
+}
