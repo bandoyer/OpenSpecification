@@ -27,30 +27,25 @@ public class OrderEvaluator : IEvaluator, IInMemoryEvaluator
                     ? orderExpression.ApplyPrimary(query)
                     : query;
             }
+
+            IOrderedQueryable<T>? orderedListQuery = null;
+            var listChainCount = 0;
+            foreach (var listOrderExpression in spec.OneOrManyOrderExpressions.List)
+            {
+                ApplyOrderStep(query, ref orderedListQuery, ref listChainCount, listOrderExpression, specification);
+            }
+
+            return orderedListQuery ?? query;
         }
 
         IOrderedQueryable<T>? orderedQuery = null;
         var chainCount = 0;
         foreach (var orderExpression in specification.OrderExpressions)
         {
-            if (orderExpression.OrderType is OrderTypeEnum.OrderBy or OrderTypeEnum.OrderByDescending)
-            {
-                chainCount++;
-                if (chainCount == 2) throw SpecificationErrors.DuplicateOrderChain(specification);
-                orderedQuery = orderExpression.ApplyPrimary(query);
-            }
-            else if (orderExpression.OrderType is OrderTypeEnum.ThenBy or OrderTypeEnum.ThenByDescending)
-            {
-                orderedQuery = orderExpression.ApplyThen(orderedQuery ?? throw SpecificationErrors.LeadingThenBy(specification));
-            }
+            ApplyOrderStep(query, ref orderedQuery, ref chainCount, orderExpression, specification);
         }
 
-        if (orderedQuery is not null)
-        {
-            query = orderedQuery;
-        }
-
-        return query;
+        return orderedQuery ?? query;
     }
 
     /// <inheritdoc/>
@@ -65,29 +60,62 @@ public class OrderEvaluator : IEvaluator, IInMemoryEvaluator
                     ? orderExpression.ApplyPrimary(query)
                     : query;
             }
+
+            IOrderedEnumerable<T>? orderedListQuery = null;
+            var listChainCount = 0;
+            foreach (var listOrderExpression in spec.OneOrManyOrderExpressions.List)
+            {
+                ApplyOrderStep(query, ref orderedListQuery, ref listChainCount, listOrderExpression, specification);
+            }
+
+            return orderedListQuery ?? query;
         }
 
         IOrderedEnumerable<T>? orderedQuery = null;
         var chainCount = 0;
         foreach (var orderExpression in specification.OrderExpressions)
         {
-            if (orderExpression.OrderType is OrderTypeEnum.OrderBy or OrderTypeEnum.OrderByDescending)
-            {
-                chainCount++;
-                if (chainCount == 2) throw SpecificationErrors.DuplicateOrderChain(specification);
-                orderedQuery = orderExpression.ApplyPrimary(query);
-            }
-            else if (orderExpression.OrderType is OrderTypeEnum.ThenBy or OrderTypeEnum.ThenByDescending)
-            {
-                orderedQuery = orderExpression.ApplyThen(orderedQuery ?? throw SpecificationErrors.LeadingThenBy(specification));
-            }
+            ApplyOrderStep(query, ref orderedQuery, ref chainCount, orderExpression, specification);
         }
 
-        if (orderedQuery is not null)
+        return orderedQuery ?? query;
+    }
+
+    private static void ApplyOrderStep<T>(
+        IQueryable<T> query,
+        ref IOrderedQueryable<T>? orderedQuery,
+        ref int chainCount,
+        OrderExpressionInfo<T> orderExpression,
+        ISpecification<T> specification)
+    {
+        if (orderExpression.OrderType is OrderTypeEnum.OrderBy or OrderTypeEnum.OrderByDescending)
         {
-            query = orderedQuery;
+            chainCount++;
+            if (chainCount == 2) throw SpecificationErrors.DuplicateOrderChain(specification);
+            orderedQuery = orderExpression.ApplyPrimary(query);
         }
+        else if (orderExpression.OrderType is OrderTypeEnum.ThenBy or OrderTypeEnum.ThenByDescending)
+        {
+            orderedQuery = orderExpression.ApplyThen(orderedQuery ?? throw SpecificationErrors.LeadingThenBy(specification));
+        }
+    }
 
-        return query;
+    private static void ApplyOrderStep<T>(
+        IEnumerable<T> query,
+        ref IOrderedEnumerable<T>? orderedQuery,
+        ref int chainCount,
+        OrderExpressionInfo<T> orderExpression,
+        ISpecification<T> specification)
+    {
+        if (orderExpression.OrderType is OrderTypeEnum.OrderBy or OrderTypeEnum.OrderByDescending)
+        {
+            chainCount++;
+            if (chainCount == 2) throw SpecificationErrors.DuplicateOrderChain(specification);
+            orderedQuery = orderExpression.ApplyPrimary(query);
+        }
+        else if (orderExpression.OrderType is OrderTypeEnum.ThenBy or OrderTypeEnum.ThenByDescending)
+        {
+            orderedQuery = orderExpression.ApplyThen(orderedQuery ?? throw SpecificationErrors.LeadingThenBy(specification));
+        }
     }
 }

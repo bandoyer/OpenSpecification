@@ -1,4 +1,7 @@
-﻿namespace OpenSpecification;
+﻿using System.Diagnostics.CodeAnalysis;
+using System.Threading;
+
+namespace OpenSpecification;
 
 internal struct OneOrMany<T> where T : class
 {
@@ -6,7 +9,7 @@ internal struct OneOrMany<T> where T : class
     private object? _value;
 
     public readonly bool IsEmpty => _value is null;
-    public readonly bool HasSingleItem => _value is T;
+    public readonly bool HasSingleItem => _value is T or T[] { Length: 1 };
     public readonly int Count => _value switch { null => 0, List<T> list => list.Count, _ => 1 };
     internal readonly object? RawValue => _value;
     internal static OneOrMany<T> FromRaw(object? raw) => new() { _value = raw };
@@ -25,9 +28,9 @@ internal struct OneOrMany<T> where T : class
             return;
         }
 
-        if (_value is T singleValue)
+        if (TryGetSingle(_value, out var singleValue))
         {
-            _value = new List<T>(2) { singleValue, item };
+            _value = new List<T>(DEFAULT_CAPACITY) { singleValue, item };
         }
     }
 
@@ -58,7 +61,7 @@ internal struct OneOrMany<T> where T : class
             return;
         }
 
-        if (_value is T singleValue)
+        if (TryGetSingle(_value, out var singleValue))
         {
             if (comparer.Compare(item, singleValue) < 0)
             {
@@ -96,7 +99,7 @@ internal struct OneOrMany<T> where T : class
     {
         get
         {
-            if (_value is T singleValue)
+            if (TryGetSingle(_value, out var singleValue))
             {
                 return singleValue;
             }
@@ -113,7 +116,7 @@ internal struct OneOrMany<T> where T : class
     {
         get
         {
-            if (_value is T singleValue)
+            if (TryGetSingle(_value, out var singleValue))
             {
                 return singleValue;
             }
@@ -122,34 +125,54 @@ internal struct OneOrMany<T> where T : class
         }
     }
 
-    public readonly IEnumerable<T> Values
+    public IEnumerable<T> Values => GetValues(ref _value);
+
+    internal static IEnumerable<T> GetValues(ref object? value)
     {
-        get
+        var current = Volatile.Read(ref value);
+        if (current is null)
         {
-            if (_value is null)
-            {
-                return Enumerable.Empty<T>();
-            }
-
-            if (_value is List<T> list)
-            {
-                return list;
-            }
-
-            if (_value is T singleValue)
-            {
-                return new[] { singleValue };
-            }
-
-            throw new InvalidOperationException("The value is neither a single item nor a list of items.");
+            return Enumerable.Empty<T>();
         }
+
+        if (current is List<T> list)
+        {
+            return list;
+        }
+
+        if (current is T[] { Length: 1 } singleArray)
+        {
+            return singleArray;
+        }
+
+        if (current is T singleValue)
+        {
+            var array = new[] { singleValue };
+            var existing = Interlocked.CompareExchange(ref value, array, singleValue);
+            if (ReferenceEquals(existing, singleValue))
+            {
+                return array;
+            }
+
+            if (existing is T[] { Length: 1 } existingArray)
+            {
+                return existingArray;
+            }
+
+            if (existing is List<T> existingList)
+            {
+                return existingList;
+            }
+        }
+
+        throw new InvalidOperationException("The value is neither a single item nor a list of items.");
     }
 
     public readonly OneOrMany<T> Clone()
     {
         var clone = new OneOrMany<T>();
 
-        if (_value is T singleValue)
+        if (TryGetSingle(_value, out var singleValue))
         {
             clone._value = singleValue;
         }
@@ -159,5 +182,23 @@ internal struct OneOrMany<T> where T : class
         }
 
         return clone;
+    }
+
+    private static bool TryGetSingle(object? value, [NotNullWhen(true)] out T? single)
+    {
+        if (value is T item)
+        {
+            single = item;
+            return true;
+        }
+
+        if (value is T[] { Length: 1 } array)
+        {
+            single = array[0];
+            return true;
+        }
+
+        single = null;
+        return false;
     }
 }

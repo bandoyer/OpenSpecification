@@ -225,4 +225,123 @@ public class Builder_ApplyCriteria
         spec.WhereExpressions.Should().HaveCount(2);
         spec.OrderExpressions.Should().ContainSingle();
     }
+
+    [Fact]
+    public void AppliesItsOwnCriteriaOnce_GivenMultipleWhereAndMultipleSearchGroups()
+    {
+        var spec = new Specification<Customer>();
+        spec.Query
+            .Where(x => x.Age >= 18)
+            .Where(x => x.Id > 0)
+            .Search(x => x.FirstName, "%a%", 1)
+            .Search(x => x.LastName, "%b%", 3)
+            .Search(x => x.FirstName, "%c%", 1);
+
+        spec.Query.ApplyCriteria(spec);
+
+        spec.WhereExpressions.Should().HaveCount(4);
+        spec.SearchCriterias.Select(s => (s.SearchTerm, s.SearchGroup)).Should().Equal(
+            ("%a%", 1),
+            ("%c%", 1),
+            ("%b%", 3),
+            ("%a%", 4),
+            ("%c%", 4),
+            ("%b%", 5));
+    }
+
+    [Fact]
+    public void AppliesSingleSearchClause_AndThrowsAtomicallyWhenOverflowingMultipleGroups()
+    {
+        var singleSearch = new Specification<Customer>();
+        singleSearch.Query.Where(x => x.Id > 0).Search(x => x.FirstName, "%a%", 7);
+
+        var target = new Specification<Customer>();
+        target.Query.Search(x => x.LastName, "%z%", 4).ApplyCriteria(singleSearch);
+
+        target.WhereExpressions.Should().ContainSingle();
+        target.SearchCriterias.Select(s => (s.SearchTerm, s.SearchGroup)).Should().Equal(("%z%", 4), ("%a%", 5));
+
+        // 2 distinct groups in source when only 1 group slot (int.MaxValue) remains: must throw atomically
+        var twoGroups = new Specification<Customer>();
+        twoGroups.Query
+            .Where(x => x.Age > 1)
+            .Search(x => x.FirstName, "%x%", 1)
+            .Search(x => x.LastName, "%y%", 2);
+
+        var nearMaxTarget = new Specification<Customer>();
+        nearMaxTarget.Query.Search(x => x.LastName, "%p%", int.MaxValue - 1);
+
+        FluentActions.Invoking(() => nearMaxTarget.Query.ApplyCriteria(twoGroups))
+            .Should().Throw<InvalidOperationException>()
+            .WithMessage("*search group above 2147483647*");
+        nearMaxTarget.WhereExpressions.Should().BeEmpty();
+        nearMaxTarget.SearchCriterias.Select(s => s.SearchGroup).Should().Equal(int.MaxValue - 1);
+    }
+
+    [Fact]
+    public void HonorsExplicitlyReimplementedCriteriaMembers_OnSpecificationSubclass()
+    {
+        Expression<Func<Customer, bool>> explicitWhere = x => x.Age >= 21;
+        var reimpl = new ExplicitCriteriaSubclass(
+            [new WhereExpressionInfo<Customer>(explicitWhere)],
+            [new SearchExpressionInfo<Customer>(x => x.LastName, "%exp%", 9)]);
+
+        var target = new Specification<Customer>();
+        target.Query.ApplyCriteria(reimpl);
+
+        target.WhereExpressions.Select(w => w.Filter).Should().Equal(explicitWhere);
+        target.SearchCriterias.Select(s => (s.SearchTerm, s.SearchGroup)).Should().Equal(("%exp%", 2));
+    }
+
+    [Fact]
+    public void ReadsUnsortedAndZeroSearchCriteria_FromCustomISpecificationImplementation()
+    {
+        Expression<Func<Customer, bool>> filter = x => x.Age > 1;
+        var zeroSearchCustom = Substitute.For<ISpecification<Customer>>();
+        zeroSearchCustom.WhereExpressions.Returns([new WhereExpressionInfo<Customer>(filter)]);
+        zeroSearchCustom.SearchCriterias.Returns(YieldNoSearches());
+
+        var target1 = new Specification<Customer>();
+        target1.Query.ApplyCriteria(zeroSearchCustom);
+        target1.WhereExpressions.Select(w => w.Filter).Should().Equal(filter);
+        target1.SearchCriterias.Should().BeEmpty();
+
+        var unsortedSearchCustom = Substitute.For<ISpecification<Customer>>();
+        unsortedSearchCustom.WhereExpressions.Returns([]);
+        unsortedSearchCustom.SearchCriterias.Returns([
+            new SearchExpressionInfo<Customer>(x => x.FirstName, "%nine%", 9),
+            new SearchExpressionInfo<Customer>(x => x.LastName, "%three%", 3),
+            new SearchExpressionInfo<Customer>(x => x.FirstName, "%nine2%", 9),
+        ]);
+
+        var target2 = new Specification<Customer>();
+        target2.Query.ApplyCriteria(unsortedSearchCustom);
+        target2.SearchCriterias.Select(s => (s.SearchTerm, s.SearchGroup)).Should().Equal(
+            ("%three%", 2),
+            ("%nine%", 3),
+            ("%nine2%", 3));
+
+        static IEnumerable<SearchExpressionInfo<Customer>> YieldNoSearches()
+        {
+            yield break;
+        }
+    }
+
+    private sealed class ExplicitCriteriaSubclass : Specification<Customer>, ISpecification<Customer>
+    {
+        private readonly IEnumerable<WhereExpressionInfo<Customer>> _wheres;
+        private readonly IEnumerable<SearchExpressionInfo<Customer>> _searches;
+
+        public ExplicitCriteriaSubclass(
+            IEnumerable<WhereExpressionInfo<Customer>> wheres,
+            IEnumerable<SearchExpressionInfo<Customer>> searches)
+        {
+            _wheres = wheres;
+            _searches = searches;
+            Query.Where(x => x.Id == -999).Search(x => x.FirstName, "%base%");
+        }
+
+        IEnumerable<WhereExpressionInfo<Customer>> ISpecification<Customer>.WhereExpressions => _wheres;
+        IEnumerable<SearchExpressionInfo<Customer>> ISpecification<Customer>.SearchCriterias => _searches;
+    }
 }

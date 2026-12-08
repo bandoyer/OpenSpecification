@@ -91,6 +91,36 @@ public class OrderEvaluatorTests
     }
 
     [Fact]
+    public void ThrowsArgumentException_GivenTwoClauseChainStartingWithThenBy()
+    {
+        List<Customer> input = [new(3, "c"), new(1, "b"), new(1, "a")];
+
+        var spec = new Specification<Customer>();
+        spec.Add(OrderExpressionInfo<Customer>.Create(x => x.Id, OrderTypeEnum.ThenBy));
+        spec.Add(OrderExpressionInfo<Customer>.Create(x => x.Name, OrderTypeEnum.OrderBy));
+
+        FluentActions.Invoking(() => _evaluator.Evaluate(input, spec))
+            .Should().Throw<ArgumentException>().WithParameterName("specification");
+        FluentActions.Invoking(() => _evaluator.GetQuery(input.AsQueryable(), spec))
+            .Should().Throw<ArgumentException>().WithParameterName("specification");
+    }
+
+    [Fact]
+    public void OrdersItems_GivenThreeClauseOrderChain()
+    {
+        List<Customer> input = [new(2, "a"), new(1, "b"), new(1, "a"), new(2, "b")];
+        List<Customer> expected = [new(1, "a"), new(1, "b"), new(2, "a"), new(2, "b")];
+
+        var spec = new Specification<Customer>();
+        spec.Query
+            .OrderBy(x => x.Id)
+            .ThenBy(x => x.Name)
+            .ThenByDescending(x => x.Id);
+
+        Assert(spec, input, expected);
+    }
+
+    [Fact]
     public void OrdersItems_GivenOrderByThenBy()
     {
         List<Customer> input = [new(3, "c"), new(1, "b"), new(1, "a")];
