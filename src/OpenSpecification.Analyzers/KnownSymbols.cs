@@ -104,12 +104,18 @@ internal sealed class KnownSymbols
         return false;
     }
 
-    public bool IsSpecificationParameter(IParameterSymbol? parameter)
-        => parameter?.Type is INamedTypeSymbol type
+    public bool IsSpecificationInterface(INamedTypeSymbol? type)
+        => type is not null
             && (SymbolEqualityComparer.Default.Equals(type.OriginalDefinition, SpecificationInterface)
                 || SymbolEqualityComparer.Default.Equals(type.OriginalDefinition, ProjectionSpecificationInterface));
 
-    public bool IsProjectionParameter(IParameterSymbol? parameter)
-        => parameter?.Type is INamedTypeSymbol type
+    public bool IsProjectionInterface(INamedTypeSymbol? type)
+        => type is not null
             && SymbolEqualityComparer.Default.Equals(type.OriginalDefinition, ProjectionSpecificationInterface);
+
+    public bool IsSpecificationParameter(IParameterSymbol? parameter)
+        => parameter?.Type is INamedTypeSymbol type && IsSpecificationInterface(type);
+
+    public bool IsProjectionParameter(IParameterSymbol? parameter)
+        => parameter?.Type is INamedTypeSymbol type && IsProjectionInterface(type);
 }

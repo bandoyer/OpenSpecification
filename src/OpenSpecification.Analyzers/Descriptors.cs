@@ -17,9 +17,9 @@ internal static class Descriptors
 
     public static readonly DiagnosticDescriptor EntityOrderWithProjectionOrder = Create(
         "OSPEC002",
-        "Entity OrderBy combined with Distinct or post-projection ordering",
-        "Specification '{0}' orders entities with {1} and also {2}, so evaluating it throws NotSupportedException. Order after the projection with Query.Select(...).OrderBy(...), or remove the entity {1}.",
-        "A non-grouped projection specification can't order entities when it also calls Distinct() or orders the projected results; evaluating it throws NotSupportedException.");
+        "Conflicting ordering, paging or GroupBy clauses",
+        "Specification '{0}' {1}, so evaluating it throws NotSupportedException. {2}",
+        "A projection specification can't combine entity OrderBy with Distinct() or post-projection OrderBy, combine entity OrderBy, Skip or Take with GroupBy, or combine group OrderBy with Distinct() or post-select OrderBy; evaluating it throws NotSupportedException.");
 
     public static readonly DiagnosticDescriptor PagedWithSkipTake = Create(
         "OSPEC003",
@@ -41,9 +41,9 @@ internal static class Descriptors
 
     public static readonly DiagnosticDescriptor ConcurrentSelectors = Create(
         "OSPEC006",
-        "Select and SelectMany in one specification",
-        "Specification '{0}' calls both Select and SelectMany, so evaluating it throws ConcurrentSelectorsException. Keep one selector.",
-        "A projection specification takes either a Select or a SelectMany selector; with both, evaluating it throws ConcurrentSelectorsException.");
+        "Multiple selectors in one specification",
+        "Specification '{0}' calls both {1} and {2}, so evaluating it throws ConcurrentSelectorsException. Keep one selector.",
+        "A projection specification takes one selector: Select, SelectMany, or GroupBy; combining any two throws ConcurrentSelectorsException.");
 
     private static DiagnosticDescriptor Create(string id, string title, string message, string description)
         => new(id, title, message, Category, DiagnosticSeverity.Warning, isEnabledByDefault: true, description, HelpBase + id.ToLowerInvariant());

@@ -19,8 +19,9 @@ internal enum Stage
 
 // One SpecificationBuilderExtensions call on a root's own builder. Unconditional means it always runs when the root
 // runs: it isn't the bool condition overload (a condition guards only its own call), its statement sits directly in
-// the root's body, outside any if, switch, loop, try, local function or lambda, and no return, throw or goto comes
-// before it there.
+// the root's body, outside any if, switch, loop, try, local function or lambda, and no return or goto comes before it
+// there. A throw aborts construction without returning a specification, so unconditional calls after a throw guard
+// still run for every constructed instance.
 internal sealed class BuilderCall
 {
     public BuilderCall(IInvocationOperation operation, Stage stage, bool unconditional)
@@ -140,14 +141,15 @@ internal sealed class Root
         return calls;
     }
 
-    // Where the first return, throw or goto in the root's own body starts; a call after it may not run. Those in a
-    // lambda or local function inside the body leave that function, not the root.
+    // Where the first return or goto in the root's own body starts; a call after it may not run. Those in a lambda or
+    // local function inside the body leave that function, not the root. Throws are excluded because a thrown guard
+    // aborts construction without returning a specification.
     private int FirstExit()
     {
         var first = int.MaxValue;
         foreach (var operation in _body.Descendants())
         {
-            if (operation is IReturnOperation { IsImplicit: false } or IThrowOperation or IBranchOperation { BranchKind: BranchKind.GoTo }
+            if (operation is IReturnOperation { IsImplicit: false } or IBranchOperation { BranchKind: BranchKind.GoTo }
                 && operation.Syntax.SpanStart < first
                 && !InsideNestedFunction(operation))
             {
