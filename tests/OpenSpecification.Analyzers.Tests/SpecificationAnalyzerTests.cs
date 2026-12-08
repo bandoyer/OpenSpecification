@@ -1174,6 +1174,21 @@ public class ReviewEdgeTests2
                 _ = second;
                 await repo.PagedListAsync(first, filter);
 
+                // Write captured inside a lambda in the local's own initializer
+                Action reset = () => { };
+                ISpecification<Product> selfMutated = Specification.For<Product>(q =>
+                {
+                    q.Take(1);
+                    reset = () => selfMutated = Specification.For<Product>(b => b.Where(p => true));
+                });
+                reset();
+                await repo.PagedListAsync(selfMutated, filter);
+
+                // Parenthesized dynamic ref argument
+                var dynParen = Specification.For<Product>(q => q.Take(1));
+                editor.Reset(ref (dynParen));
+                await repo.PagedListAsync(dynParen, filter);
+
                 // Single-assignment local in switch section still warns
                 switch (step)
                 {
@@ -1264,5 +1279,96 @@ public class ReviewEdgeTests2
             .GetAllDiagnosticsAsync();
 
         diagnostics.Where(d => d.Id == "AD0001" || d.Id.StartsWith("OSPEC", StringComparison.Ordinal)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public Task ResolvesOverloadResolutionPriorityAndParamsTieBreakingOnImplicitBase() => VerifyAsync("""
+        public class ParamsBase : Specification<Product>
+        {
+            protected ParamsBase(params int[] xs) => Query.Take(1);
+            protected ParamsBase(int n = 0, params string[] ys) { }
+        }
+        public class ParamsImplicit : ParamsBase { }
+        public class ParamsPrimary(int x) : ParamsBase { public int X { get; } = x; }
+        public class ParamsExplicit : ParamsBase { public ParamsExplicit() { } }
+
+        public class PriorityBase : Specification<Product>
+        {
+            [System.Runtime.CompilerServices.OverloadResolutionPriority(1)]
+            protected PriorityBase(int n = 0) => Query.Take(1);
+            protected PriorityBase(string s = "") { }
+        }
+        public class PriorityImplicit : PriorityBase { }
+        public class PriorityPrimary(int x) : PriorityBase { public int X { get; } = x; }
+        public class PriorityExplicit : PriorityBase { public PriorityExplicit() { } }
+
+        public class PriorityBeatsParameterlessBase : Specification<Product>
+        {
+            protected PriorityBeatsParameterlessBase() { }
+            [System.Runtime.CompilerServices.OverloadResolutionPriority(1)]
+            protected PriorityBeatsParameterlessBase(int n = 0) => Query.Take(1);
+        }
+        public class PriorityBeatsImplicit : PriorityBeatsParameterlessBase { }
+
+        public static class Calls
+        {
+            public static async Task Run(ProductRepository repo, IPagingFilter filter)
+            {
+                await repo.PagedListAsync(new ParamsImplicit(), filter); // OSPEC003
+                await repo.PagedListAsync(new ParamsPrimary(0), filter); // OSPEC003
+                await repo.PagedListAsync(new ParamsExplicit(), filter); // OSPEC003
+                await repo.PagedListAsync(new PriorityImplicit(), filter); // OSPEC003
+                await repo.PagedListAsync(new PriorityPrimary(0), filter); // OSPEC003
+                await repo.PagedListAsync(new PriorityExplicit(), filter); // OSPEC003
+                await repo.PagedListAsync(new PriorityBeatsImplicit(), filter); // OSPEC003
+            }
+        }
+        """);
+
+    [Fact]
+    public async Task LargeFlatTopLevelProgramAnalyzesInLinearTime()
+    {
+        const int calls = 200;
+        var statements = string.Join("\n", Enumerable.Range(0, calls).Select(i =>
+            $"var s{i} = Specification.For<Product>(q => q.Where(p => p.Id > {i}));\nvar p{i} = await repo.PagedListAsync(s{i}, filter);\nConsole.WriteLine(p{i});"));
+
+        var source = $$"""
+            using System;
+            using System.Collections.Generic;
+            using System.Linq;
+            using System.Threading.Tasks;
+            using Microsoft.EntityFrameworkCore;
+            using OpenSpecification;
+            using OpenSpecification.EntityFrameworkCore;
+            using OpenSpecification.Paging;
+            ProductRepository repo = null!;
+            IPagingFilter filter = null!;
+            {{statements}}
+            public class Product { public int Id { get; set; } }
+            public class ShopContext(DbContextOptions options) : DbContext(options) { public DbSet<Product> Products => Set<Product>(); }
+            public class ProductRepository(ShopContext db) : RepositoryBase<Product>(db) { }
+            """;
+
+        var baseComp = CreateCompilation("public class Dummy { }");
+        var tree = Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText(
+            source,
+            new Microsoft.CodeAnalysis.CSharp.CSharpParseOptions(Microsoft.CodeAnalysis.CSharp.LanguageVersion.CSharp13),
+            path: "Program.cs");
+        var comp = Microsoft.CodeAnalysis.CSharp.CSharpCompilation.Create(
+            "FlatTopLevel",
+            [tree],
+            baseComp.References,
+            new Microsoft.CodeAnalysis.CSharp.CSharpCompilationOptions(Microsoft.CodeAnalysis.OutputKind.ConsoleApplication));
+
+        comp.GetDiagnostics().Where(d => d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error).Should().BeEmpty();
+
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var diagnostics = await comp
+            .WithAnalyzers([new OpenSpecification.Analyzers.SpecificationAnalyzer()])
+            .GetAnalyzerDiagnosticsAsync();
+        sw.Stop();
+
+        diagnostics.Where(d => d.Id.StartsWith("OSPEC", StringComparison.Ordinal)).Should().BeEmpty();
+        sw.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(15));
     }
 }

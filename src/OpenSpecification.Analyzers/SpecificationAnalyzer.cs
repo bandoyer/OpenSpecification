@@ -54,7 +54,14 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
 
             var analysis = new CompilationAnalysis(start.Compilation, symbols);
             start.RegisterSymbolAction(analysis.AnalyzeType, SymbolKind.NamedType);
-            start.RegisterOperationAction(analysis.AnalyzeInvocation, OperationKind.Invocation);
+            start.RegisterOperationBlockStartAction(blockStart =>
+            {
+                var blocks = blockStart.OperationBlocks;
+                BodyLocalState? bodyLocals = null;
+                blockStart.RegisterOperationAction(
+                    operationContext => analysis.AnalyzeInvocation(operationContext, blocks, ref bodyLocals),
+                    OperationKind.Invocation);
+            });
         });
     }
 
@@ -73,6 +80,119 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
         EntityPaging = Skip | Take,
         ProjectionPaging = ProjectedSkip | ProjectedTake | GroupSkip | GroupTake,
         Paging = EntityPaging | ProjectionPaging,
+    }
+
+    // Per-executable-body local variable table built lazily on the first triggering execution call in a single O(N)
+    // walk of the body's IOperation blocks, giving O(1) single-assignment lookup for every subsequent call in the body.
+    internal sealed class BodyLocalState
+    {
+        private readonly Dictionary<ILocalSymbol, IOperation> _initializers;
+        private readonly HashSet<ILocalSymbol> _writtenLocals;
+
+        private BodyLocalState(Dictionary<ILocalSymbol, IOperation> initializers, HashSet<ILocalSymbol> writtenLocals)
+        {
+            _initializers = initializers;
+            _writtenLocals = writtenLocals;
+        }
+
+        public IOperation? TryGetSingleAssignmentInitializer(ILocalSymbol local)
+            => !_writtenLocals.Contains(local) && _initializers.TryGetValue(local, out var initializer)
+                ? initializer
+                : null;
+
+        public static BodyLocalState Analyze(ImmutableArray<IOperation> blocks)
+        {
+            var initializers = new Dictionary<ILocalSymbol, IOperation>(SymbolEqualityComparer.Default);
+            var writtenLocals = new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default);
+
+            foreach (var block in blocks)
+            {
+                foreach (var operation in block.DescendantsAndSelf())
+                {
+                    if (operation is IVariableDeclaratorOperation declarator)
+                    {
+                        if (!declarator.Symbol.IsRef)
+                        {
+                            var init = declarator.Initializer?.Value
+                                ?? (declarator.Parent is IVariableDeclarationOperation decl ? decl.Initializer?.Value : null);
+                            if (init is not null)
+                            {
+                                initializers[declarator.Symbol] = Root.Strip(init);
+                            }
+                        }
+                    }
+                    else if (operation is ILocalReferenceOperation reference && IsMutableUse(reference))
+                    {
+                        writtenLocals.Add(reference.Local);
+                    }
+                }
+            }
+
+            return new BodyLocalState(initializers, writtenLocals);
+        }
+
+        private static bool IsMutableUse(ILocalReferenceOperation reference)
+        {
+            IOperation current = reference;
+            while (true)
+            {
+                var parent = current.Parent;
+                if (parent is ITupleOperation or IConditionalOperation { IsRef: true })
+                {
+                    current = parent;
+                    continue;
+                }
+
+                if (UnwrapParentheses(current.Syntax.Parent) is RefExpressionSyntax)
+                {
+                    return parent is not IVariableInitializerOperation
+                    {
+                        Parent: IVariableDeclaratorOperation { Symbol: { IsRef: true, RefKind: RefKind.RefReadOnly } }
+                    };
+                }
+
+                if (parent is IConversionOperation conversion
+                    && (conversion.Parent is ITupleOperation
+                        || (conversion.Parent is IAssignmentOperation convAssign && ReferenceEquals(convAssign.Target, conversion))))
+                {
+                    current = conversion;
+                    continue;
+                }
+
+                switch (parent)
+                {
+                    case IAssignmentOperation assignment when ReferenceEquals(assignment.Target, current):
+                    case ISimpleAssignmentOperation { IsRef: true }:
+                    case IIncrementOrDecrementOperation:
+                    case IAddressOfOperation:
+                    case IInvalidOperation:
+                        return true;
+                    case IArgumentOperation argument:
+                        return argument.Parameter?.RefKind is RefKind.Ref or RefKind.Out
+                            || (argument.Parameter is null
+                                && argument.Syntax is ArgumentSyntax { RefKindKeyword.RawKind: (int)SyntaxKind.RefKeyword or (int)SyntaxKind.OutKeyword });
+                    case IDynamicInvocationOperation or IDynamicObjectCreationOperation or IDynamicIndexerAccessOperation:
+                        return UnwrapParentheses(current.Syntax.Parent) is ArgumentSyntax
+                        {
+                            RefKindKeyword.RawKind: (int)SyntaxKind.RefKeyword or (int)SyntaxKind.OutKeyword
+                        };
+                    case IVariableInitializerOperation { Parent: IVariableDeclaratorOperation { Symbol: { IsRef: true, RefKind: not RefKind.RefReadOnly } } }:
+                        return true;
+                    default:
+                        return false;
+                }
+            }
+        }
+
+        private static SyntaxNode? UnwrapParentheses(SyntaxNode? node)
+        {
+            while (node is ParenthesizedExpressionSyntax)
+            {
+                node = node.Parent;
+            }
+
+            return node;
+        }
     }
 
     internal sealed class CompilationAnalysis
@@ -120,7 +240,10 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
             }
         }
 
-        public void AnalyzeInvocation(OperationAnalysisContext context)
+        public void AnalyzeInvocation(
+            OperationAnalysisContext context,
+            ImmutableArray<IOperation> operationBlocks,
+            ref BodyLocalState? bodyLocals)
         {
             var invocation = (IInvocationOperation)context.Operation;
             if (_symbols.IsSpecificationFor(invocation.TargetMethod))
@@ -129,7 +252,7 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
                 return;
             }
 
-            AnalyzeExecution(invocation, context.ReportDiagnostic);
+            AnalyzeExecution(invocation, context.ReportDiagnostic, operationBlocks, ref bodyLocals);
         }
 
         // OSPEC001, 002, 005 and 006 for a Specification.For lambda.
@@ -460,8 +583,9 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
         }
 
         // Resolves the base constructor C# implicitly invokes for a 0-argument base() call in the declaring type's
-        // accessibility context (including private base constructors accessible to nested derived types, optional
-        // parameters, and params constructors).
+        // accessibility context, applying C# 13 [OverloadResolutionPriority] first and then C#'s 0-argument betterness
+        // tiers: exact parameterless -> all optional -> expanded params without omitted optionals -> expanded params
+        // with omitted optionals.
         private IMethodSymbol? DefaultBaseConstructor(INamedTypeSymbol derivedType, INamedTypeSymbol? baseType)
         {
             if (baseType is null)
@@ -469,11 +593,10 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
                 return null;
             }
 
-            IMethodSymbol? exact = null;
-            IMethodSymbol? optional = null;
-            var optionalCount = 0;
-            IMethodSymbol? expandedParams = null;
-            var expandedParamsCount = 0;
+            var bestPriority = int.MinValue;
+            var bestTier = int.MaxValue;
+            IMethodSymbol? winner = null;
+            var winnerCount = 0;
 
             foreach (var candidate in baseType.InstanceConstructors)
             {
@@ -482,48 +605,110 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
                     continue;
                 }
 
-                if (candidate.Parameters.IsEmpty)
+                var tier = ZeroArgConstructorTier(candidate);
+                if (tier < 0)
                 {
-                    exact = candidate;
-                    break;
+                    continue;
                 }
 
-                if (candidate.Parameters.All(static p => p.IsOptional))
+                var priority = OverloadResolutionPriority(candidate);
+                if (priority > bestPriority || (priority == bestPriority && tier < bestTier))
                 {
-                    optional = candidate;
-                    optionalCount++;
+                    bestPriority = priority;
+                    bestTier = tier;
+                    winner = candidate;
+                    winnerCount = 1;
                 }
-                else if (candidate.Parameters.Length > 0
-                    && candidate.Parameters[candidate.Parameters.Length - 1].IsParams
-                    && candidate.Parameters.Take(candidate.Parameters.Length - 1).All(static p => p.IsOptional))
+                else if (priority == bestPriority && tier == bestTier)
                 {
-                    expandedParams = candidate;
-                    expandedParamsCount++;
+                    winnerCount++;
                 }
             }
 
-            if (exact is not null)
+            return winnerCount == 1 ? winner : null;
+        }
+
+        private static int ZeroArgConstructorTier(IMethodSymbol candidate)
+        {
+            var parameters = candidate.Parameters;
+            if (parameters.IsEmpty)
             {
-                return exact;
+                return 0;
             }
 
-            if (optionalCount == 1)
+            if (parameters.All(static p => p.IsOptional))
             {
-                return optional;
+                return 1;
             }
 
-            if (optionalCount == 0 && expandedParamsCount == 1)
+            var last = parameters[parameters.Length - 1];
+            if (!last.IsParams)
             {
-                return expandedParams;
+                return -1;
             }
 
-            return null;
+            if (parameters.Length == 1)
+            {
+                return 2;
+            }
+
+            for (var i = 0; i < parameters.Length - 1; i++)
+            {
+                if (!parameters[i].IsOptional)
+                {
+                    return -1;
+                }
+            }
+
+            return 3;
+        }
+
+        private static int OverloadResolutionPriority(IMethodSymbol method)
+        {
+            foreach (var attribute in method.GetAttributes())
+            {
+                if (attribute.AttributeClass is
+                    {
+                        Name: "OverloadResolutionPriorityAttribute",
+                        ContainingNamespace:
+                        {
+                            Name: "CompilerServices",
+                            ContainingNamespace:
+                            {
+                                Name: "Runtime",
+                                ContainingNamespace:
+                                {
+                                    Name: "System",
+                                    ContainingNamespace.IsGlobalNamespace: true,
+                                },
+                            },
+                        },
+                    }
+                    && attribute.ConstructorArguments.Length == 1
+                    && attribute.ConstructorArguments[0].Value is int priority)
+                {
+                    return priority;
+                }
+            }
+
+            return 0;
         }
 
         // OSPEC003 and 004: a specification whose own code sets a trap, passed to a method that springs it. The
-        // specification counts when the argument creates it, is a Specification.For call, or has a class type of the
-        // user's own; an ISpecification<T> variable or a type from another assembly never does.
+        // specification counts when the argument creates it, is a Specification.For call, is a single-assignment local
+        // initialized from either, or has a class type of the user's own; an ISpecification<T> parameter, reassigned
+        // local, or type from another assembly never does.
         internal void AnalyzeExecution(IInvocationOperation invocation, Action<Diagnostic> report)
+        {
+            BodyLocalState? bodyLocals = null;
+            AnalyzeExecution(invocation, report, default, ref bodyLocals);
+        }
+
+        private void AnalyzeExecution(
+            IInvocationOperation invocation,
+            Action<Diagnostic> report,
+            ImmutableArray<IOperation> operationBlocks,
+            ref BodyLocalState? bodyLocals)
         {
             var method = invocation.TargetMethod.Name;
             var paged = PagedMethods.Contains(method);
@@ -546,6 +731,8 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
                         projectionList,
                         argument.Value,
                         _symbols.IsProjectionParameter(argument.Parameter),
+                        operationBlocks,
+                        ref bodyLocals,
                         report);
                 }
             }
@@ -563,6 +750,8 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
                     projectionList,
                     instance,
                     isProjectionCall,
+                    operationBlocks,
+                    ref bodyLocals,
                     report);
             }
         }
@@ -575,9 +764,18 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
             bool projectionList,
             IOperation value,
             bool isProjectionParameter,
+            ImmutableArray<IOperation> operationBlocks,
+            ref BodyLocalState? bodyLocals,
             Action<Diagnostic> report)
         {
-            if (TrapsOf(value) is not { } found || found.Traps == Traps.None)
+            // Short-circuit before resolving locals or traps when this overload can never emit OSPEC003 or OSPEC004
+            // (for example, entity ListAsync / ToListAsync / ToEnumerableAsync).
+            if (!paged && !rejectsPostProcessing && !(projectionList && isProjectionParameter))
+            {
+                return;
+            }
+
+            if (TrapsOf(value, operationBlocks, ref bodyLocals) is not { } found || found.Traps == Traps.None)
             {
                 return;
             }
@@ -601,10 +799,14 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
             }
         }
 
-        private (Traps Traps, string Name)? TrapsOf(IOperation value)
+        private (Traps Traps, string Name)? TrapsOf(
+            IOperation value,
+            ImmutableArray<IOperation> operationBlocks,
+            ref BodyLocalState? bodyLocals)
         {
             value = Root.Strip(value);
-            if (value is ILocalReferenceOperation localRef && ResolveSingleAssignmentLocal(localRef) is { } init)
+            if (value is ILocalReferenceOperation localRef
+                && ResolveSingleAssignmentLocal(localRef, operationBlocks, ref bodyLocals) is { } init)
             {
                 switch (init)
                 {
@@ -632,157 +834,40 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
             }
         }
 
-        // Resolves a single-assignment local variable initialized at its declaration within the same executable body,
-        // using Roslyn's DeclaringSyntaxReferences and SemanticModel.AnalyzeDataFlow so ref conditionals, dynamic
-        // ref/out arguments, switch-section writes, and lambda captures are handled by the compiler's own analysis.
-        private IOperation? ResolveSingleAssignmentLocal(ILocalReferenceOperation localRef)
+        // Resolves a single-assignment local variable initialized at its declaration within the enclosing executable
+        // body in O(1) after a single O(N) pass over that body's IOperation blocks.
+        private static IOperation? ResolveSingleAssignmentLocal(
+            ILocalReferenceOperation localRef,
+            ImmutableArray<IOperation> operationBlocks,
+            ref BodyLocalState? bodyLocals)
         {
             var local = localRef.Local;
-            if (local.IsRef
-                || local.DeclaringSyntaxReferences.Length != 1
-                || local.DeclaringSyntaxReferences[0].GetSyntax() is not VariableDeclaratorSyntax declaratorSyntax
-                || ModelFor(declaratorSyntax.SyntaxTree) is not { } model
-                || model.GetOperation(declaratorSyntax) is not IVariableDeclaratorOperation declarator)
+            if (local.IsRef)
             {
                 return null;
             }
 
-            var initializer = declarator.Initializer?.Value
-                ?? (declarator.Parent is IVariableDeclarationOperation declaration ? declaration.Initializer?.Value : null);
-            if (initializer is null)
+            var state = System.Threading.Volatile.Read(ref bodyLocals);
+            if (state is null)
             {
-                return null;
-            }
-
-            if (declaratorSyntax.Parent is not VariableDeclarationSyntax variableDecl
-                || IsWrittenAfterDeclaration(model, local, declaratorSyntax, variableDecl))
-            {
-                return null;
-            }
-
-            return Root.Strip(initializer);
-        }
-
-        private static bool IsWrittenAfterDeclaration(
-            SemanticModel model,
-            ILocalSymbol local,
-            VariableDeclaratorSyntax declarator,
-            VariableDeclarationSyntax variableDecl)
-        {
-            // Any later declarator in the same declaration statement could write to `local` (e.g. `var a = ..., b = (a = ...)`).
-            var seenSelf = false;
-            foreach (var sibling in variableDecl.Variables)
-            {
-                if (!seenSelf)
+                var blocks = operationBlocks;
+                if (blocks.IsDefaultOrEmpty)
                 {
-                    if (sibling == declarator)
+                    var root = (IOperation)localRef;
+                    while (root.Parent is not null)
                     {
-                        seenSelf = true;
+                        root = root.Parent;
                     }
 
-                    continue;
+                    blocks = [root];
                 }
 
-                if (sibling.Initializer?.Value is { } expr && IsWrittenOrFailed(model.AnalyzeDataFlow(expr), local))
-                {
-                    return true;
-                }
+                var computed = BodyLocalState.Analyze(blocks);
+                state = System.Threading.Interlocked.CompareExchange(ref bodyLocals, computed, null) ?? computed;
             }
 
-            switch (variableDecl.Parent)
-            {
-                case LocalDeclarationStatementSyntax localDeclStmt:
-                    return IsWrittenInEnclosingStatements(model, local, localDeclStmt);
-                case UsingStatementSyntax usingStmt:
-                    return IsWrittenOrFailed(model.AnalyzeDataFlow(usingStmt.Statement), local);
-                case ForStatementSyntax forStmt:
-                    if (forStmt.Condition is { } cond && IsWrittenOrFailed(model.AnalyzeDataFlow(cond), local))
-                    {
-                        return true;
-                    }
-
-                    foreach (var inc in forStmt.Incrementors)
-                    {
-                        if (IsWrittenOrFailed(model.AnalyzeDataFlow(inc), local))
-                        {
-                            return true;
-                        }
-                    }
-
-                    return IsWrittenOrFailed(model.AnalyzeDataFlow(forStmt.Statement), local);
-                default:
-                    return true;
-            }
+            return state.TryGetSingleAssignmentInitializer(local);
         }
-
-        private static bool IsWrittenInEnclosingStatements(SemanticModel model, ILocalSymbol local, LocalDeclarationStatementSyntax localDeclStmt)
-        {
-            switch (localDeclStmt.Parent)
-            {
-                case BlockSyntax block:
-                    return IsWrittenInStatementListExcluding(model, local, block.Statements, localDeclStmt);
-                case SwitchSectionSyntax { Parent: SwitchStatementSyntax switchStmt } ownSection:
-                    foreach (var section in switchStmt.Sections)
-                    {
-                        if (section == ownSection)
-                        {
-                            if (IsWrittenInStatementListExcluding(model, local, section.Statements, localDeclStmt))
-                            {
-                                return true;
-                            }
-                        }
-                        else if (section.Statements.Count > 0
-                            && IsWrittenOrFailed(model.AnalyzeDataFlow(section.Statements[0], section.Statements[section.Statements.Count - 1]), local))
-                        {
-                            return true;
-                        }
-                    }
-
-                    return false;
-                case GlobalStatementSyntax { Parent: CompilationUnitSyntax unit } ownGlobal:
-                    foreach (var member in unit.Members)
-                    {
-                        if (member is GlobalStatementSyntax globalStmt && globalStmt != ownGlobal
-                            && IsWrittenOrFailed(model.AnalyzeDataFlow(globalStmt.Statement), local))
-                        {
-                            return true;
-                        }
-                    }
-
-                    return false;
-                default:
-                    return true;
-            }
-        }
-
-        private static bool IsWrittenInStatementListExcluding(
-            SemanticModel model,
-            ILocalSymbol local,
-            SyntaxList<StatementSyntax> statements,
-            StatementSyntax excluded)
-        {
-            var index = statements.IndexOf(excluded);
-            if (index < 0)
-            {
-                return true;
-            }
-
-            if (index > 0 && IsWrittenOrFailed(model.AnalyzeDataFlow(statements[0], statements[index - 1]), local))
-            {
-                return true;
-            }
-
-            if (index + 1 < statements.Count
-                && IsWrittenOrFailed(model.AnalyzeDataFlow(statements[index + 1], statements[statements.Count - 1]), local))
-            {
-                return true;
-            }
-
-            return false;
-        }
-
-        private static bool IsWrittenOrFailed(DataFlowAnalysis? flow, ILocalSymbol local)
-            => flow is null || !flow.Succeeded || flow.WrittenInside.Contains(local, SymbolEqualityComparer.Default);
 
         // What every constructor of the type sets, or what its base sets. A trap one constructor sets and another
         // doesn't is no trap for a value of that type.
