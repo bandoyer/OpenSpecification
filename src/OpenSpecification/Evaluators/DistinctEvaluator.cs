@@ -1,5 +1,3 @@
-using System.Collections.Concurrent;
-
 namespace OpenSpecification;
 
 /// <summary>
@@ -8,8 +6,6 @@ namespace OpenSpecification;
 /// </summary>
 public class DistinctEvaluator : IEvaluator, IInMemoryEvaluator
 {
-    private static readonly ConcurrentDictionary<Type, bool> _projectionTypes = new();
-
     /// <summary>
     /// Gets the singleton instance of the <see cref="DistinctEvaluator"/> class.
     /// </summary>
@@ -32,14 +28,5 @@ public class DistinctEvaluator : IEvaluator, IInMemoryEvaluator
         => specification.IsDistinct;
 
     private static bool ShouldApplyEntityDistinct<T>(ISpecification<T> specification)
-    {
-        if (specification is Specification<T> spec)
-        {
-            return specification.IsDistinct && !spec.IsProjection;
-        }
-
-        return specification.IsDistinct
-            && !_projectionTypes.GetOrAdd(specification.GetType(), static type =>
-                type.GetInterfaces().Any(static i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(ISpecification<,>)));
-    }
+        => specification.IsDistinct && !ProjectionTypeCache<T>.IsProjection(specification);
 }

@@ -183,6 +183,119 @@ public class InMemoryRepositoryReadTests
     }
 
     [Fact]
+    public async Task GroupedCountAnyAndPagedListAsync_HandleDistinctHavingSkipTakeEmptyAndRepeatedCalls()
+    {
+        // Add a third country with 2 cities so Albania (2) and Sweden (2) collide when projecting g.Count().
+        var cities = Cities();
+        cities.Add(new() { Id = 6, Name = "Stockholm", Country = "Sweden", Population = 980 });
+        cities.Add(new() { Id = 7, Name = "Gothenburg", Country = "Sweden", Population = 590 });
+        var repo = new InMemoryRepository<City>(cities);
+        var emptyRepo = new InMemoryRepository<City>();
+        var filter = new PagingFilter { Page = 1, PageSize = 10 };
+
+        var allGroups = Specification.For<City, string>(q => q.GroupBy(c => c.Country).Select(g => g.Key));
+        var multiHaving = Specification.For<City, string>(q =>
+            q.GroupBy(c => c.Country)
+             .Having(g => g.Count() >= 2)
+             .Having(g => g.Sum(c => c.Population) >= 1000)
+             .Select(g => g.Key));
+        var noneHaving = Specification.For<City, string>(q =>
+            q.GroupBy(c => c.Country)
+             .Having(g => g.Count() > 10)
+             .Select(g => g.Key));
+        var distinctCounts = Specification.For<City, int>(q =>
+            q.GroupBy(c => c.Country)
+             .Select(g => g.Count())
+             .Distinct());
+        var distinctHavingCounts = Specification.For<City, int>(q =>
+            q.GroupBy(c => c.Country)
+             .Having(g => g.Count() == 2)
+             .Select(g => g.Count())
+             .Distinct());
+        var pagedGroups = Specification.For<City, string>(q =>
+            q.GroupBy(c => c.Country)
+             .OrderBy(g => g.Key)
+             .Select(g => g.Key)
+             .Skip(1)
+             .Take(1));
+
+        // Repeat twice to exercise cached compiled delegates across calls.
+        for (var i = 0; i < 2; i++)
+        {
+            (await repo.CountAsync(allGroups)).Should().Be(3);
+            (await repo.AnyAsync(allGroups)).Should().BeTrue();
+            (await repo.PagedListAsync(allGroups, filter)).Pagination.TotalItems.Should().Be(3);
+
+            // Norway sum=1200, Sweden sum=1570, Albania sum=800 -> 2 surviving groups.
+            (await repo.CountAsync(multiHaving)).Should().Be(2);
+            (await repo.AnyAsync(multiHaving)).Should().BeTrue();
+            (await repo.PagedListAsync(multiHaving, filter)).Pagination.TotalItems.Should().Be(2);
+
+            (await repo.CountAsync(noneHaving)).Should().Be(0);
+            (await repo.AnyAsync(noneHaving)).Should().BeFalse();
+            (await repo.PagedListAsync(noneHaving, filter)).Pagination.TotalItems.Should().Be(0);
+
+            // Group counts are Norway=3, Albania=2, Sweden=2 -> 2 distinct projected counts.
+            (await repo.CountAsync(distinctCounts)).Should().Be(2);
+            (await repo.AnyAsync(distinctCounts)).Should().BeTrue();
+            (await repo.PagedListAsync(distinctCounts, filter)).Pagination.TotalItems.Should().Be(2);
+
+            // Albania=2 and Sweden=2 both project to 2 -> 1 distinct projected value.
+            (await repo.CountAsync(distinctHavingCounts)).Should().Be(1);
+            (await repo.AnyAsync(distinctHavingCounts)).Should().BeTrue();
+            (await repo.PagedListAsync(distinctHavingCounts, filter)).Pagination.TotalItems.Should().Be(1);
+
+            // Group Skip/Take are ignored by CountAsync and AnyAsync.
+            (await repo.CountAsync(pagedGroups)).Should().Be(3);
+            (await repo.AnyAsync(pagedGroups)).Should().BeTrue();
+
+            // Empty repository returns 0 / false.
+            (await emptyRepo.CountAsync(allGroups)).Should().Be(0);
+            (await emptyRepo.AnyAsync(allGroups)).Should().BeFalse();
+            (await emptyRepo.CountAsync(distinctCounts)).Should().Be(0);
+            (await emptyRepo.AnyAsync(distinctCounts)).Should().BeFalse();
+            (await emptyRepo.PagedListAsync(distinctCounts, filter)).Pagination.TotalItems.Should().Be(0);
+        }
+    }
+
+    [Fact]
+    public async Task GroupedCountAndAnyAsync_DontRunResultSelectorForNonDistinctCountOrAny()
+    {
+        var throws = Specification.For<City, int>(q =>
+            q.GroupBy(c => c.Country)
+             .Having(g => g.Count() >= 2)
+             .Select(g => 10 / (g.Count() - g.Count())));
+        var distinctThrows = Specification.For<City, int>(q =>
+            q.GroupBy(c => c.Country)
+             .Select(g => 10 / (g.Count() - g.Count()))
+             .Distinct());
+
+        (await Repository.CountAsync(throws)).Should().Be(2);
+        (await Repository.AnyAsync(throws)).Should().BeTrue();
+        (await Repository.AnyAsync(distinctThrows)).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task GroupedCountAndAnyAsync_FailFastOnInvalidGroupedSpecifications()
+    {
+        var missingSelect = new Specification<City, string>();
+        missingSelect.Query.GroupBy(c => c.Country);
+
+        var entityOrderGroup = new Specification<City, string>();
+        entityOrderGroup.Query.OrderBy(c => c.Id);
+        entityOrderGroup.Query.GroupBy(c => c.Country).Select(g => g.Key);
+
+        var entitySkipGroup = new Specification<City, string>();
+        entitySkipGroup.Query.Skip(1);
+        entitySkipGroup.Query.GroupBy(c => c.Country).Select(g => g.Key);
+
+        await FluentActions.Awaiting(() => Repository.CountAsync(missingSelect)).Should().ThrowAsync<SelectorNotFoundException>();
+        await FluentActions.Awaiting(() => Repository.AnyAsync(missingSelect)).Should().ThrowAsync<SelectorNotFoundException>();
+        await FluentActions.Awaiting(() => Repository.CountAsync(entityOrderGroup)).Should().ThrowAsync<NotSupportedException>();
+        await FluentActions.Awaiting(() => Repository.AnyAsync(entitySkipGroup)).Should().ThrowAsync<NotSupportedException>();
+    }
+
+    [Fact]
     public async Task PagedListAsync_ReturnsTheRequestedPage_WithItsDetails()
     {
         var spec = new Specification<City>();
