@@ -121,6 +121,28 @@ public class OrderEvaluatorTests
     }
 
     [Fact]
+    public void HonorsExplicitlyReimplementedOrderExpressions_GivenTwoOrMoreBaseOrderClauses()
+    {
+        List<Customer> input = [new(1, "a"), new(2, "b"), new(3, "c")];
+        List<Customer> expected = [new(3, "c"), new(2, "b"), new(1, "a")];
+
+        var spec = new ReimplementedOrderWithBaseChainSpec();
+
+        Assert(spec, input, expected);
+    }
+
+    private sealed class ReimplementedOrderWithBaseChainSpec : Specification<Customer>, ISpecification<Customer>
+    {
+        public ReimplementedOrderWithBaseChainSpec()
+        {
+            Query.OrderBy(x => x.Id).ThenBy(x => x.Name);
+        }
+
+        IEnumerable<OrderExpressionInfo<Customer>> ISpecification<Customer>.OrderExpressions =>
+            [OrderExpressionInfo<Customer>.Create(x => x.Id, OrderTypeEnum.OrderByDescending)];
+    }
+
+    [Fact]
     public void OrdersItems_GivenOrderByThenBy()
     {
         List<Customer> input = [new(3, "c"), new(1, "b"), new(1, "a")];

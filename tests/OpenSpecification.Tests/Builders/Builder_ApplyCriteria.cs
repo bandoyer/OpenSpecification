@@ -327,6 +327,50 @@ public class Builder_ApplyCriteria
         }
     }
 
+    [Fact]
+    public void SnapshotsAliasedWhereViews_AndStaysAtomicWhenFallbackWhereThrows()
+    {
+        var target = new Specification<Customer>();
+        target.Query.Where(x => x.Age >= 18).Where(x => x.Id > 0);
+
+        var customView = Substitute.For<ISpecification<Customer>>();
+        customView.WhereExpressions.Returns(_ => target.WhereExpressions);
+        customView.SearchCriterias.Returns(_ => target.SearchCriterias);
+
+        target.Query.ApplyCriteria(customView);
+        target.WhereExpressions.Should().HaveCount(4);
+
+        var subclassView = new ExplicitWhereViewSubclass(target);
+        subclassView.Query.Where(x => x.FirstName == "a");
+
+        target.Query.ApplyCriteria(subclassView);
+        target.WhereExpressions.Should().HaveCount(8);
+
+        var throwingCustom = Substitute.For<ISpecification<Customer>>();
+        throwingCustom.WhereExpressions.Returns(ThrowingWheres());
+        throwingCustom.SearchCriterias.Returns([new SearchExpressionInfo<Customer>(x => x.FirstName, "%a%", 1)]);
+
+        var atomicTarget = new Specification<Customer>();
+        atomicTarget.Query.Where(x => x.Id > 0);
+
+        FluentActions.Invoking(() => atomicTarget.Query.ApplyCriteria(throwingCustom))
+            .Should().Throw<NotSupportedException>();
+        atomicTarget.WhereExpressions.Should().ContainSingle();
+        atomicTarget.SearchCriterias.Should().BeEmpty();
+
+        static IEnumerable<WhereExpressionInfo<Customer>> ThrowingWheres()
+        {
+            yield return new WhereExpressionInfo<Customer>(x => x.Age > 1);
+            throw new NotSupportedException("boom");
+        }
+    }
+
+    private sealed class ExplicitWhereViewSubclass(Specification<Customer> target) : Specification<Customer>, ISpecification<Customer>
+    {
+        IEnumerable<WhereExpressionInfo<Customer>> ISpecification<Customer>.WhereExpressions
+            => target.WhereExpressions.Where(_ => true);
+    }
+
     private sealed class ExplicitCriteriaSubclass : Specification<Customer>, ISpecification<Customer>
     {
         private readonly IEnumerable<WhereExpressionInfo<Customer>> _wheres;

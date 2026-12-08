@@ -221,20 +221,14 @@ public static partial class SpecificationBuilderExtensions
             return;
         }
 
-        if (ReferenceEquals(specification, target))
+        // Snapshot custom or explicitly re-implemented WhereExpressions before mutating target so
+        // views over target.WhereExpressions don't throw Collection was modified and throwing enumerators stay atomic.
+        var snapshot = fallbackWhere!.GetType() == typeof(WhereExpressionInfo<T>[])
+            ? (WhereExpressionInfo<T>[])fallbackWhere
+            : fallbackWhere.ToArray();
+        for (var i = 0; i < snapshot.Length; i++)
         {
-            var snapshot = fallbackWhere!.ToArray();
-            for (var i = 0; i < snapshot.Length; i++)
-            {
-                target.Add(snapshot[i]);
-            }
-
-            return;
-        }
-
-        foreach (var whereExpression in fallbackWhere!)
-        {
-            target.Add(whereExpression);
+            target.Add(snapshot[i]);
         }
     }
 

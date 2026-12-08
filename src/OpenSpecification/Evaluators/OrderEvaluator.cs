@@ -18,6 +18,7 @@ public class OrderEvaluator : IEvaluator, IInMemoryEvaluator
     /// <inheritdoc/>
     public IQueryable<T> GetQuery<T>(IQueryable<T> query, ISpecification<T> specification) where T : class
     {
+        IEnumerable<OrderExpressionInfo<T>> orderExpressions;
         if (specification is Specification<T> spec)
         {
             if (spec.OneOrManyOrderExpressions.IsEmpty) return query;
@@ -28,19 +29,25 @@ public class OrderEvaluator : IEvaluator, IInMemoryEvaluator
                     : query;
             }
 
-            IOrderedQueryable<T>? orderedListQuery = null;
-            var listChainCount = 0;
-            foreach (var listOrderExpression in spec.OneOrManyOrderExpressions.List)
+            if (spec.IsExactBuiltInType)
             {
-                ApplyOrderStep(query, ref orderedListQuery, ref listChainCount, listOrderExpression, specification);
+                return ApplyOrderList(query, spec.OneOrManyOrderExpressions.List, specification);
             }
 
-            return orderedListQuery ?? query;
+            orderExpressions = specification.OrderExpressions;
+            if (ReferenceEquals(orderExpressions, spec.OrderExpressions))
+            {
+                return ApplyOrderList(query, spec.OneOrManyOrderExpressions.List, specification);
+            }
+        }
+        else
+        {
+            orderExpressions = specification.OrderExpressions;
         }
 
         IOrderedQueryable<T>? orderedQuery = null;
         var chainCount = 0;
-        foreach (var orderExpression in specification.OrderExpressions)
+        foreach (var orderExpression in orderExpressions)
         {
             ApplyOrderStep(query, ref orderedQuery, ref chainCount, orderExpression, specification);
         }
@@ -51,6 +58,7 @@ public class OrderEvaluator : IEvaluator, IInMemoryEvaluator
     /// <inheritdoc/>
     public IEnumerable<T> Evaluate<T>(IEnumerable<T> query, ISpecification<T> specification)
     {
+        IEnumerable<OrderExpressionInfo<T>> orderExpressions;
         if (specification is Specification<T> spec)
         {
             if (spec.OneOrManyOrderExpressions.IsEmpty) return query;
@@ -61,19 +69,55 @@ public class OrderEvaluator : IEvaluator, IInMemoryEvaluator
                     : query;
             }
 
-            IOrderedEnumerable<T>? orderedListQuery = null;
-            var listChainCount = 0;
-            foreach (var listOrderExpression in spec.OneOrManyOrderExpressions.List)
+            if (spec.IsExactBuiltInType)
             {
-                ApplyOrderStep(query, ref orderedListQuery, ref listChainCount, listOrderExpression, specification);
+                return ApplyOrderList(query, spec.OneOrManyOrderExpressions.List, specification);
             }
 
-            return orderedListQuery ?? query;
+            orderExpressions = specification.OrderExpressions;
+            if (ReferenceEquals(orderExpressions, spec.OrderExpressions))
+            {
+                return ApplyOrderList(query, spec.OneOrManyOrderExpressions.List, specification);
+            }
+        }
+        else
+        {
+            orderExpressions = specification.OrderExpressions;
         }
 
         IOrderedEnumerable<T>? orderedQuery = null;
         var chainCount = 0;
-        foreach (var orderExpression in specification.OrderExpressions)
+        foreach (var orderExpression in orderExpressions)
+        {
+            ApplyOrderStep(query, ref orderedQuery, ref chainCount, orderExpression, specification);
+        }
+
+        return orderedQuery ?? query;
+    }
+
+    private static IQueryable<T> ApplyOrderList<T>(
+        IQueryable<T> query,
+        List<OrderExpressionInfo<T>> orderExpressions,
+        ISpecification<T> specification)
+    {
+        IOrderedQueryable<T>? orderedQuery = null;
+        var chainCount = 0;
+        foreach (var orderExpression in orderExpressions)
+        {
+            ApplyOrderStep(query, ref orderedQuery, ref chainCount, orderExpression, specification);
+        }
+
+        return orderedQuery ?? query;
+    }
+
+    private static IEnumerable<T> ApplyOrderList<T>(
+        IEnumerable<T> query,
+        List<OrderExpressionInfo<T>> orderExpressions,
+        ISpecification<T> specification)
+    {
+        IOrderedEnumerable<T>? orderedQuery = null;
+        var chainCount = 0;
+        foreach (var orderExpression in orderExpressions)
         {
             ApplyOrderStep(query, ref orderedQuery, ref chainCount, orderExpression, specification);
         }

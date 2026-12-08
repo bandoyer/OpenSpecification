@@ -32,8 +32,9 @@ public class IgnoreQueryFiltersEvaluator : IEvaluator
                 return query.IgnoreQueryFilters((IReadOnlyCollection<string>)filterKeys);
             }
 
-            if (filterKeys is List<string> list)
+            if (filterKeys.GetType() == typeof(List<string>))
             {
+                var list = (List<string>)filterKeys;
                 if (list.Count == 0)
                 {
                     return query;

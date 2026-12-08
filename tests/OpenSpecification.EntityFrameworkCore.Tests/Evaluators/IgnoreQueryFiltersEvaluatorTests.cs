@@ -249,6 +249,10 @@ public class IgnoreQueryFiltersEvaluatorTests(TestFactory factory) : Integration
         FluentActions.Invoking(() => _evaluator.GetQuery(namedContext.Entities, badListSpec))
             .Should().Throw<ArgumentException>().WithParameterName("specification");
 
+        var listSubtypeSpec = new DerivedExplicitNamedSpec(new WhitespaceEnumeratorList { "SoftDelete" });
+        FluentActions.Invoking(() => _evaluator.GetQuery(namedContext.Entities, listSubtypeSpec))
+            .Should().Throw<ArgumentException>().WithParameterName("specification");
+
         static IEnumerable<string> YieldKeys()
         {
             yield return "SoftDelete";
@@ -330,5 +334,13 @@ public class IgnoreQueryFiltersEvaluatorTests(TestFactory factory) : Integration
         }
 
         IEnumerable<string> ISpecification<FilteredEntity>.IgnoredQueryFilters => _keys;
+    }
+
+    private sealed class WhitespaceEnumeratorList : List<string>, IEnumerable<string>
+    {
+        IEnumerator<string> IEnumerable<string>.GetEnumerator()
+        {
+            yield return " ";
+        }
     }
 }
