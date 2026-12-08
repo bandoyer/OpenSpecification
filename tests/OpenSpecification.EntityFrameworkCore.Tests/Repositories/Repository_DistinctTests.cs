@@ -228,7 +228,7 @@ public class Repository_DistinctTests(TestFactory factory) : IntegrationTest(fac
     {
         var repo = new Repository<Country>(DbContext);
         var spec = new Specification<Country, string?>();
-        spec.Query.Distinct().Take(2).Select(x => x.Name);
+        spec.Query.Select(x => x.Name).Distinct().Take(2);
 
         var action = () => repo.PagedListAsync(spec, new PagingFilter { Page = 1, PageSize = 2 });
 

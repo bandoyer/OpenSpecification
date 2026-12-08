@@ -304,7 +304,7 @@ static class DistinctDriver
         var tenantPage1 = await alphaOnlyRepo.PagedListAsync(spec, new PagingFilter { Page = 1, PageSize = 2 });
 
         var skipSpec = new Specification<Product, string>();
-        skipSpec.Query.Distinct().Skip(1).Select(p => p.Category);
+        skipSpec.Query.Select(p => p.Category).Distinct().Skip(1);
         sqlLog.Clear();
         var skipRejected = await ThrowsArgumentExceptionAsync(() => repo.PagedListAsync(skipSpec, new PagingFilter { Page = 1, PageSize = 2 }));
         var skipSqlCount = sqlLog.Commands.Count;

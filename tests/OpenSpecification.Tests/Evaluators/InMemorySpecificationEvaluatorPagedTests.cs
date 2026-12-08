@@ -490,6 +490,26 @@ public class InMemorySpecificationEvaluatorPagedTests
         groupOrderWithPostSelect.Query.GroupBy(x => x.Group).OrderBy(g => g.Key).Select(g => g.Key).OrderBy(k => k);
         Action a10 = () => groupOrderWithPostSelect.EvaluatePaged(empty, filter);
         a10.Should().Throw<NotSupportedException>();
+
+        var mixedCrossStage = new Specification<Customer, string>();
+        mixedCrossStage.Query.Skip(1).Select(x => x.FirstName).Take(2);
+        FluentActions.Invoking(() => mixedCrossStage.EvaluatePaged(empty, filter))
+            .Should().Throw<NotSupportedException>().WithMessage("*combines entity Skip or Take with post-projection Skip or Take*");
+
+        var entitySkipWithDistinct = new Specification<Customer, string>();
+        entitySkipWithDistinct.Query.Skip(1).Select(x => x.Group).Distinct();
+        FluentActions.Invoking(() => entitySkipWithDistinct.EvaluatePaged(empty, filter))
+            .Should().Throw<NotSupportedException>().WithMessage("*entity Skip or Take before a distinct projection*");
+
+        var entitySkipWithResultOrder = new Specification<Customer, string>();
+        entitySkipWithResultOrder.Query.Skip(1).Select(x => x.FirstName).OrderBy(n => n);
+        FluentActions.Invoking(() => entitySkipWithResultOrder.EvaluatePaged(empty, filter))
+            .Should().Throw<NotSupportedException>().WithMessage("*entity Skip or Take before post-projection OrderBy*");
+
+        var entityTakeZeroGroupBy = new Specification<Customer, string>();
+        entityTakeZeroGroupBy.Query.Take(0).GroupBy(x => x.Group).Select(g => g.Key);
+        FluentActions.Invoking(() => entityTakeZeroGroupBy.EvaluatePaged(empty, filter))
+            .Should().Throw<NotSupportedException>().WithMessage("*entity Skip or Take before GroupBy*");
     }
 
     [Fact]

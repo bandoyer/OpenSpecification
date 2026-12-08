@@ -200,6 +200,7 @@ async Task VerifyConflictsAsync(PagingContext db, CustomerRepository repo, List<
     var entitySkipDistinctSpec = new EntitySkipDistinctSpec();
     var entitySkipZeroResultOrderSpec = new EntitySkipZeroResultOrderSpec();
     var entitySkipZeroGroupSpec = new EntitySkipZeroGroupSpec();
+    var entityTakeZeroGroupSpec = new EntityTakeZeroGroupSpec();
 
     commands.Reset();
     var filter = new PagingFilter { Page = 1, PageSize = 2 };
@@ -207,11 +208,16 @@ async Task VerifyConflictsAsync(PagingContext db, CustomerRepository repo, List<
     var eMixedList = await CatchAsync(() => repo.ListAsync(mixedSpec));
     var eMixedCount = await CatchAsync(() => repo.CountAsync(mixedSpec));
     var eMixedAny = await CatchAsync(() => repo.AnyAsync(mixedSpec));
+    var eMixedPaged = await CatchAsync(() => repo.PagedListAsync(mixedSpec, filter));
+    var eMixedDbSetPaged = await CatchAsync(() => db.Customers.ToPagedListAsync(mixedSpec, filter));
     var eMixedMem = Catch(() => mixedSpec.Evaluate(memCustomers).ToList());
+    var eMixedMemPaged = Catch(() => mixedSpec.EvaluatePaged(memCustomers, filter));
 
     var eDistinctList = await CatchAsync(() => repo.ListAsync(entitySkipDistinctSpec));
     var eDistinctCount = await CatchAsync(() => repo.CountAsync(entitySkipDistinctSpec));
+    var eDistinctPaged = await CatchAsync(() => repo.PagedListAsync(entitySkipDistinctSpec, filter));
     var eDistinctMem = Catch(() => entitySkipDistinctSpec.Evaluate(memCustomers).ToList());
+    var eDistinctMemPaged = Catch(() => entitySkipDistinctSpec.EvaluatePaged(memCustomers, filter));
 
     var eOrderList = await CatchAsync(() => repo.ListAsync(entitySkipZeroResultOrderSpec));
     var eOrderPaged = await CatchAsync(() => repo.PagedListAsync(entitySkipZeroResultOrderSpec, filter));
@@ -220,6 +226,8 @@ async Task VerifyConflictsAsync(PagingContext db, CustomerRepository repo, List<
     var eGroupList = await CatchAsync(() => repo.ListAsync(entitySkipZeroGroupSpec));
     var eGroupPaged = await CatchAsync(() => repo.PagedListAsync(entitySkipZeroGroupSpec, filter));
     var eGroupMem = Catch(() => entitySkipZeroGroupSpec.Evaluate(memCustomers).ToList());
+    var eGroupTakeZeroPaged = await CatchAsync(() => repo.PagedListAsync(entityTakeZeroGroupSpec, filter));
+    var eGroupTakeZeroMemPaged = Catch(() => entityTakeZeroGroupSpec.EvaluatePaged(memCustomers, filter));
 
     var sqlCount = commands.Count;
     bool IsNamedNotSupported(Exception? ex, string name) => ex is NotSupportedException && ex.Message.Contains($"'{name}'", StringComparison.Ordinal);
@@ -229,17 +237,24 @@ async Task VerifyConflictsAsync(PagingContext db, CustomerRepository repo, List<
             && IsNamedNotSupported(eMixedList, nameof(MixedCrossStageSpec))
             && IsNamedNotSupported(eMixedCount, nameof(MixedCrossStageSpec))
             && IsNamedNotSupported(eMixedAny, nameof(MixedCrossStageSpec))
+            && IsNamedNotSupported(eMixedPaged, nameof(MixedCrossStageSpec))
+            && IsNamedNotSupported(eMixedDbSetPaged, nameof(MixedCrossStageSpec))
             && IsNamedNotSupported(eMixedMem, nameof(MixedCrossStageSpec))
+            && IsNamedNotSupported(eMixedMemPaged, nameof(MixedCrossStageSpec))
             && IsNamedNotSupported(eDistinctList, nameof(EntitySkipDistinctSpec))
             && IsNamedNotSupported(eDistinctCount, nameof(EntitySkipDistinctSpec))
+            && IsNamedNotSupported(eDistinctPaged, nameof(EntitySkipDistinctSpec))
             && IsNamedNotSupported(eDistinctMem, nameof(EntitySkipDistinctSpec))
+            && IsNamedNotSupported(eDistinctMemPaged, nameof(EntitySkipDistinctSpec))
             && IsNamedNotSupported(eOrderList, nameof(EntitySkipZeroResultOrderSpec))
             && IsNamedNotSupported(eOrderPaged, nameof(EntitySkipZeroResultOrderSpec))
             && IsNamedNotSupported(eOrderMem, nameof(EntitySkipZeroResultOrderSpec))
             && IsNamedNotSupported(eGroupList, nameof(EntitySkipZeroGroupSpec))
             && IsNamedNotSupported(eGroupPaged, nameof(EntitySkipZeroGroupSpec))
-            && IsNamedNotSupported(eGroupMem, nameof(EntitySkipZeroGroupSpec)),
-        $"sql={sqlCount}, mixed={eMixedList?.GetType().Name}, distinct={eDistinctList?.GetType().Name}, order={eOrderList?.GetType().Name}, group={eGroupList?.GetType().Name}");
+            && IsNamedNotSupported(eGroupMem, nameof(EntitySkipZeroGroupSpec))
+            && IsNamedNotSupported(eGroupTakeZeroPaged, nameof(EntityTakeZeroGroupSpec))
+            && IsNamedNotSupported(eGroupTakeZeroMemPaged, nameof(EntityTakeZeroGroupSpec)),
+        $"sql={sqlCount}, mixed={eMixedList?.GetType().Name}/{eMixedPaged?.GetType().Name}, distinct={eDistinctList?.GetType().Name}/{eDistinctPaged?.GetType().Name}, order={eOrderList?.GetType().Name}, group={eGroupList?.GetType().Name}/{eGroupTakeZeroPaged?.GetType().Name}");
 }
 
 async Task VerifyPagedRejectionAsync(PagingContext db, CustomerRepository repo, List<Customer> memCustomers)
@@ -476,6 +491,11 @@ public sealed class EntitySkipZeroResultOrderSpec : Specification<Customer, stri
 public sealed class EntitySkipZeroGroupSpec : Specification<Customer, string>
 {
     public EntitySkipZeroGroupSpec() => Query.Skip(0).GroupBy(c => c.City, g => g.Key);
+}
+
+public sealed class EntityTakeZeroGroupSpec : Specification<Customer, string>
+{
+    public EntityTakeZeroGroupSpec() => Query.Take(0).GroupBy(c => c.City, g => g.Key);
 }
 
 public sealed class ResultSkipSpec : Specification<Customer, string>

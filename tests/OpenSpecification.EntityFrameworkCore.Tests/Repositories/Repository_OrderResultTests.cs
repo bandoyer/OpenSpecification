@@ -274,12 +274,26 @@ public class Repository_OrderResultTests(TestFactory factory) : IntegrationTest(
         okPage.Pagination.TotalItems.Should().Be(2);
         okPage.Items.Should().Equal("Alpha", "Beta");
 
-        // Mixed cross-stage paging fails fast on ListAsync, CountAsync, and AnyAsync
+        // Mixed cross-stage paging and entity paging conflicts fail fast with NotSupportedException on ListAsync, CountAsync, AnyAsync, and PagedListAsync/ToPagedListAsync
         var mixed = new Specification<Company, string?>();
         mixed.Query.Skip(1).Select(c => c.Name).Take(1);
         await FluentActions.Awaiting(() => repo.ListAsync(mixed)).Should().ThrowAsync<NotSupportedException>();
         await FluentActions.Awaiting(() => repo.CountAsync(mixed)).Should().ThrowAsync<NotSupportedException>();
         await FluentActions.Awaiting(() => repo.AnyAsync(mixed)).Should().ThrowAsync<NotSupportedException>();
+        await FluentActions.Awaiting(() => repo.PagedListAsync(mixed, filter)).Should().ThrowAsync<NotSupportedException>();
+        await FluentActions.Awaiting(() => DbContext.Companies.ToPagedListAsync(mixed, filter)).Should().ThrowAsync<NotSupportedException>();
+
+        var entitySkipDistinct = new Specification<Company, string?>();
+        entitySkipDistinct.Query.Skip(1).Select(c => c.Name).Distinct();
+        await FluentActions.Awaiting(() => repo.PagedListAsync(entitySkipDistinct, filter)).Should().ThrowAsync<NotSupportedException>();
+
+        var entitySkipResultOrder = new Specification<Company, string?>();
+        entitySkipResultOrder.Query.Skip(1).Select(c => c.Name).OrderBy(n => n);
+        await FluentActions.Awaiting(() => repo.PagedListAsync(entitySkipResultOrder, filter)).Should().ThrowAsync<NotSupportedException>();
+
+        var entityTakeZeroGroup = new Specification<Company, string?>();
+        entityTakeZeroGroup.Query.Take(0).GroupBy(c => c.Name, g => g.Key);
+        await FluentActions.Awaiting(() => repo.PagedListAsync(entityTakeZeroGroup, filter)).Should().ThrowAsync<NotSupportedException>();
     }
 
     private async Task SeedCompanyStoresAsync()
