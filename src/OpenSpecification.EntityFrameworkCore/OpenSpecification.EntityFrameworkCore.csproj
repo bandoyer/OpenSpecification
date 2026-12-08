@@ -23,8 +23,10 @@
     <PackageReference Include="Microsoft.EntityFrameworkCore.Relational"/>
   </ItemGroup>
 
+  <!-- PrivateAssets leaves out the default "analyzers", so a project that references only this package still gets
+       OpenSpecification's bundled OSPECxxx analyzer through its dependency on OpenSpecification. -->
   <ItemGroup>
-    <ProjectReference Include="..\OpenSpecification\OpenSpecification.csproj" />
+    <ProjectReference Include="..\OpenSpecification\OpenSpecification.csproj" PrivateAssets="contentfiles;build" />
   </ItemGroup>
   
 </Project>

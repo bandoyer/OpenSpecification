@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\OpenSpecification.Analyzers\OpenSpecification.Analyzers.csproj" />
+    <ProjectReference Include="..\..\src\OpenSpecification.EntityFrameworkCore\OpenSpecification.EntityFrameworkCore.csproj" />
+  </ItemGroup>
+
+</Project>

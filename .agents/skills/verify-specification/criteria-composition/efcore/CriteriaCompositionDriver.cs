@@ -158,8 +158,11 @@ async Task VerifyAsync()
     commands.Reset();
     Check("failure-null-entity", await Outcome(() => { Specification.For<Customer>(q => q.ApplyCriteria(null!)); return Task.CompletedTask; }),
         "ArgumentNullException (ParamName specification)");
+    // #135's analyzer reports this deliberately failing specification at build time; the driver checks the throw.
+#pragma warning disable OSPEC001
     Check("failure-null-projected", await Outcome(() => { Specification.For<Customer, string>(q => q.ApplyCriteria(null!)); return Task.CompletedTask; }),
         "ArgumentNullException (ParamName specification)");
+#pragma warning restore OSPEC001
     Check("failure-null-commands", commands.Count.ToString(), "0");
 
     // Criterion 8: the applied specification is unchanged by later additions to the target.
