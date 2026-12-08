@@ -48,7 +48,7 @@ internal sealed class KnownSymbols
         var projectionInterface = compilation.GetTypeByMetadataName("OpenSpecification.ISpecification`2");
         var extensions = compilation.GetTypeByMetadataName("OpenSpecification.SpecificationBuilderExtensions");
         var factory = compilation.GetTypeByMetadataName("OpenSpecification.Specification");
-        var groupedResultBuilder = compilation.GetTypeByMetadataName("OpenSpecification.IGroupedResultSpecificationBuilder`2");
+        var groupedResultBuilder = extensions?.ContainingAssembly.GetTypeByMetadataName("OpenSpecification.IGroupedResultSpecificationBuilder`2");
         return specification is null || projection is null || specificationInterface is null || projectionInterface is null
             || extensions is null || factory is null
             ? null

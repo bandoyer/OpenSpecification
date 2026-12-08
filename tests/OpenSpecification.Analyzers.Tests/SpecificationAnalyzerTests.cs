@@ -181,6 +181,25 @@ public class MissingSelectorTests
         """);
 
     [Fact]
+    public Task IgnoresTwoArgGroupByWhenConsumerShadowsGroupedResultInterface() => VerifyAsync("""
+        namespace OpenSpecification
+        {
+            internal interface IGroupedResultSpecificationBuilder<T, TResult> { }
+        }
+        namespace ShadowedConsumer
+        {
+            public class TwoArgShadowed : global::OpenSpecification.Specification<Product, string>
+            {
+                public TwoArgShadowed() => Query.GroupBy(p => p.Category, g => g.Key);
+            }
+            public static class InlineShadowed
+            {
+                public static object Spec() => global::OpenSpecification.Specification.For<Product, string>(q => q.GroupBy(p => p.Category, g => g.Key));
+            }
+        }
+        """);
+
+    [Fact]
     public async Task MessageNamesTheSpecificationAndTheFix()
     {
         var diagnostics = await AnalyzeAsync("public class NamesSpec : Specification<Product, string> { }");
