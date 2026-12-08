@@ -103,7 +103,7 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
             {
                 if (RootOf(constructor) is { } root)
                 {
-                    AnalyzeRoot(root, name, isProjection, context.ReportDiagnostic, ChainedCalls(constructor, 0));
+                    AnalyzeRoot(root, name, isProjection, context.ReportDiagnostic, ChainedCalls(constructor));
                 }
             }
 
@@ -377,27 +377,44 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
                 };
 
         // The unconditional builder calls of the source constructors a constructor's this(...) or base(...) runs; without
-        // an initializer, that is the base class's parameterless constructor.
-        private List<BuilderCall> ChainedCalls(IMethodSymbol constructor, int depth)
+        // an initializer, that is the base class's implicit base() constructor. Uses a visited set instead of a fixed
+        // depth cap so arbitrarily deep valid inheritance hierarchies are followed while invalid cycles stop cleanly.
+        private List<BuilderCall> ChainedCalls(IMethodSymbol constructor)
         {
-            var calls = new List<BuilderCall>();
-            if (depth > 16 || ChainedConstructor(constructor) is not { } chained)
+            var chain = new List<IMethodSymbol>();
+            var visited = new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default) { constructor.OriginalDefinition };
+            var current = constructor.OriginalDefinition;
+            while (ChainedConstructor(current) is { } chained)
             {
-                return calls;
+                chained = chained.OriginalDefinition;
+                if (!visited.Add(chained))
+                {
+                    break;
+                }
+
+                chain.Add(chained);
+                current = chained;
             }
 
-            calls.AddRange(ChainedCalls(chained.OriginalDefinition, depth + 1));
-            if (RootOf(chained.OriginalDefinition) is { } root)
+            var calls = new List<BuilderCall>();
+            for (var i = chain.Count - 1; i >= 0; i--)
             {
-                calls.AddRange(root.Unconditional);
+                if (RootOf(chain[i]) is { } root)
+                {
+                    calls.AddRange(root.Unconditional);
+                }
             }
 
             return calls;
         }
 
+        private bool IsInCurrentCompilation(ISymbol symbol)
+            => SymbolEqualityComparer.Default.Equals(symbol.ContainingAssembly, _compilation.Assembly);
+
         private IMethodSymbol? ChainedConstructor(IMethodSymbol constructor)
         {
-            if (!constructor.IsImplicitlyDeclared && constructor.DeclaringSyntaxReferences.IsEmpty)
+            if (!IsInCurrentCompilation(constructor)
+                || (!constructor.IsImplicitlyDeclared && constructor.DeclaringSyntaxReferences.IsEmpty))
             {
                 return null;
             }
@@ -405,12 +422,17 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
             var syntax = constructor.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax();
             if (syntax is ConstructorDeclarationSyntax ctorSyntax)
             {
-                if (ctorSyntax.Initializer is { } initializer)
+                if (ModelFor(ctorSyntax.SyntaxTree) is not { } model)
                 {
-                    return ModelFor(ctorSyntax.SyntaxTree).GetSymbolInfo(initializer).Symbol as IMethodSymbol;
+                    return null;
                 }
 
-                if (ModelFor(ctorSyntax.SyntaxTree).GetOperation(ctorSyntax) is IConstructorBodyOperation
+                if (ctorSyntax.Initializer is { } initializer)
+                {
+                    return model.GetSymbolInfo(initializer).Symbol as IMethodSymbol;
+                }
+
+                if (model.GetOperation(ctorSyntax) is IConstructorBodyOperation
                     {
                         Initializer: IExpressionStatementOperation { Operation: IInvocationOperation init }
                     })
@@ -420,27 +442,82 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
             }
             else if (syntax is TypeDeclarationSyntax { BaseList: { } baseList })
             {
+                if (ModelFor(syntax.SyntaxTree) is not { } model)
+                {
+                    return null;
+                }
+
                 foreach (var baseType in baseList.Types)
                 {
                     if (baseType is PrimaryConstructorBaseTypeSyntax primaryBase)
                     {
-                        return ModelFor(primaryBase.SyntaxTree).GetSymbolInfo(primaryBase).Symbol as IMethodSymbol;
+                        return model.GetSymbolInfo(primaryBase).Symbol as IMethodSymbol;
                     }
                 }
             }
 
-            return DefaultBaseConstructor(constructor.ContainingType.BaseType);
+            return DefaultBaseConstructor(constructor.ContainingType, constructor.ContainingType.BaseType);
         }
 
-        private static IMethodSymbol? DefaultBaseConstructor(INamedTypeSymbol? baseType)
+        // Resolves the base constructor C# implicitly invokes for a 0-argument base() call in the declaring type's
+        // accessibility context (including private base constructors accessible to nested derived types, optional
+        // parameters, and params constructors).
+        private IMethodSymbol? DefaultBaseConstructor(INamedTypeSymbol derivedType, INamedTypeSymbol? baseType)
         {
             if (baseType is null)
             {
                 return null;
             }
 
-            return baseType.InstanceConstructors.FirstOrDefault(static c => !c.IsStatic && c.DeclaredAccessibility != Accessibility.Private && c.Parameters.IsEmpty)
-                ?? baseType.InstanceConstructors.FirstOrDefault(static c => !c.IsStatic && c.DeclaredAccessibility != Accessibility.Private && c.Parameters.All(static p => p.IsOptional));
+            IMethodSymbol? exact = null;
+            IMethodSymbol? optional = null;
+            var optionalCount = 0;
+            IMethodSymbol? expandedParams = null;
+            var expandedParamsCount = 0;
+
+            foreach (var candidate in baseType.InstanceConstructors)
+            {
+                if (candidate.IsStatic || !_compilation.IsSymbolAccessibleWithin(candidate, derivedType))
+                {
+                    continue;
+                }
+
+                if (candidate.Parameters.IsEmpty)
+                {
+                    exact = candidate;
+                    break;
+                }
+
+                if (candidate.Parameters.All(static p => p.IsOptional))
+                {
+                    optional = candidate;
+                    optionalCount++;
+                }
+                else if (candidate.Parameters.Length > 0
+                    && candidate.Parameters[candidate.Parameters.Length - 1].IsParams
+                    && candidate.Parameters.Take(candidate.Parameters.Length - 1).All(static p => p.IsOptional))
+                {
+                    expandedParams = candidate;
+                    expandedParamsCount++;
+                }
+            }
+
+            if (exact is not null)
+            {
+                return exact;
+            }
+
+            if (optionalCount == 1)
+            {
+                return optional;
+            }
+
+            if (optionalCount == 0 && expandedParamsCount == 1)
+            {
+                return expandedParams;
+            }
+
+            return null;
         }
 
         // OSPEC003 and 004: a specification whose own code sets a trap, passed to a method that springs it. The
@@ -532,7 +609,7 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
                 switch (init)
                 {
                     case IObjectCreationOperation { Constructor: { } constructor, Type: INamedTypeSymbol created }:
-                        return (ConstructorTraps(constructor, 0), created.Name);
+                        return (ConstructorTraps(constructor), created.Name);
                     case IInvocationOperation invocation when _symbols.IsSpecificationFor(invocation.TargetMethod):
                         return LambdaOf(invocation) is { } lambda
                             ? (TrapsOf(new Root(_symbols, lambda, lambda.Symbol.Parameters[0])), InlineName(invocation))
@@ -543,41 +620,29 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
             switch (value)
             {
                 case IObjectCreationOperation { Constructor: { } constructor, Type: INamedTypeSymbol created }:
-                    return (ConstructorTraps(constructor, 0), created.Name);
+                    return (ConstructorTraps(constructor), created.Name);
                 case IInvocationOperation invocation when _symbols.IsSpecificationFor(invocation.TargetMethod):
                     return LambdaOf(invocation) is { } lambda
                         ? (TrapsOf(new Root(_symbols, lambda, lambda.Symbol.Parameters[0])), InlineName(invocation))
                         : null;
                 case { Type: INamedTypeSymbol { TypeKind: TypeKind.Class } type }:
-                    return (TypeTraps(type, 0), type.Name);
+                    return (TypeTraps(type), type.Name);
                 default:
                     return null;
             }
         }
 
         // Resolves a single-assignment local variable initialized at its declaration within the same executable body,
-        // returning null if the local is ever reassigned, passed by ref/out, or has no initializer.
-        private static IOperation? ResolveSingleAssignmentLocal(ILocalReferenceOperation localRef)
+        // using Roslyn's DeclaringSyntaxReferences and SemanticModel.AnalyzeDataFlow so ref conditionals, dynamic
+        // ref/out arguments, switch-section writes, and lambda captures are handled by the compiler's own analysis.
+        private IOperation? ResolveSingleAssignmentLocal(ILocalReferenceOperation localRef)
         {
             var local = localRef.Local;
-            if (local.IsRef)
-            {
-                return null;
-            }
-
-            IVariableDeclaratorOperation? declarator = null;
-            IOperation? scope = null;
-            for (var current = localRef.Parent; current is not null; current = current.Parent)
-            {
-                if (FindDeclaratorInScope(current, local) is { } found)
-                {
-                    declarator = found;
-                    scope = current;
-                    break;
-                }
-            }
-
-            if (declarator is null || scope is null)
+            if (local.IsRef
+                || local.DeclaringSyntaxReferences.Length != 1
+                || local.DeclaringSyntaxReferences[0].GetSyntax() is not VariableDeclaratorSyntax declaratorSyntax
+                || ModelFor(declaratorSyntax.SyntaxTree) is not { } model
+                || model.GetOperation(declaratorSyntax) is not IVariableDeclaratorOperation declarator)
             {
                 return null;
             }
@@ -589,127 +654,175 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
                 return null;
             }
 
-            foreach (var descendant in scope.Descendants())
+            if (declaratorSyntax.Parent is not VariableDeclarationSyntax variableDecl
+                || IsWrittenAfterDeclaration(model, local, declaratorSyntax, variableDecl))
             {
-                if (descendant is ILocalReferenceOperation reference
-                    && SymbolEqualityComparer.Default.Equals(reference.Local, local)
-                    && IsWriteOrRef(reference))
-                {
-                    return null;
-                }
+                return null;
             }
 
             return Root.Strip(initializer);
         }
 
-        private static IVariableDeclaratorOperation? FindDeclaratorInScope(IOperation scope, ILocalSymbol local)
+        private static bool IsWrittenAfterDeclaration(
+            SemanticModel model,
+            ILocalSymbol local,
+            VariableDeclaratorSyntax declarator,
+            VariableDeclarationSyntax variableDecl)
         {
-            switch (scope)
+            // Any later declarator in the same declaration statement could write to `local` (e.g. `var a = ..., b = (a = ...)`).
+            var seenSelf = false;
+            foreach (var sibling in variableDecl.Variables)
             {
-                case IBlockOperation block:
-                    foreach (var operation in block.Operations)
-                    {
-                        if (FindDeclaratorInStatement(operation, local) is { } found)
-                        {
-                            return found;
-                        }
-                    }
-
-                    return null;
-                case IUsingOperation usingOp:
-                    return FindDeclaratorInStatement(usingOp.Resources, local);
-                case ISwitchCaseOperation switchCase:
-                    foreach (var operation in switchCase.Body)
-                    {
-                        if (FindDeclaratorInStatement(operation, local) is { } found)
-                        {
-                            return found;
-                        }
-                    }
-
-                    return null;
-                case IForLoopOperation forLoop:
-                    foreach (var operation in forLoop.Before)
-                    {
-                        if (FindDeclaratorInStatement(operation, local) is { } found)
-                        {
-                            return found;
-                        }
-                    }
-
-                    return null;
-                default:
-                    return null;
-            }
-        }
-
-        private static IVariableDeclaratorOperation? FindDeclaratorInStatement(IOperation? statement, ILocalSymbol local)
-        {
-            var group = statement switch
-            {
-                IVariableDeclarationGroupOperation g => g,
-                IUsingDeclarationOperation u => u.DeclarationGroup,
-                _ => null,
-            };
-            if (group is null)
-            {
-                return null;
-            }
-
-            foreach (var declaration in group.Declarations)
-            {
-                foreach (var declarator in declaration.Declarators)
+                if (!seenSelf)
                 {
-                    if (SymbolEqualityComparer.Default.Equals(declarator.Symbol, local))
+                    if (sibling == declarator)
                     {
-                        return declarator;
+                        seenSelf = true;
                     }
+
+                    continue;
+                }
+
+                if (sibling.Initializer?.Value is { } expr && IsWrittenOrFailed(model.AnalyzeDataFlow(expr), local))
+                {
+                    return true;
                 }
             }
 
-            return null;
+            switch (variableDecl.Parent)
+            {
+                case LocalDeclarationStatementSyntax localDeclStmt:
+                    return IsWrittenInEnclosingStatements(model, local, localDeclStmt);
+                case UsingStatementSyntax usingStmt:
+                    return IsWrittenOrFailed(model.AnalyzeDataFlow(usingStmt.Statement), local);
+                case ForStatementSyntax forStmt:
+                    if (forStmt.Condition is { } cond && IsWrittenOrFailed(model.AnalyzeDataFlow(cond), local))
+                    {
+                        return true;
+                    }
+
+                    foreach (var inc in forStmt.Incrementors)
+                    {
+                        if (IsWrittenOrFailed(model.AnalyzeDataFlow(inc), local))
+                        {
+                            return true;
+                        }
+                    }
+
+                    return IsWrittenOrFailed(model.AnalyzeDataFlow(forStmt.Statement), local);
+                default:
+                    return true;
+            }
         }
 
-        private static bool IsWriteOrRef(ILocalReferenceOperation reference)
+        private static bool IsWrittenInEnclosingStatements(SemanticModel model, ILocalSymbol local, LocalDeclarationStatementSyntax localDeclStmt)
         {
-            IOperation current = reference;
-            while (current.Parent is ITupleOperation tuple)
+            switch (localDeclStmt.Parent)
             {
-                current = tuple;
+                case BlockSyntax block:
+                    return IsWrittenInStatementListExcluding(model, local, block.Statements, localDeclStmt);
+                case SwitchSectionSyntax { Parent: SwitchStatementSyntax switchStmt } ownSection:
+                    foreach (var section in switchStmt.Sections)
+                    {
+                        if (section == ownSection)
+                        {
+                            if (IsWrittenInStatementListExcluding(model, local, section.Statements, localDeclStmt))
+                            {
+                                return true;
+                            }
+                        }
+                        else if (section.Statements.Count > 0
+                            && IsWrittenOrFailed(model.AnalyzeDataFlow(section.Statements[0], section.Statements[section.Statements.Count - 1]), local))
+                        {
+                            return true;
+                        }
+                    }
+
+                    return false;
+                case GlobalStatementSyntax { Parent: CompilationUnitSyntax unit } ownGlobal:
+                    foreach (var member in unit.Members)
+                    {
+                        if (member is GlobalStatementSyntax globalStmt && globalStmt != ownGlobal
+                            && IsWrittenOrFailed(model.AnalyzeDataFlow(globalStmt.Statement), local))
+                        {
+                            return true;
+                        }
+                    }
+
+                    return false;
+                default:
+                    return true;
+            }
+        }
+
+        private static bool IsWrittenInStatementListExcluding(
+            SemanticModel model,
+            ILocalSymbol local,
+            SyntaxList<StatementSyntax> statements,
+            StatementSyntax excluded)
+        {
+            var index = statements.IndexOf(excluded);
+            if (index < 0)
+            {
+                return true;
             }
 
-            return current.Parent switch
+            if (index > 0 && IsWrittenOrFailed(model.AnalyzeDataFlow(statements[0], statements[index - 1]), local))
             {
-                IAssignmentOperation assignment when ReferenceEquals(assignment.Target, current) => true,
-                ISimpleAssignmentOperation { IsRef: true } => true,
-                IArgumentOperation { Parameter.RefKind: RefKind.Ref or RefKind.Out } => true,
-                IIncrementOrDecrementOperation => true,
-                IAddressOfOperation => true,
-                IVariableInitializerOperation { Parent: IVariableDeclaratorOperation { Symbol.IsRef: true } } => true,
-                _ => false,
-            };
+                return true;
+            }
+
+            if (index + 1 < statements.Count
+                && IsWrittenOrFailed(model.AnalyzeDataFlow(statements[index + 1], statements[statements.Count - 1]), local))
+            {
+                return true;
+            }
+
+            return false;
         }
+
+        private static bool IsWrittenOrFailed(DataFlowAnalysis? flow, ILocalSymbol local)
+            => flow is null || !flow.Succeeded || flow.WrittenInside.Contains(local, SymbolEqualityComparer.Default);
 
         // What every constructor of the type sets, or what its base sets. A trap one constructor sets and another
         // doesn't is no trap for a value of that type.
-        private Traps TypeTraps(INamedTypeSymbol type, int depth)
+        private Traps TypeTraps(INamedTypeSymbol type)
+        {
+            var hitCycle = false;
+            return TypeTraps(type, new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default), ref hitCycle);
+        }
+
+        private Traps TypeTraps(INamedTypeSymbol type, HashSet<INamedTypeSymbol> visiting, ref bool hitCycle)
         {
             type = type.OriginalDefinition;
-            if (depth > 16 || _symbols.IsSpecificationType(type) || !_symbols.DerivesFromSpecification(type))
+            if (!IsInCurrentCompilation(type) || _symbols.IsSpecificationType(type) || !_symbols.DerivesFromSpecification(type))
             {
                 return Traps.None;
             }
 
-            return _typeTraps.GetOrAdd(type, t =>
+            if (_typeTraps.TryGetValue(type, out var cached))
             {
-                var constructors = t.InstanceConstructors.Where(static c => !c.IsImplicitlyDeclared).ToList();
-                if (constructors.Count == 0)
-                {
-                    return t.InstanceConstructors.FirstOrDefault(static c => !c.IsStatic) is { } implicitCtor
-                        ? ConstructorTraps(implicitCtor, depth + 1)
-                        : Traps.None;
-                }
+                return cached;
+            }
 
+            if (!visiting.Add(type))
+            {
+                hitCycle = true;
+                return Traps.None;
+            }
+
+            var constructors = type.InstanceConstructors.Where(static c => !c.IsImplicitlyDeclared).ToList();
+            Traps result;
+            if (constructors.Count == 0)
+            {
+                var ctorCycle = false;
+                result = type.InstanceConstructors.FirstOrDefault(static c => !c.IsStatic) is { } implicitCtor
+                    ? ConstructorTraps(implicitCtor, new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default), ref ctorCycle)
+                    : Traps.None;
+                hitCycle |= ctorCycle;
+            }
+            else
+            {
                 // A paged query rejects Skip and Take alike, so a type whose every constructor sets one of them is a trap
                 // even when they don't all set the same one. Keep entity paging separate from projection/group paging so
                 // an upcast ISpecification<T> paged call warns only when every constructor sets entity Skip or Take.
@@ -720,7 +833,9 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
                 var everyProjectionPages = true;
                 foreach (var constructor in constructors)
                 {
-                    var own = ConstructorTraps(constructor, depth + 1);
+                    var ctorCycle = false;
+                    var own = ConstructorTraps(constructor, new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default), ref ctorCycle);
+                    hitCycle |= ctorCycle;
                     traps &= own;
                     entityPaging |= own & Traps.EntityPaging;
                     projectionPaging |= own & Traps.ProjectionPaging;
@@ -738,35 +853,63 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
                     traps |= projectionPaging;
                 }
 
-                return traps;
-            });
+                result = traps;
+            }
+
+            visiting.Remove(type);
+            if (!hitCycle)
+            {
+                _typeTraps.TryAdd(type, result);
+            }
+
+            return result;
         }
 
         // What a constructor sets, with the constructor it chains to: this(...), base(...), primary-ctor base(...), or
-        // the base type's implicit parameterless constructor.
-        private Traps ConstructorTraps(IMethodSymbol constructor, int depth)
+        // the base type's implicit base() constructor.
+        private Traps ConstructorTraps(IMethodSymbol constructor)
+        {
+            var hitCycle = false;
+            return ConstructorTraps(constructor, new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default), ref hitCycle);
+        }
+
+        private Traps ConstructorTraps(IMethodSymbol constructor, HashSet<IMethodSymbol> visiting, ref bool hitCycle)
         {
             constructor = constructor.OriginalDefinition;
-            if (depth > 16 || _symbols.IsSpecificationType(constructor.ContainingType))
+            if (!IsInCurrentCompilation(constructor) || _symbols.IsSpecificationType(constructor.ContainingType))
             {
                 return Traps.None;
             }
 
-            return _constructorTraps.GetOrAdd(constructor, c =>
+            if (_constructorTraps.TryGetValue(constructor, out var cached))
             {
-                if (!c.IsImplicitlyDeclared && c.DeclaringSyntaxReferences.IsEmpty)
-                {
-                    return Traps.None;
-                }
+                return cached;
+            }
 
-                var traps = RootOf(c) is { } root ? TrapsOf(root) : Traps.None;
-                if (ChainedConstructor(c) is { } chained)
-                {
-                    traps |= ConstructorTraps(chained, depth + 1);
-                }
+            if (!constructor.IsImplicitlyDeclared && constructor.DeclaringSyntaxReferences.IsEmpty)
+            {
+                return Traps.None;
+            }
 
-                return traps;
-            });
+            if (!visiting.Add(constructor))
+            {
+                hitCycle = true;
+                return Traps.None;
+            }
+
+            var traps = RootOf(constructor) is { } root ? TrapsOf(root) : Traps.None;
+            if (ChainedConstructor(constructor) is { } chained)
+            {
+                traps |= ConstructorTraps(chained, visiting, ref hitCycle);
+            }
+
+            visiting.Remove(constructor);
+            if (!hitCycle)
+            {
+                _constructorTraps.TryAdd(constructor, traps);
+            }
+
+            return traps;
         }
 
         // A paged query rejects Skip > 0 and Take >= 0; negative Skip/Take throw ArgumentOutOfRangeException in the
@@ -842,7 +985,10 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
             foreach (var reference in type.DeclaringSyntaxReferences)
             {
                 var declaration = reference.GetSyntax();
-                var model = ModelFor(declaration.SyntaxTree);
+                if (ModelFor(declaration.SyntaxTree) is not { } model)
+                {
+                    continue;
+                }
                 foreach (var node in declaration.DescendantNodes(node => node == declaration || node is not BaseTypeDeclarationSyntax))
                 {
                     if (node is InvocationExpressionSyntax
@@ -874,17 +1020,22 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
 
         private Root? RootOf(IMethodSymbol constructor)
         {
-            if (constructor.IsImplicitlyDeclared || constructor.IsStatic
-                || constructor.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax() is not ConstructorDeclarationSyntax syntax)
+            if (!IsInCurrentCompilation(constructor)
+                || constructor.IsImplicitlyDeclared || constructor.IsStatic
+                || constructor.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax() is not ConstructorDeclarationSyntax syntax
+                || ModelFor(syntax.SyntaxTree) is not { } model)
             {
                 return null;
             }
 
-            return ModelFor(syntax.SyntaxTree).GetOperation(syntax) is { } body ? new Root(_symbols, body, null) : null;
+            return model.GetOperation(syntax) is { } body ? new Root(_symbols, body, null) : null;
         }
 
 #pragma warning disable RS1030 // A specification's traps live in its own constructors, which may sit in any tree; each model is made once.
-        private SemanticModel ModelFor(SyntaxTree tree) => _models.GetOrAdd(tree, t => _compilation.GetSemanticModel(t));
+        private SemanticModel? ModelFor(SyntaxTree tree)
+            => _compilation.ContainsSyntaxTree(tree)
+                ? _models.GetOrAdd(tree, t => _compilation.GetSemanticModel(t))
+                : null;
 #pragma warning restore RS1030
 
         private static IAnonymousFunctionOperation? LambdaOf(IInvocationOperation invocation)

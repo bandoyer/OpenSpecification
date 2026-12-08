@@ -1,4 +1,5 @@
 using FluentAssertions;
+using Microsoft.CodeAnalysis.Diagnostics;
 using Xunit;
 using static Tests.AnalyzerHarness;
 
@@ -1121,5 +1122,147 @@ public class ReviewEdgeTests2
 
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
         allocated.Should().Be(0);
+    }
+
+    [Fact]
+    public Task IgnoresLocalsReassignedViaRefConditionalDynamicRefOrSwitchSection() => VerifyAsync("""
+        public class FirstTen : Specification<Product> { public FirstTen() => Query.Take(10); }
+        public static class Calls
+        {
+            public static async Task Run(ProductRepository repo, IPagingFilter filter, bool flag, int step, dynamic editor)
+            {
+                // Ref conditional alias
+                var s = Specification.For<Product>(q => q.Take(1));
+                var other = Specification.For<Product>(q => q.Where(x => true));
+                ref var selected = ref (flag ? ref s : ref other);
+                selected = Specification.For<Product>(q => q.Where(x => true));
+                await repo.PagedListAsync(s, filter);
+
+                // Direct ref conditional write
+                var a = Specification.For<Product>(q => q.Take(5));
+                var b = Specification.For<Product>(q => q.Take(5));
+                (flag ? ref a : ref b) = Specification.For<Product>(q => q.Where(p => p.Price > 0));
+                await repo.PagedListAsync(a, filter);
+
+                // Dynamic ref argument
+                var post = Specification.For<Product>(q => q.PostProcessingAction(x => x));
+                editor.Reset(ref post);
+                await repo.CountAsync(post);
+
+                // Reassigned in another switch section
+                switch (step)
+                {
+                    case 0:
+                        var switched = Specification.For<Product>(q => q.Take(5));
+                        if (flag) goto case 1;
+                    paged:
+                        await repo.PagedListAsync(switched, filter);
+                        break;
+                    case 1:
+                        switched = Specification.For<Product>(q => q.Where(p => p.Price > 0));
+                        goto paged;
+                }
+
+                // Plain ref local alias
+                var aliased = Specification.For<Product>(q => q.Take(1));
+                ref var alias = ref aliased;
+                alias = Specification.For<Product>(q => q.Where(x => true));
+                await repo.PagedListAsync(aliased, filter);
+
+                // Multi-declarator mutation
+                Specification<Product> first = Specification.For<Product>(q => q.Take(1)), second = (first = Specification.For<Product>(q => q.Where(x => true)));
+                _ = second;
+                await repo.PagedListAsync(first, filter);
+
+                // Single-assignment local in switch section still warns
+                switch (step)
+                {
+                    case 0:
+                        var cleanSwitch = Specification.For<Product>(q => q.Take(5));
+                        await repo.PagedListAsync(cleanSwitch, filter); // OSPEC003
+                        break;
+                }
+            }
+        }
+        """);
+
+    [Fact]
+    public Task FollowsNestedPrivateAndParamsImplicitBaseConstructors() => VerifyAsync("""
+        public class B : Specification<Product>
+        {
+            private B() { }
+            protected B(int n = 1) => Query.Take(n);
+            public class D : B { }
+            public class P(int n) : B { public int N { get; } = n; }
+        }
+        public class V : Specification<Product>
+        {
+            protected V(params int[] values) => Query.Take(1);
+        }
+        public class Child : V { }
+        public static class Calls
+        {
+            public static async Task Run(ProductRepository repo, IPagingFilter filter)
+            {
+                await repo.PagedListAsync(new B.D(), filter);
+                await repo.PagedListAsync(new B.P(1), filter);
+                await repo.PagedListAsync(new Child(), filter); // OSPEC003
+            }
+        }
+        """);
+
+    [Fact]
+    public Task FollowsDeepInheritanceChainsBeyondSixteenLevels() => VerifyAsync("""
+        public abstract class B0 : Specification<Product, string>
+        {
+            protected B0() => Query.OrderBy(p => p.Id);
+        }
+        """ + "\n" + string.Join("\n", Enumerable.Range(1, 18).Select(i => $"public class B{i} : B{i - 1} {{ }}")) + "\n" + """
+        public class Leaf : B18
+        {
+            public Leaf() => Query.GroupBy(p => p.Name).Select(g => g.Key); // OSPEC002
+        }
+        """);
+
+    [Fact]
+    public async Task DoesNotCrashOnSpecificationFromCompilationReference()
+    {
+        var lib = CreateCompilation("""
+            public class BaseTake : Specification<Product>
+            {
+                public BaseTake() => Query.Take(10);
+                public BaseTake(bool _) { }
+            }
+            """);
+
+        var appTree = Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText("""
+            using System.Collections.Generic;
+            using System.Threading.Tasks;
+            using OpenSpecification;
+            using OpenSpecification.Paging;
+            public class Derived : BaseTake { public Derived() { } }
+            public static class AppCalls
+            {
+                public static async Task Run(ProductRepository repo, List<Product> products, IPagingFilter filter)
+                {
+                    await repo.PagedListAsync(new Derived(), filter);
+                    new BaseTake(true).EvaluatePaged(products, filter);
+                }
+            }
+            """, new Microsoft.CodeAnalysis.CSharp.CSharpParseOptions(Microsoft.CodeAnalysis.CSharp.LanguageVersion.CSharp13), path: "App.cs");
+
+        var app = Microsoft.CodeAnalysis.CSharp.CSharpCompilation.Create(
+            "App",
+            [appTree],
+            lib.References.Append(lib.ToMetadataReference()),
+            new Microsoft.CodeAnalysis.CSharp.CSharpCompilationOptions(Microsoft.CodeAnalysis.OutputKind.DynamicallyLinkedLibrary));
+
+        app.GetDiagnostics().Where(d => d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error).Should().BeEmpty();
+
+        var diagnostics = await app
+            .WithAnalyzers([new OpenSpecification.Analyzers.SpecificationAnalyzer()])
+            .GetAllDiagnosticsAsync();
+
+        diagnostics.Where(d => d.Id == "AD0001" || d.Id.StartsWith("OSPEC", StringComparison.Ordinal)).Should().BeEmpty();
     }
 }
