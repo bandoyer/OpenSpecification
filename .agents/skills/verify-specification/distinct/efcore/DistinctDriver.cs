@@ -157,19 +157,19 @@ static class DistinctDriver
         var spec = new Specification<Product, string>();
         spec.Query
             .Where(p => p.Company!.Name == "Alpha")
+            .Select(p => p.Category)
             .Distinct()
             .Skip(1)
             .Take(2)
-            .PostProcessingAction(items => items.OrderBy(x => x, StringComparer.Ordinal).Select(x => $"*{x}"))
-            .Select(p => p.Category);
+            .PostProcessingAction(items => items.OrderBy(x => x, StringComparer.Ordinal).Select(x => $"*{x}"));
 
         var skipZeroSpec = new Specification<Product, string>();
         skipZeroSpec.Query
             .Where(p => p.Company!.Name == "Alpha")
+            .Select(p => p.Category)
             .Distinct()
             .Skip(0)
-            .Take(4)
-            .Select(p => p.Category);
+            .Take(4);
 
         var singleSpec = new Specification<Product, string>();
         singleSpec.Query.Where(p => p.Category == "Cat-1").Distinct().Select(p => p.Category);
@@ -204,11 +204,11 @@ static class DistinctDriver
     {
         var spec = new Specification<Product, string>();
         spec.Query
+            .SelectMany(p => p.Tags.Select(t => t.Label))
             .Distinct()
             .Skip(1)
             .Take(2)
-            .PostProcessingAction(items => items.Select(x => $"#{x}"))
-            .SelectMany(p => p.Tags.Select(t => t.Label));
+            .PostProcessingAction(items => items.Select(x => $"#{x}"));
 
         var allDistinctSpec = new Specification<Product, string>();
         allDistinctSpec.Query.Distinct().SelectMany(p => p.Tags.Select(t => t.Label));

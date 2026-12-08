@@ -608,6 +608,8 @@ public class CustomSpec<T, TResult> : CustomSpec<T>, ISpecification<T, TResult>
     public Expression<Func<T, IEnumerable<TResult>>>? SelectorMany => null;
     Func<IEnumerable<TResult>, IEnumerable<TResult>>? ISpecification<T, TResult>.PostProcessingAction => null;
     public IEnumerable<OrderExpressionInfo<TResult>> ResultOrderExpressions => ResultOrders;
+    public int ResultSkip => -1;
+    public int ResultTake => -1;
     public bool IsGrouped { get; init; }
 
     public new IEnumerable<TResult> Evaluate(IEnumerable<T> entities) => InMemorySpecificationEvaluator.Default.Evaluate(entities, this);
