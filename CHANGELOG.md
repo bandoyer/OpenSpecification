@@ -2,6 +2,19 @@
 
 The notes for versions up to 9.3.1 are in [ardalis/Specification's GitHub Releases](https://github.com/ardalis/Specification/releases).
 
+## Unreleased
+
+### Breaking changes
+
+#### All packages
+
+- Changed `DeleteRangeAsync(ISpecification<T>)` on `RepositoryBase<T>`, `ContextFactoryRepositoryBaseOfT<TEntity, TContext>`, and `InMemoryRepository<T>` to reject projection specifications (`ISpecification<T, TResult>` upcast to `ISpecification<T>`, including `Select`, `SelectMany`, `GroupBy`, and custom `ISpecification<T, TResult>` implementations) with `NotSupportedException` (0 SQL, 0 factory `DbContext` instances created, 0 deletions), matching `ExecuteDeleteAsync`. Previously, passing a projection specification silently ignored `Select`/`SelectMany`/`GroupBy`/`Having` and deleted the matching entities. Migrate by passing an entity specification (`ISpecification<T>`) instead of a projection specification. [#178](https://github.com/bandoyer/OpenSpecification/issues/178)
+
+### Other changes
+
+- Fixed `DeleteRangeAsync(ISpecification<T>)` on `RepositoryBase<T>` and `ContextFactoryRepositoryBaseOfT<TEntity, TContext>` to materialize matching entities asynchronously via `await query.ToListAsync(cancellationToken)` before calling `RemoveRange`, eliminating synchronous DB I/O and observing `cancellationToken` during the `SELECT` (and updated `InMemoryRepository<T>.DeleteRangeAsync(ISpecification<T>)` to check `cancellationToken` before evaluating the store). [#178](https://github.com/bandoyer/OpenSpecification/issues/178)
+- Fixed `AddRangeAsync(IEnumerable<T>)` on `RepositoryBase<T>` and `ContextFactoryRepositoryBaseOfT<TEntity, TContext>` to validate `entities` eagerly with `ArgumentNullException` (before creating a factory `DbContext`), materialize deferred sequences once (`entities as ICollection<T> ?? entities.ToList()`), pass the materialized collection to `AddRange`, and return the actual saved instances with DB-generated keys populated (preserving reference identity for `ICollection<T>` inputs). [#178](https://github.com/bandoyer/OpenSpecification/issues/178)
+
 ## 11.0.0 (2026-12-08)
 
 ### Breaking changes
