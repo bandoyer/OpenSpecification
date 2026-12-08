@@ -621,7 +621,7 @@ public class Repository_UpdateTrackingTests(TestFactory factory) : IntegrationTe
         : ContextFactoryRepositoryBaseOfT<Country, TestDbContext>(contextFactory);
 
     [Fact]
-    public async Task RepositoryBase_UpdateRangeAsync_TrackedSharedPrincipalThresholdTwo_DoesNotDetectDuringStaging()
+    public async Task RepositoryBase_UpdateRangeAsync_TrackedSharedPrincipalThresholdTwo_DetectsPrincipalOnceDuringStaging()
     {
         var country = new Country { Name = "North", No = 1 };
         await SeedAsync(country);
@@ -638,6 +638,7 @@ public class Repository_UpdateTrackingTests(TestFactory factory) : IntegrationTe
 
         var loadedCompany = await context.Companies.Include(c => c.Stores).SingleAsync(c => c.Id == company.Id);
         var stores = loadedCompany.Stores.OrderBy(s => s.Id).ToList();
+        var held0 = context.Entry(stores[0]);
         stores[0].Name = "S1-Mod";
 
         var allDetects = 0;
@@ -658,20 +659,22 @@ public class Repository_UpdateTrackingTests(TestFactory factory) : IntegrationTe
         var stagingAll = allDetects;
         var stagingCompany = companyDetects;
         var stagingEntity = totalEntityDetects;
+        var heldState = held0.State;
         var autoDetectAfterStaging = context.ChangeTracker.AutoDetectChangesEnabled;
 
         staged.Should().Be(0);
         sql.Commands.Should().BeEmpty();
-        stagingAll.Should().Be(0);
-        stagingCompany.Should().Be(0);
-        stagingEntity.Should().Be(0);
+        stagingAll.Should().Be(1);
+        stagingCompany.Should().Be(1);
+        stagingEntity.Should().Be(3);
+        heldState.Should().Be(EntityState.Modified);
         autoDetectAfterStaging.Should().BeTrue();
 
         var written = await deferredRepo.SaveChangesAsync();
         written.Should().Be(1);
-        allDetects.Should().Be(1);
-        companyDetects.Should().Be(1);
-        totalEntityDetects.Should().Be(3);
+        allDetects.Should().Be(2);
+        companyDetects.Should().Be(2);
+        totalEntityDetects.Should().Be(6);
 
         var updates = sql.Commands.Where(c => c.Contains("UPDATE ", StringComparison.OrdinalIgnoreCase)).ToList();
         updates.Should().ContainSingle();
@@ -679,7 +682,7 @@ public class Repository_UpdateTrackingTests(TestFactory factory) : IntegrationTe
     }
 
     [Fact]
-    public async Task RepositoryBase_UpdateRangeAsync_TrackedSharedPrincipalBatch50_DetectsPrincipalOnce()
+    public async Task RepositoryBase_UpdateRangeAsync_TrackedSharedPrincipalBatch50_DetectsPrincipalO1Times()
     {
         var country = new Country { Name = "North", No = 1 };
         await SeedAsync(country);
@@ -717,9 +720,9 @@ public class Repository_UpdateTrackingTests(TestFactory factory) : IntegrationTe
         var written = await repo.UpdateRangeAsync(stores);
 
         written.Should().Be(25);
-        allDetects.Should().Be(1);
-        companyDetects.Should().Be(1);
-        totalEntityDetects.Should().Be(51);
+        allDetects.Should().Be(2);
+        companyDetects.Should().Be(2);
+        totalEntityDetects.Should().Be(102);
         context.ChangeTracker.AutoDetectChangesEnabled.Should().BeTrue();
 
         await using var fresh = new TestDbContext(_factory.DbContextOptions);
@@ -727,7 +730,7 @@ public class Repository_UpdateTrackingTests(TestFactory factory) : IntegrationTe
     }
 
     [Fact]
-    public async Task RepositoryBase_UpdateRangeAsync_TrackedFlatBatch50_DoesNotDoubleDetect()
+    public async Task RepositoryBase_UpdateRangeAsync_TrackedFlatBatch50_BatchesChangeDetection()
     {
         await SeedRangeAsync(Enumerable.Range(1, 50)
             .Select(i => new Country { Name = $"Country-{i}", No = i })
@@ -751,8 +754,8 @@ public class Repository_UpdateTrackingTests(TestFactory factory) : IntegrationTe
         var written = await repo.UpdateRangeAsync(countries);
 
         written.Should().Be(25);
-        allDetects.Should().Be(1);
-        entityDetects.Should().Be(50);
+        allDetects.Should().Be(2);
+        entityDetects.Should().Be(100);
         context.ChangeTracker.AutoDetectChangesEnabled.Should().BeTrue();
     }
 
@@ -785,7 +788,7 @@ public class Repository_UpdateTrackingTests(TestFactory factory) : IntegrationTe
         var written = await repo.UpdateRangeAsync(detached);
 
         written.Should().Be(50);
-        allDetects.Should().Be(1);
+        allDetects.Should().Be(2);
         entityDetects.Should().Be(50);
         context.ChangeTracker.AutoDetectChangesEnabled.Should().BeTrue();
 
@@ -821,7 +824,7 @@ public class Repository_UpdateTrackingTests(TestFactory factory) : IntegrationTe
         var written = await factoryRepo.UpdateRangeAsync(detached);
 
         written.Should().Be(50);
-        allDetects.Should().Be(1);
+        allDetects.Should().Be(2);
         entityDetects.Should().Be(50);
 
         await using var fresh = new TestDbContext(_factory.DbContextOptions);
@@ -829,7 +832,7 @@ public class Repository_UpdateTrackingTests(TestFactory factory) : IntegrationTe
     }
 
     [Fact]
-    public async Task RepositoryBase_UpdateRangeAsync_MixedTrackedAndDetached_DoesNotDetectDuringStagingAndPersists()
+    public async Task RepositoryBase_UpdateRangeAsync_MixedTrackedAndDetached_DetectsOnceUpfrontAndPersists()
     {
         await SeedRangeAsync([
             new Country { Name = "One", No = 1 },
@@ -848,20 +851,27 @@ public class Repository_UpdateTrackingTests(TestFactory factory) : IntegrationTe
         var deferredRepo = new DeferredRepository<Country>(context);
 
         var trackedMod = await context.Countries.SingleAsync(c => c.Id == seeded[0].Id);
+        var heldMod = context.Entry(trackedMod);
         var trackedUnchanged = await context.Countries.SingleAsync(c => c.Id == seeded[1].Id);
         trackedMod.Name = "One-Mod";
         var trackedAdded = new Country { Name = "Four-New", No = 4 };
         context.Countries.Add(trackedAdded);
         var detached = new Country { Id = seeded[2].Id, Name = "Three-Det", No = 3 };
 
+        var allDetects = 0;
         var entityDetects = 0;
+        context.ChangeTracker.DetectingAllChanges += (_, _) => allDetects++;
         context.ChangeTracker.DetectingEntityChanges += (_, _) => entityDetects++;
 
         await deferredRepo.UpdateRangeAsync([trackedMod, trackedUnchanged, trackedAdded, detached]);
+        var stagingAll = allDetects;
         var stagingDetects = entityDetects;
+        var heldState = heldMod.State;
         var autoDetect = context.ChangeTracker.AutoDetectChangesEnabled;
 
-        stagingDetects.Should().Be(0);
+        stagingAll.Should().Be(1);
+        stagingDetects.Should().Be(3);
+        heldState.Should().Be(EntityState.Modified);
         autoDetect.Should().BeTrue();
 
         var written = await deferredRepo.SaveChangesAsync();
@@ -939,5 +949,147 @@ public class Repository_UpdateTrackingTests(TestFactory factory) : IntegrationTe
         ])).Should().ThrowAsync<InvalidOperationException>();
         contextFalse.ChangeTracker.AutoDetectChangesEnabled.Should().BeFalse();
         sqlFalse.Commands.Should().BeEmpty();
+    }
+
+    private sealed class HierarchyNode
+    {
+        [System.ComponentModel.DataAnnotations.Schema.DatabaseGenerated(System.ComponentModel.DataAnnotations.Schema.DatabaseGeneratedOption.None)]
+        public int Id { get; set; }
+        public int? ParentId { get; set; }
+        public HierarchyNode? Parent { get; set; }
+        public string Label { get; set; } = "original";
+    }
+
+    private sealed class HierarchyDbContext(DbContextOptions<HierarchyDbContext> options) : DbContext(options)
+    {
+        public DbSet<HierarchyNode> Nodes => Set<HierarchyNode>();
+    }
+
+    private sealed class HierarchyNodeRepository(HierarchyDbContext context) : RepositoryBase<HierarchyNode>(context);
+
+    [Fact]
+    public async Task RepositoryBase_UpdateRangeAsync_MixedBatchReparentedChildAndDetachedFormerParent_PreservesReparenting()
+    {
+        var baseConn = new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(
+            DbContext.Database.GetConnectionString()!)
+        {
+            InitialCatalog = $"SpecReparent179_{Guid.NewGuid():N}",
+        };
+        var options = new DbContextOptionsBuilder<HierarchyDbContext>()
+            .UseSqlServer(baseConn.ConnectionString)
+            .Options;
+
+        await using (var setup = new HierarchyDbContext(options))
+        {
+            await setup.Database.EnsureCreatedAsync();
+            setup.Nodes.AddRange(
+                new HierarchyNode { Id = 1, Label = "P1" },
+                new HierarchyNode { Id = 2, Label = "P2" },
+                new HierarchyNode { Id = 3, ParentId = 1, Label = "Child" });
+            await setup.SaveChangesAsync();
+        }
+
+        try
+        {
+            await using (var db = new HierarchyDbContext(options))
+            {
+                var child = await db.Nodes.SingleAsync(n => n.Id == 3);
+                child.Parent = await db.Nodes.SingleAsync(n => n.Id == 2);
+                var detachedFormerParent = new HierarchyNode { Id = 1, Label = "P1-Updated" };
+
+                var repo = new HierarchyNodeRepository(db);
+                await repo.UpdateRangeAsync([child, detachedFormerParent]);
+            }
+
+            await using var verify = new HierarchyDbContext(options);
+            var reloadedChild = await verify.Nodes.AsNoTracking().SingleAsync(n => n.Id == 3);
+            var reloadedP1 = await verify.Nodes.AsNoTracking().SingleAsync(n => n.Id == 1);
+            reloadedChild.ParentId.Should().Be(2);
+            reloadedP1.Label.Should().Be("P1-Updated");
+        }
+        finally
+        {
+            await using var teardown = new HierarchyDbContext(options);
+            await teardown.Database.EnsureDeletedAsync();
+        }
+    }
+
+    [Fact]
+    public async Task RepositoryBase_UpdateRangeAsync_DeferredThenDisableAutoDetect_PreservesHeldStateAndPersists()
+    {
+        await SeedRangeAsync([
+            new Country { Name = "Single-Before", No = 1 },
+            new Country { Name = "Multi-Before-1", No = 2 },
+            new Country { Name = "Multi-Before-2", No = 3 },
+        ]);
+
+        // Single-entity deferred batch
+        await using (var ctxSingle = new TestDbContext(_factory.DbContextOptions))
+        {
+            var deferredRepo = new DeferredRepository<Country>(ctxSingle);
+            var single = await ctxSingle.Countries.SingleAsync(c => c.No == 1);
+            var held = ctxSingle.Entry(single);
+            single.Name = "Single-After";
+
+            await deferredRepo.UpdateRangeAsync([single]);
+            held.State.Should().Be(EntityState.Modified);
+
+            ctxSingle.ChangeTracker.AutoDetectChangesEnabled = false;
+            var written = await deferredRepo.SaveChangesAsync();
+            written.Should().Be(1);
+        }
+
+        // Multi-entity deferred batch
+        await using (var ctxMulti = new TestDbContext(_factory.DbContextOptions))
+        {
+            var deferredRepo = new DeferredRepository<Country>(ctxMulti);
+            var items = await ctxMulti.Countries.Where(c => c.No >= 2).OrderBy(c => c.No).ToListAsync();
+            var held = ctxMulti.Entry(items[0]);
+            items[0].Name = "Multi-After-1";
+
+            await deferredRepo.UpdateRangeAsync(items);
+            held.State.Should().Be(EntityState.Modified);
+
+            ctxMulti.ChangeTracker.AutoDetectChangesEnabled = false;
+            var written = await deferredRepo.SaveChangesAsync();
+            written.Should().Be(1);
+        }
+
+        await using var fresh = new TestDbContext(_factory.DbContextOptions);
+        var names = await fresh.Countries.AsNoTracking().OrderBy(c => c.No).Select(c => c.Name).ToListAsync();
+        names.Should().Equal("Single-After", "Multi-After-1", "Multi-Before-2");
+    }
+
+    [Fact]
+    public async Task RepositoryBase_UpdateRangeAsync_TrackedNavigationToDetachedChild_PreservesAddedState()
+    {
+        var country = new Country { Name = "Host", No = 1 };
+        await SeedAsync(country);
+        var company = new Company { Name = "Acme", CountryId = country.Id };
+        await SeedAsync(company);
+        var existingStore = new Store { Name = "Existing", City = "BOS", CompanyId = company.Id };
+        await SeedAsync(existingStore);
+
+        var (context, _) = CreateCapturedContext();
+        await using var contextScope = context;
+        var deferredRepo = new DeferredRepository<Store>(context);
+
+        var loadedCompany = await context.Companies.Include(c => c.Stores).SingleAsync(c => c.Id == company.Id);
+        var trackedStore = loadedCompany.Stores.Single();
+        trackedStore.Name = "Existing-Updated";
+        var newChild = new Store { Name = "NewChild", City = "NYC", CompanyId = company.Id };
+        loadedCompany.Stores.Add(newChild);
+
+        await deferredRepo.UpdateRangeAsync([trackedStore, newChild]);
+
+        context.Entry(trackedStore).State.Should().Be(EntityState.Modified);
+        context.Entry(newChild).State.Should().Be(EntityState.Added);
+
+        var written = await deferredRepo.SaveChangesAsync();
+        written.Should().Be(2);
+
+        await using var fresh = new TestDbContext(_factory.DbContextOptions);
+        var names = await fresh.Stores.AsNoTracking().OrderBy(s => s.Id).Select(s => s.Name).ToListAsync();
+        names.Should().Equal("Existing-Updated", "NewChild");
     }
 }

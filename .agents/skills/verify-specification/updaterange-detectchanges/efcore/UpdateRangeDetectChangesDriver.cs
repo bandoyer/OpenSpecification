@@ -1,10 +1,13 @@
 // Self-checking EF Core verification driver for #179:
-// 1. UpdateRangeAsync suppresses AutoDetectChangesEnabled during EntityUpdateHelper.StageUpdateRange when enabled,
-//    avoiding O(N^2) shared-principal collection-navigation scans and double-detection on AutoSaveChanges = true.
-// 2. Preserves tracked partial updates, unchanged 0-SQL, Added state, detached root-only updates (including inline
-//    ComplexProperty vs separate OwnsOne boundary), AutoDetectChangesEnabled = false per-entry detection without
-//    global DetectChanges(), try/finally restoration of AutoDetectChangesEnabled on duplicate-key InvalidOperationException,
-//    and eager ArgumentNullException on null elements.
+// 1. UpdateRangeAsync runs ChangeTracker.DetectChanges() once up front and suppresses AutoDetectChangesEnabled inside
+//    try/finally during EntityUpdateHelper.StageUpdateRange when entities.Count > 1 and auto-detection is enabled,
+//    avoiding O(N^2) shared-principal collection-navigation scans and per-item HashSet allocations.
+// 2. Preserves call-time change detection (including mixed-batch reparenting + detached former parent, held EntityEntry
+//    state, disabling AutoDetectChangesEnabled before deferred SaveChangesAsync, and tracked-nav-to-detached reachability),
+//    tracked partial updates, unchanged 0-SQL, Added state, detached root-only updates (inline ComplexProperty vs separate
+//    OwnsOne boundary), AutoDetectChangesEnabled = false per-entry detection without global DetectChanges(), try/finally
+//    restoration on duplicate-key InvalidOperationException, and eager ArgumentNullException on null elements.
+using System.ComponentModel.DataAnnotations.Schema;
 using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -38,6 +41,8 @@ try
     await VerifyFlatTrackedNoDoubleDetectAsync();
     await VerifyDetachedRepoAndFactoryAsync();
     await VerifyMixedStatesBatchAsync();
+    await VerifyMixedReparentingPreservedAsync();
+    await VerifyDeferredDisableAutoDetectPersistsAsync();
     await VerifyAutoDetectFalsePreservedAsync();
     await VerifyDuplicateKeyRestoresFlagAsync();
     await VerifyNullElementEagerAsync();
@@ -76,6 +81,7 @@ async Task ResetAsync()
     db.Stores.RemoveRange(db.Stores);
     db.Companies.RemoveRange(db.Companies);
     db.Depots.RemoveRange(db.Depots);
+    db.Nodes.RemoveRange(db.Nodes);
     await db.SaveChangesAsync();
 }
 
@@ -99,6 +105,7 @@ async Task VerifySharedPrincipalDeferredAsync()
     var repo = new DeferredStoreRepository(db);
     var company = await db.Companies.Include(c => c.Stores).SingleAsync(c => c.Id == companyId);
     var stores = company.Stores.OrderBy(s => s.Id).ToList();
+    var held0 = db.Entry(stores[0]);
     stores[0].Name = "S1-Mod";
     stores[1].Name = "S2-Mod";
 
@@ -117,6 +124,7 @@ async Task VerifySharedPrincipalDeferredAsync()
     var stagingAll = allDetects;
     var stagingCompany = companyDetects;
     var stagingEntity = totalEntityDetects;
+    var heldState = held0.State;
     var autoDetectAfterStaging = db.ChangeTracker.AutoDetectChangesEnabled;
     var sqlAfterStaging = sqlCapture.Commands.Count;
 
@@ -129,10 +137,11 @@ async Task VerifySharedPrincipalDeferredAsync()
             && !c.Contains("[Companies]", StringComparison.OrdinalIgnoreCase));
 
     CheckCondition("shared-principal-deferred",
-        staged == 0 && sqlAfterStaging == 0 && stagingAll == 0 && stagingCompany == 0 && stagingEntity == 0
-        && autoDetectAfterStaging && allDetects == 1 && companyDetects == 1 && totalEntityDetects == 21
+        staged == 0 && sqlAfterStaging == 0 && stagingAll == 1 && stagingCompany == 1 && stagingEntity == 21
+        && heldState == EntityState.Modified && autoDetectAfterStaging
+        && allDetects == 2 && companyDetects == 2 && totalEntityDetects == 42
         && written == 2 && minimalSql,
-        $"staged={staged}, staging=(all:{stagingAll},co:{stagingCompany},ent:{stagingEntity}), afterSave=(all:{allDetects},co:{companyDetects},ent:{totalEntityDetects}), written={written}, minimalSql={minimalSql}");
+        $"staged={staged}, held={heldState}, staging=(all:{stagingAll},co:{stagingCompany},ent:{stagingEntity}), afterSave=(all:{allDetects},co:{companyDetects},ent:{totalEntityDetects}), written={written}, minimalSql={minimalSql}");
 }
 
 async Task VerifySharedPrincipalAutoSaveAsync()
@@ -185,7 +194,7 @@ async Task VerifySharedPrincipalAutoSaveAsync()
     await using var verify = new UpdateRangeDbContext(options);
     var updatedCount = await verify.Stores.CountAsync(s => s.Name.EndsWith("-Updated"));
     CheckCondition("shared-principal-autosave",
-        written == 25 && updatedCount == 25 && firstAll == 1 && firstCo == 1 && firstEnt == 51
+        written == 25 && updatedCount == 25 && firstAll == 2 && firstCo == 2 && firstEnt == 102
         && autoDetect && noop == 0 && noopSql == 0,
         $"written={written}, dbUpdated={updatedCount}, all={firstAll}, co={firstCo}, ent={firstEnt}, autoDetect={autoDetect}, noop={noop}, noopSql={noopSql}");
 }
@@ -216,9 +225,10 @@ async Task VerifyFlatTrackedNoDoubleDetectAsync()
     db.ChangeTracker.DetectingEntityChanges += (_, _) => entityDetects++;
 
     var written = await repo.UpdateRangeAsync(depots);
-    // 50 Depots + 50 owned Locations = 100 entries scanned ONCE in SaveChangesAsync (not 200).
-    CheckCondition("flat-tracked-no-double-detect",
-        written == 25 && allDetects == 1 && entityDetects == 100 && db.ChangeTracker.AutoDetectChangesEnabled,
+    // 50 Depots + 50 owned Locations = 100 entries per ChangeTracker.DetectChanges() pass (200 across upfront + SaveChangesAsync,
+    // with 0 per-item entry.DetectChanges() calls; baseline fired 50 per-item root detections + 100 on SaveChangesAsync = 150).
+    CheckCondition("flat-tracked-batch-detect",
+        written == 25 && allDetects == 2 && entityDetects == 200 && db.ChangeTracker.AutoDetectChangesEnabled,
         $"written={written}, all={allDetects}, ent={entityDetects}, autoDetect={db.ChangeTracker.AutoDetectChangesEnabled}");
 }
 
@@ -265,7 +275,7 @@ async Task VerifyDetachedRepoAndFactoryAsync()
         var autoDetect = db.ChangeTracker.AutoDetectChangesEnabled;
         var onlyStoresTracked = db.ChangeTracker.Entries().All(e => e.Entity is Store);
         CheckCondition("detached-repo-batch-50",
-            written == 50 && repoAll == 1 && autoDetect && onlyStoresTracked,
+            written == 50 && repoAll == 2 && autoDetect && onlyStoresTracked,
             $"written={written}, all={repoAll}, autoDetect={autoDetect}, onlyStoresTracked={onlyStoresTracked}");
     }
 
@@ -298,7 +308,7 @@ async Task VerifyDetachedRepoAndFactoryAsync()
         && depots[1].Name == "B2-Root" && depots[1].Spot.Label == "L2-New" && depots[1].Primary.Aisle == "A2";
 
     CheckCondition("detached-factory-and-boundary",
-        factoryWritten == 50 && factoryAllDetects == 1 && factoryCount == 50 && companyName == "RootKeep" && boundaryOk,
+        factoryWritten == 50 && factoryAllDetects == 2 && factoryCount == 50 && companyName == "RootKeep" && boundaryOk,
         $"factoryWritten={factoryWritten}, all={factoryAllDetects}, dbCount={factoryCount}, company={companyName}, boundaryOk={boundaryOk}");
 }
 
@@ -325,26 +335,108 @@ async Task VerifyMixedStatesBatchAsync()
     await using var db = new UpdateRangeDbContext(options);
     var repo = new DeferredStoreRepository(db);
     var trackedMod = await db.Stores.SingleAsync(s => s.Id == s1Id);
+    var heldMod = db.Entry(trackedMod);
     var trackedUnchanged = await db.Stores.SingleAsync(s => s.Id == s2Id);
     trackedMod.Name = "One-Mod";
     var trackedAdded = new Store { Name = "Four-Added", City = "LA", CompanyId = companyId };
     db.Stores.Add(trackedAdded);
     var detached = new Store { Id = s3Id, Name = "Three-Det", City = "SFO", CompanyId = companyId };
 
+    var allDetects = 0;
     var entityDetects = 0;
+    db.ChangeTracker.DetectingAllChanges += (_, _) => allDetects++;
     db.ChangeTracker.DetectingEntityChanges += (_, _) => entityDetects++;
 
     await repo.UpdateRangeAsync([trackedMod, trackedUnchanged, trackedAdded, detached]);
+    var stagingAll = allDetects;
     var stagingDetects = entityDetects;
+    var heldState = heldMod.State;
     var autoDetect = db.ChangeTracker.AutoDetectChangesEnabled;
     var written = await repo.SaveChangesAsync();
 
     await using var verify = new UpdateRangeDbContext(options);
     var names = await verify.Stores.AsNoTracking().OrderBy(s => s.Id).Select(s => s.Name).ToListAsync();
     CheckCondition("mixed-states-batch",
-        stagingDetects == 0 && autoDetect && written == 3
+        stagingAll == 1 && stagingDetects == 3 && heldState == EntityState.Modified && autoDetect && written == 3
         && names.SequenceEqual(["One-Mod", "Two", "Three-Det", "Four-Added"]),
-        $"stagingDetects={stagingDetects}, autoDetect={autoDetect}, written={written}, names=[{string.Join(",", names)}]");
+        $"stagingAll={stagingAll}, stagingDetects={stagingDetects}, held={heldState}, autoDetect={autoDetect}, written={written}, names=[{string.Join(",", names)}]");
+}
+
+async Task VerifyMixedReparentingPreservedAsync()
+{
+    await ResetAsync();
+    await using (var seed = new UpdateRangeDbContext(options))
+    {
+        seed.Nodes.AddRange(
+            new Node { Id = 1, Label = "P1" },
+            new Node { Id = 2, Label = "P2" },
+            new Node { Id = 3, ParentId = 1, Label = "Child" });
+        await seed.SaveChangesAsync();
+    }
+
+    await using (var db = new UpdateRangeDbContext(options))
+    {
+        var child = await db.Nodes.SingleAsync(n => n.Id == 3);
+        child.Parent = await db.Nodes.SingleAsync(n => n.Id == 2);
+        var detachedOldParent = new Node { Id = 1, Label = "P1-Updated" };
+        await new NodeRepository(db).UpdateRangeAsync([child, detachedOldParent]);
+    }
+
+    await using var verify = new UpdateRangeDbContext(options);
+    var parentId = (await verify.Nodes.AsNoTracking().SingleAsync(n => n.Id == 3)).ParentId;
+    var p1Label = (await verify.Nodes.AsNoTracking().SingleAsync(n => n.Id == 1)).Label;
+    CheckCondition("mixed-reparenting-preserved",
+        parentId == 2 && p1Label == "P1-Updated",
+        $"parentId={parentId}, p1Label={p1Label}");
+}
+
+async Task VerifyDeferredDisableAutoDetectPersistsAsync()
+{
+    await ResetAsync();
+    await using (var seed = new UpdateRangeDbContext(options))
+    {
+        seed.Nodes.AddRange(
+            new Node { Id = 1, Label = "Single-Orig" },
+            new Node { Id = 2, Label = "Multi-Orig-1" },
+            new Node { Id = 3, Label = "Multi-Orig-2" });
+        await seed.SaveChangesAsync();
+    }
+
+    EntityState singleHeldState;
+    int singleWritten;
+    await using (var db1 = new UpdateRangeDbContext(options))
+    {
+        var repo = new DeferredNodeRepository(db1);
+        var n1 = await db1.Nodes.SingleAsync(n => n.Id == 1);
+        var held = db1.Entry(n1);
+        n1.Label = "Single-Updated";
+        await repo.UpdateRangeAsync([n1]);
+        singleHeldState = held.State;
+        db1.ChangeTracker.AutoDetectChangesEnabled = false;
+        singleWritten = await repo.SaveChangesAsync();
+    }
+
+    EntityState multiHeldState;
+    int multiWritten;
+    await using (var db2 = new UpdateRangeDbContext(options))
+    {
+        var repo = new DeferredNodeRepository(db2);
+        var batch = await db2.Nodes.Where(n => n.Id >= 2).OrderBy(n => n.Id).ToListAsync();
+        var held = db2.Entry(batch[0]);
+        batch[0].Label = "Multi-Updated-1";
+        await repo.UpdateRangeAsync(batch);
+        multiHeldState = held.State;
+        db2.ChangeTracker.AutoDetectChangesEnabled = false;
+        multiWritten = await repo.SaveChangesAsync();
+    }
+
+    await using var verify = new UpdateRangeDbContext(options);
+    var labels = await verify.Nodes.AsNoTracking().OrderBy(n => n.Id).Select(n => n.Label).ToListAsync();
+    CheckCondition("deferred-disable-autodetect-persists",
+        singleHeldState == EntityState.Modified && singleWritten == 1
+        && multiHeldState == EntityState.Modified && multiWritten == 1
+        && labels.SequenceEqual(["Single-Updated", "Multi-Updated-1", "Multi-Orig-2"]),
+        $"single=({singleHeldState},{singleWritten}), multi=({multiHeldState},{multiWritten}), labels=[{string.Join(",", labels)}]");
 }
 
 async Task VerifyAutoDetectFalsePreservedAsync()
@@ -518,11 +610,21 @@ sealed class Depot
     public Location Primary { get; set; } = new();
 }
 
+sealed class Node
+{
+    [DatabaseGenerated(DatabaseGeneratedOption.None)]
+    public int Id { get; set; }
+    public int? ParentId { get; set; }
+    public Node? Parent { get; set; }
+    public string Label { get; set; } = string.Empty;
+}
+
 sealed class UpdateRangeDbContext(DbContextOptions<UpdateRangeDbContext> options) : DbContext(options)
 {
     public DbSet<Company> Companies => Set<Company>();
     public DbSet<Store> Stores => Set<Store>();
     public DbSet<Depot> Depots => Set<Depot>();
+    public DbSet<Node> Nodes => Set<Node>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -542,6 +644,13 @@ sealed class DeferredStoreRepository(UpdateRangeDbContext dbContext) : Repositor
 }
 
 sealed class DepotRepository(UpdateRangeDbContext dbContext) : RepositoryBase<Depot>(dbContext);
+
+sealed class NodeRepository(UpdateRangeDbContext dbContext) : RepositoryBase<Node>(dbContext);
+
+sealed class DeferredNodeRepository(UpdateRangeDbContext dbContext) : RepositoryBase<Node>(dbContext)
+{
+    protected override bool AutoSaveChanges => false;
+}
 
 sealed class FactoryStoreRepository(IDbContextFactory<UpdateRangeDbContext> factory)
     : ContextFactoryRepositoryBaseOfT<Store, UpdateRangeDbContext>(factory);
