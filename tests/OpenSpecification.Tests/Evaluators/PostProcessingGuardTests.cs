@@ -85,6 +85,8 @@ public class PostProcessingGuardTests
         public bool IsDistinct => false;
         public IEnumerable<string> IgnoredQueryFilters => [];
         public IEnumerable<OrderExpressionInfo<string>> ResultOrderExpressions => [];
+        public int ResultSkip => -1;
+        public int ResultTake => -1;
         public bool IsGrouped => false;
         public PagedResult<Customer> EvaluatePaged(IEnumerable<Customer> entities, IPagingFilter filter) => throw new NotImplementedException();
         public PagedResult<Customer> EvaluatePaged(IEnumerable<Customer> entities, IPagingFilter filter, PaginationSettings settings) => throw new NotImplementedException();
@@ -126,6 +128,8 @@ public class PostProcessingGuardTests
         public bool IsDistinct => false;
         public IEnumerable<string> IgnoredQueryFilters => [];
         public IEnumerable<OrderExpressionInfo<string>> ResultOrderExpressions => [];
+        public int ResultSkip => -1;
+        public int ResultTake => -1;
         public bool IsGrouped => false;
         public PagedResult<Customer> EvaluatePaged(IEnumerable<Customer> entities, IPagingFilter filter) => throw new NotImplementedException();
         public PagedResult<Customer> EvaluatePaged(IEnumerable<Customer> entities, IPagingFilter filter, PaginationSettings settings) => throw new NotImplementedException();
@@ -142,6 +146,8 @@ public class PostProcessingGuardTests
         Func<IEnumerable<string>, IEnumerable<string>>? ISpecification<Customer, string>.PostProcessingAction => items => items.Reverse();
         IEnumerable<string> ISpecification<Customer, string>.Evaluate(IEnumerable<Customer> entities) => entities.Select(c => c.FirstName);
         public IEnumerable<OrderExpressionInfo<string>> ResultOrderExpressions => [];
+        public int ResultSkip => -1;
+        public int ResultTake => -1;
         public bool IsGrouped => false;
         PagedResult<string> ISpecification<Customer, string>.EvaluatePaged(IEnumerable<Customer> entities, IPagingFilter filter) => throw new NotImplementedException();
         PagedResult<string> ISpecification<Customer, string>.EvaluatePaged(IEnumerable<Customer> entities, IPagingFilter filter, PaginationSettings settings) => throw new NotImplementedException();
@@ -161,6 +167,8 @@ public class PostProcessingGuardTests
         IEnumerable<string> ISpecification<Product, string>.Evaluate(IEnumerable<Product> entities) => entities.Select(p => p.Name);
         bool ISpecification<Product>.IsSatisfiedBy(Product entity) => true;
         public IEnumerable<OrderExpressionInfo<string>> ResultOrderExpressions => [];
+        public int ResultSkip => -1;
+        public int ResultTake => -1;
         public bool IsGrouped => false;
         PagedResult<Product> ISpecification<Product>.EvaluatePaged(IEnumerable<Product> entities, IPagingFilter filter) => throw new NotImplementedException();
         PagedResult<Product> ISpecification<Product>.EvaluatePaged(IEnumerable<Product> entities, IPagingFilter filter, PaginationSettings settings) => throw new NotImplementedException();

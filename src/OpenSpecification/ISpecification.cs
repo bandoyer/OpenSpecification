@@ -26,11 +26,25 @@ public interface ISpecification<T, TResult> : ISpecification<T>
 
     /// <summary>
     /// The post-projection ordering (<c>OrderBy</c>/<c>OrderByDescending</c>, then <c>ThenBy</c>/<c>ThenByDescending</c>)
-    /// applied to the projected <typeparamref name="TResult"/> values, after <c>Distinct</c> and before <c>Skip</c>/<c>Take</c>.
+    /// applied to the projected <typeparamref name="TResult"/> values, after <c>Distinct</c> and before <see cref="ResultSkip"/>/<see cref="ResultTake"/>.
     /// Evaluators read it from this interface, so a custom implementation can order its projected results too.
-    /// It can't be combined with entity <see cref="ISpecification{T}.OrderExpressions"/>.
+    /// It can't be combined with entity <see cref="ISpecification{T}.OrderExpressions"/> or entity <see cref="ISpecification{T}.Skip"/>/<see cref="ISpecification{T}.Take"/>.
     /// </summary>
     IEnumerable<OrderExpressionInfo<TResult>> ResultOrderExpressions { get; }
+
+    /// <summary>
+    /// The number of projected <typeparamref name="TResult"/> elements to skip after projection, <c>Distinct</c>, and
+    /// <see cref="ResultOrderExpressions"/>, or <c>-1</c> when unset.
+    /// Cannot be combined with entity <see cref="ISpecification{T}.Skip"/> or <see cref="ISpecification{T}.Take"/>.
+    /// </summary>
+    int ResultSkip { get; }
+
+    /// <summary>
+    /// The number of projected <typeparamref name="TResult"/> elements to take after projection, <c>Distinct</c>, and
+    /// <see cref="ResultOrderExpressions"/>, or <c>-1</c> when unset.
+    /// Cannot be combined with entity <see cref="ISpecification{T}.Skip"/> or <see cref="ISpecification{T}.Take"/>.
+    /// </summary>
+    int ResultTake { get; }
 
     /// <summary>
     /// Returns whether the specification groups its entities with <c>Query.GroupBy(...)</c> before projecting them.
@@ -55,7 +69,7 @@ public interface ISpecification<T, TResult> : ISpecification<T>
     /// <param name="filter">The page and page size requested.</param>
     /// <returns>The page's projected items and pagination details.</returns>
     /// <remarks>Uses <see cref="PaginationSettings.Default"/> for the default page size and limit.</remarks>
-    /// <exception cref="ArgumentException">If the specification has a <c>Skip</c> above 0 or any <c>Take</c>, including a group <c>Skip</c> or <c>Take</c> (analyzer rule OSPEC003): the filter sets the page.</exception>
+    /// <exception cref="ArgumentException">If the specification has a <c>Skip</c> above 0 or any <c>Take</c>, including post-projection <see cref="ResultSkip"/>/<see cref="ResultTake"/> or group <c>Skip</c>/<c>Take</c> (analyzer rule OSPEC003): the filter sets the page.</exception>
     /// <exception cref="NotSupportedException">If the specification defines an entity-level or projection-level <c>PostProcessingAction</c>, before the source is enumerated (OSPEC004).</exception>
     new PagedResult<TResult> EvaluatePaged(IEnumerable<T> entities, IPagingFilter filter);
 
@@ -67,7 +81,7 @@ public interface ISpecification<T, TResult> : ISpecification<T>
     /// <param name="filter">The page and page size requested.</param>
     /// <param name="settings">The default page size and the page size limit.</param>
     /// <returns>The page's projected items and pagination details.</returns>
-    /// <exception cref="ArgumentException">If the specification has a <c>Skip</c> above 0 or any <c>Take</c>, including a group <c>Skip</c> or <c>Take</c> (analyzer rule OSPEC003): the filter sets the page.</exception>
+    /// <exception cref="ArgumentException">If the specification has a <c>Skip</c> above 0 or any <c>Take</c>, including post-projection <see cref="ResultSkip"/>/<see cref="ResultTake"/> or group <c>Skip</c>/<c>Take</c> (analyzer rule OSPEC003): the filter sets the page.</exception>
     /// <exception cref="NotSupportedException">If the specification defines an entity-level or projection-level <c>PostProcessingAction</c>, before the source is enumerated (OSPEC004).</exception>
     new PagedResult<TResult> EvaluatePaged(IEnumerable<T> entities, IPagingFilter filter, PaginationSettings settings);
 }

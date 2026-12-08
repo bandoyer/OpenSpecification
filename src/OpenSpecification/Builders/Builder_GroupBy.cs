@@ -255,6 +255,7 @@ public static partial class SpecificationBuilderExtensions
     /// <param name="skip">The number of groups to skip.</param>
     /// <returns>The grouped specification builder.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="builder"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="skip"/> is negative.</exception>
     /// <exception cref="DuplicateSkipException">Thrown when group-level <c>Skip</c> is already set.</exception>
     public static IGroupedSpecificationBuilder<T, TKey, TResult> Skip<T, TKey, TResult>(
         this IGroupedSpecificationBuilder<T, TKey, TResult> builder,
@@ -272,6 +273,7 @@ public static partial class SpecificationBuilderExtensions
     /// <param name="condition">The condition to evaluate.</param>
     /// <returns>The grouped specification builder.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="builder"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="condition"/> is <see langword="true"/> and <paramref name="skip"/> is negative.</exception>
     /// <exception cref="DuplicateSkipException">Thrown when <paramref name="condition"/> is <see langword="true"/> and group-level <c>Skip</c> is already set.</exception>
     public static IGroupedSpecificationBuilder<T, TKey, TResult> Skip<T, TKey, TResult>(
         this IGroupedSpecificationBuilder<T, TKey, TResult> builder,
@@ -298,6 +300,7 @@ public static partial class SpecificationBuilderExtensions
     /// <param name="take">The number of groups to take.</param>
     /// <returns>The grouped specification builder.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="builder"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="take"/> is negative.</exception>
     /// <exception cref="DuplicateTakeException">Thrown when group-level <c>Take</c> is already set.</exception>
     public static IGroupedSpecificationBuilder<T, TKey, TResult> Take<T, TKey, TResult>(
         this IGroupedSpecificationBuilder<T, TKey, TResult> builder,
@@ -315,6 +318,7 @@ public static partial class SpecificationBuilderExtensions
     /// <param name="condition">The condition to evaluate.</param>
     /// <returns>The grouped specification builder.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="builder"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="condition"/> is <see langword="true"/> and <paramref name="take"/> is negative.</exception>
     /// <exception cref="DuplicateTakeException">Thrown when <paramref name="condition"/> is <see langword="true"/> and group-level <c>Take</c> is already set.</exception>
     public static IGroupedSpecificationBuilder<T, TKey, TResult> Take<T, TKey, TResult>(
         this IGroupedSpecificationBuilder<T, TKey, TResult> builder,
@@ -639,6 +643,7 @@ public static partial class SpecificationBuilderExtensions
     /// <param name="skip">The number of grouped results to skip.</param>
     /// <returns>The updated grouped result specification builder.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="builder"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="skip"/> is negative.</exception>
     /// <exception cref="DuplicateSkipException">Thrown when group-level <c>Skip</c> is already set.</exception>
     public static IGroupedResultSpecificationBuilder<T, TResult> Skip<T, TResult>(
         this IGroupedResultSpecificationBuilder<T, TResult> builder,
@@ -655,6 +660,7 @@ public static partial class SpecificationBuilderExtensions
     /// <param name="condition">The condition to evaluate.</param>
     /// <returns>The updated grouped result specification builder.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="builder"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="condition"/> is <see langword="true"/> and <paramref name="skip"/> is negative.</exception>
     /// <exception cref="DuplicateSkipException">Thrown when <paramref name="condition"/> is <see langword="true"/> and group-level <c>Skip</c> is already set.</exception>
     public static IGroupedResultSpecificationBuilder<T, TResult> Skip<T, TResult>(
         this IGroupedResultSpecificationBuilder<T, TResult> builder,
@@ -676,6 +682,7 @@ public static partial class SpecificationBuilderExtensions
     /// <param name="take">The number of grouped results to take.</param>
     /// <returns>The updated grouped result specification builder.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="builder"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="take"/> is negative.</exception>
     /// <exception cref="DuplicateTakeException">Thrown when group-level <c>Take</c> is already set.</exception>
     public static IGroupedResultSpecificationBuilder<T, TResult> Take<T, TResult>(
         this IGroupedResultSpecificationBuilder<T, TResult> builder,
@@ -692,6 +699,7 @@ public static partial class SpecificationBuilderExtensions
     /// <param name="condition">The condition to evaluate.</param>
     /// <returns>The updated grouped result specification builder.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="builder"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="condition"/> is <see langword="true"/> and <paramref name="take"/> is negative.</exception>
     /// <exception cref="DuplicateTakeException">Thrown when <paramref name="condition"/> is <see langword="true"/> and group-level <c>Take</c> is already set.</exception>
     public static IGroupedResultSpecificationBuilder<T, TResult> Take<T, TResult>(
         this IGroupedResultSpecificationBuilder<T, TResult> builder,

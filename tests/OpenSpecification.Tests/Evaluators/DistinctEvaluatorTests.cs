@@ -131,6 +131,8 @@ public class DistinctEvaluatorTests
         public Expression<Func<Customer, IEnumerable<string>>>? SelectorMany => null;
         public new Func<IEnumerable<string>, IEnumerable<string>>? PostProcessingAction => null;
         public IEnumerable<OrderExpressionInfo<string>> ResultOrderExpressions => [];
+        public int ResultSkip => -1;
+        public int ResultTake => -1;
         public bool IsGrouped => false;
         public new IEnumerable<string> Evaluate(IEnumerable<Customer> entities) => entities.Select(x => x.Name);
         public new PagedResult<string> EvaluatePaged(IEnumerable<Customer> entities, IPagingFilter filter) => throw new NotImplementedException();

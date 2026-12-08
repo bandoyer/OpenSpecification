@@ -382,51 +382,49 @@ public class Builder_GroupBy
     }
 
     [Fact]
-    public void GroupSkipAndTake_WithNegativeOneActiveCall_StillTriggerDuplicateGuardsAndPreserveCloneState()
+    public void GroupSkipAndTake_NegativeValuesThrowAtomicallyWhenActive_AndAreNoOpsWhenFalse()
     {
-        var skipNegOnePre = new Specification<Customer, string>();
-        var skipNegOneResult = skipNegOnePre.Query.GroupBy(c => c.City).OrderBy(g => g.Key).Skip(-1).Select(g => g.Key);
-        Action dupCrossSkip = () => skipNegOneResult.Skip(1);
-        dupCrossSkip.Should().Throw<DuplicateSkipException>();
+        var preSkip = new Specification<Customer, string>();
+        var preOrdered = preSkip.Query.GroupBy(c => c.City).OrderBy(g => g.Key);
+        FluentActions.Invoking(() => preOrdered.Skip(-1))
+            .Should().Throw<ArgumentOutOfRangeException>().WithParameterName("skip");
+        FluentActions.Invoking(() => preOrdered.Take(-1))
+            .Should().Throw<ArgumentOutOfRangeException>().WithParameterName("take");
 
-        var skipNegOneSame = new Specification<Customer, string>();
-        var skipNegOneGrouped = skipNegOneSame.Query.GroupBy(c => c.City).Skip(-1);
-        Action dupSameSkip = () => skipNegOneGrouped.Skip(1);
-        dupSameSkip.Should().Throw<DuplicateSkipException>();
+        // False condition is a no-op and still strips the ordered grouped builder.
+        var strippedPre = preOrdered.Skip(-1, false);
+        strippedPre.Should().NotBeAssignableTo<IOrderedGroupedSpecificationBuilder<Customer, string, string>>();
+        strippedPre.Take(-1, false).Skip(0).Take(2).Select(g => g.Key);
 
-        var takeNegOnePre = new Specification<Customer, string>();
-        var takeNegOneResult = takeNegOnePre.Query.GroupBy(c => c.City).OrderBy(g => g.Key).Take(-1).Select(g => g.Key);
-        Action dupCrossTake = () => takeNegOneResult.Take(1);
-        dupCrossTake.Should().Throw<DuplicateTakeException>();
+        var postSpec = new Specification<Customer, string>();
+        var postOrdered = postSpec.Query.GroupBy(c => c.City, g => g.Key).OrderBy(k => k);
+        FluentActions.Invoking(() => postOrdered.Skip(-1))
+            .Should().Throw<ArgumentOutOfRangeException>().WithParameterName("skip");
+        FluentActions.Invoking(() => postOrdered.Take(-1))
+            .Should().Throw<ArgumentOutOfRangeException>().WithParameterName("take");
 
-        var takeNegOneSame = new Specification<Customer, string>();
-        var takeNegOneGrouped = takeNegOneSame.Query.GroupBy(c => c.City).Take(-1);
-        Action dupSameTake = () => takeNegOneGrouped.Take(1);
-        dupSameTake.Should().Throw<DuplicateTakeException>();
+        var strippedPost = postOrdered.Take(-1, false);
+        strippedPost.Should().NotBeAssignableTo<IOrderedGroupedResultSpecificationBuilder<Customer, string>>();
+        strippedPost.Skip(-1, false).Skip(1).Take(1);
 
-        // Inactive Skip(-1, false) / Take(-1, false) must NOT mark Skip/Take as set.
-        var inactiveNegOne = new Specification<Customer, string>();
-        inactiveNegOne.Query
-            .GroupBy(c => c.City)
-            .OrderBy(g => g.Key)
-            .Skip(-1, false)
-            .Take(-1, false)
-            .Select(g => g.Key)
-            .Skip(1)
-            .Take(1);
-
-        // Slicing semantics stay intact (Skip(-1)/Take(-1) are no-ops at evaluation time; first value preserved).
         var customers = new List<Customer> { new(1, "A", 1), new(2, "B", 1), new(3, "C", 1) };
-        skipNegOnePre.Evaluate(customers).Should().Equal("A", "B", "C");
-        takeNegOnePre.Evaluate(customers).Should().Equal("A", "B", "C");
-        inactiveNegOne.Evaluate(customers).Should().Equal("B");
+        preSkip.Evaluate(customers).Should().Equal("A", "B");
+        postSpec.Evaluate(customers).Should().Equal("B");
 
-        // WithProjectionOf preserves _hasSkip/_hasTake on the cloned plan.
+        // Zero active Skip/Take still trigger cross-stage duplicate guards and preserve clone state.
+        var zeroSkip = new Specification<Customer, string>();
+        var zeroSkipResult = zeroSkip.Query.GroupBy(c => c.City).OrderBy(g => g.Key).Skip(0).Select(g => g.Key);
+        FluentActions.Invoking(() => zeroSkipResult.Skip(1)).Should().Throw<DuplicateSkipException>();
+
+        var zeroTake = new Specification<Customer, string>();
+        var zeroTakeResult = zeroTake.Query.GroupBy(c => c.City).OrderBy(g => g.Key).Take(0).Select(g => g.Key);
+        FluentActions.Invoking(() => zeroTakeResult.Take(1)).Should().Throw<DuplicateTakeException>();
+
         var source = new Specification<Customer>();
-        var clonedSkip = source.WithProjectionOf(skipNegOnePre);
-        var clonedTake = source.WithProjectionOf(takeNegOnePre);
+        var clonedSkip = source.WithProjectionOf(zeroSkip);
+        var clonedTake = source.WithProjectionOf(zeroTake);
         clonedSkip.Evaluate(customers).Should().Equal("A", "B", "C");
-        clonedTake.Evaluate(customers).Should().Equal("A", "B", "C");
+        clonedTake.Evaluate(customers).Should().BeEmpty();
     }
 
     [Fact]

@@ -662,6 +662,8 @@ sealed class CrossEntityBulkItemSpec : Specification<BulkItem>, ISpecification<B
     PagedResult<BulkTag> ISpecification<BulkTag>.EvaluatePaged(IEnumerable<BulkTag> entities, IPagingFilter filter) => throw new NotImplementedException();
     PagedResult<BulkTag> ISpecification<BulkTag>.EvaluatePaged(IEnumerable<BulkTag> entities, IPagingFilter filter, PaginationSettings settings) => throw new NotImplementedException();
     public IEnumerable<OrderExpressionInfo<string?>> ResultOrderExpressions => [];
+    public int ResultSkip => -1;
+    public int ResultTake => -1;
     public bool IsGrouped => false;
     PagedResult<string?> ISpecification<BulkTag, string?>.EvaluatePaged(IEnumerable<BulkTag> entities, IPagingFilter filter) => throw new NotImplementedException();
     PagedResult<string?> ISpecification<BulkTag, string?>.EvaluatePaged(IEnumerable<BulkTag> entities, IPagingFilter filter, PaginationSettings settings) => throw new NotImplementedException();

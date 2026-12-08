@@ -3,14 +3,15 @@
 public static partial class SpecificationBuilderExtensions
 {
     /// <summary>
-    /// Sets the number of items to take in the specification. Applied after projection, <c>Distinct</c>, and post-projection <c>OrderBy</c> when <c>Distinct</c> or post-projection <c>OrderBy</c> is enabled; otherwise applied before <c>Select</c>/<c>SelectMany</c>.
+    /// Sets the number of projected items to take in the specification. Always applied after <c>Select</c>/<c>SelectMany</c>, <c>Distinct</c>, and post-projection <c>OrderBy</c>.
     /// </summary>
     /// <typeparam name="T">The type of the entity.</typeparam>
     /// <typeparam name="TResult">The type of the projected result.</typeparam>
     /// <param name="builder">The projected specification builder.</param>
-    /// <param name="take">The number of items to take.</param>
+    /// <param name="take">The non-negative number of projected items to take.</param>
     /// <returns>The updated projected specification builder.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="builder"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="take"/> is negative.</exception>
     /// <exception cref="DuplicateTakeException">If take value is already set.</exception>
     /// <remarks>For a paged query, leave <c>Skip</c> and <c>Take</c> unset and pass an <c>IPagingFilter</c>: <c>PagedListAsync</c>, <c>ToPagedListAsync</c> and <c>EvaluatePaged</c> throw <see cref="ArgumentException"/> for a specification with a <c>Skip</c> above 0 or any <c>Take</c> (analyzer rule OSPEC003).</remarks>
     public static IProjectedSpecificationBuilder<T, TResult> Take<T, TResult>(
@@ -19,15 +20,16 @@ public static partial class SpecificationBuilderExtensions
         => Take(builder, take, true);
 
     /// <summary>
-    /// Sets the number of items to take in the specification when <paramref name="condition"/> is <see langword="true"/>. Applied after projection, <c>Distinct</c>, and post-projection <c>OrderBy</c> when <c>Distinct</c> or post-projection <c>OrderBy</c> is enabled; otherwise applied before <c>Select</c>/<c>SelectMany</c>.
+    /// Sets the number of projected items to take in the specification when <paramref name="condition"/> is <see langword="true"/>. Always applied after <c>Select</c>/<c>SelectMany</c>, <c>Distinct</c>, and post-projection <c>OrderBy</c>.
     /// </summary>
     /// <typeparam name="T">The type of the entity.</typeparam>
     /// <typeparam name="TResult">The type of the projected result.</typeparam>
     /// <param name="builder">The projected specification builder.</param>
-    /// <param name="take">The number of items to take.</param>
+    /// <param name="take">The non-negative number of projected items to take.</param>
     /// <param name="condition">The condition to evaluate.</param>
     /// <returns>The updated projected specification builder.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="builder"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="condition"/> is <see langword="true"/> and <paramref name="take"/> is negative.</exception>
     /// <exception cref="DuplicateTakeException">If take value is already set.</exception>
     /// <remarks>For a paged query, leave <c>Skip</c> and <c>Take</c> unset and pass an <c>IPagingFilter</c>: <c>PagedListAsync</c>, <c>ToPagedListAsync</c> and <c>EvaluatePaged</c> throw <see cref="ArgumentException"/> for a specification with a <c>Skip</c> above 0 or any <c>Take</c> (analyzer rule OSPEC003).</remarks>
     public static IProjectedSpecificationBuilder<T, TResult> Take<T, TResult>(
@@ -39,21 +41,22 @@ public static partial class SpecificationBuilderExtensions
 
         if (condition)
         {
-            builder.Specification.SetTake(take);
+            builder.Specification.SetResultTake(take);
         }
 
         return StripOrderedProjectedBuilder(builder);
     }
 
     /// <summary>
-    /// Sets the number of items to skip in the specification. Applied after projection, <c>Distinct</c>, and post-projection <c>OrderBy</c> when <c>Distinct</c> or post-projection <c>OrderBy</c> is enabled; otherwise applied before <c>Select</c>/<c>SelectMany</c>.
+    /// Sets the number of projected items to skip in the specification. Always applied after <c>Select</c>/<c>SelectMany</c>, <c>Distinct</c>, and post-projection <c>OrderBy</c>.
     /// </summary>
     /// <typeparam name="T">The type of the entity.</typeparam>
     /// <typeparam name="TResult">The type of the projected result.</typeparam>
     /// <param name="builder">The projected specification builder.</param>
-    /// <param name="skip">The number of items to skip.</param>
+    /// <param name="skip">The non-negative number of projected items to skip.</param>
     /// <returns>The updated projected specification builder.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="builder"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="skip"/> is negative.</exception>
     /// <exception cref="DuplicateSkipException">If the skip value is already set.</exception>
     /// <remarks>For a paged query, leave <c>Skip</c> and <c>Take</c> unset and pass an <c>IPagingFilter</c>: <c>PagedListAsync</c>, <c>ToPagedListAsync</c> and <c>EvaluatePaged</c> throw <see cref="ArgumentException"/> for a specification with a <c>Skip</c> above 0 or any <c>Take</c> (analyzer rule OSPEC003).</remarks>
     public static IProjectedSpecificationBuilder<T, TResult> Skip<T, TResult>(
@@ -62,15 +65,16 @@ public static partial class SpecificationBuilderExtensions
         => Skip(builder, skip, true);
 
     /// <summary>
-    /// Sets the number of items to skip in the specification when <paramref name="condition"/> is <see langword="true"/>. Applied after projection, <c>Distinct</c>, and post-projection <c>OrderBy</c> when <c>Distinct</c> or post-projection <c>OrderBy</c> is enabled; otherwise applied before <c>Select</c>/<c>SelectMany</c>.
+    /// Sets the number of projected items to skip in the specification when <paramref name="condition"/> is <see langword="true"/>. Always applied after <c>Select</c>/<c>SelectMany</c>, <c>Distinct</c>, and post-projection <c>OrderBy</c>.
     /// </summary>
     /// <typeparam name="T">The type of the entity.</typeparam>
     /// <typeparam name="TResult">The type of the projected result.</typeparam>
     /// <param name="builder">The projected specification builder.</param>
-    /// <param name="skip">The number of items to skip.</param>
+    /// <param name="skip">The non-negative number of projected items to skip.</param>
     /// <param name="condition">The condition to evaluate.</param>
     /// <returns>The updated projected specification builder.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="builder"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="condition"/> is <see langword="true"/> and <paramref name="skip"/> is negative.</exception>
     /// <exception cref="DuplicateSkipException">If the skip value is already set.</exception>
     /// <remarks>For a paged query, leave <c>Skip</c> and <c>Take</c> unset and pass an <c>IPagingFilter</c>: <c>PagedListAsync</c>, <c>ToPagedListAsync</c> and <c>EvaluatePaged</c> throw <see cref="ArgumentException"/> for a specification with a <c>Skip</c> above 0 or any <c>Take</c> (analyzer rule OSPEC003).</remarks>
     public static IProjectedSpecificationBuilder<T, TResult> Skip<T, TResult>(
@@ -82,7 +86,7 @@ public static partial class SpecificationBuilderExtensions
 
         if (condition)
         {
-            builder.Specification.SetSkip(skip);
+            builder.Specification.SetResultSkip(skip);
         }
 
         return StripOrderedProjectedBuilder(builder);
@@ -96,6 +100,7 @@ public static partial class SpecificationBuilderExtensions
     /// <param name="builder">The specification builder.</param>
     /// <param name="take">The number of items to take.</param>
     /// <returns>The updated specification builder.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="take"/> is negative.</exception>
     /// <exception cref="DuplicateTakeException">If take value is already set.</exception>
     /// <remarks>For a paged query, leave <c>Skip</c> and <c>Take</c> unset and pass an <c>IPagingFilter</c>: <c>PagedListAsync</c>, <c>ToPagedListAsync</c> and <c>EvaluatePaged</c> throw <see cref="ArgumentException"/> for a specification with a <c>Skip</c> above 0 or any <c>Take</c> (analyzer rule OSPEC003).</remarks>
     public static ISpecificationBuilder<T, TResult> Take<T, TResult>(
@@ -115,6 +120,7 @@ public static partial class SpecificationBuilderExtensions
     /// <param name="take">The number of items to take.</param>
     /// <param name="condition">The condition to evaluate.</param>
     /// <returns>The updated specification builder.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="take"/> is negative.</exception>
     /// <exception cref="DuplicateTakeException">If take value is already set.</exception>
     /// <remarks>For a paged query, leave <c>Skip</c> and <c>Take</c> unset and pass an <c>IPagingFilter</c>: <c>PagedListAsync</c>, <c>ToPagedListAsync</c> and <c>EvaluatePaged</c> throw <see cref="ArgumentException"/> for a specification with a <c>Skip</c> above 0 or any <c>Take</c> (analyzer rule OSPEC003).</remarks>
     public static ISpecificationBuilder<T, TResult> Take<T, TResult>(
@@ -133,6 +139,7 @@ public static partial class SpecificationBuilderExtensions
     /// <param name="builder">The specification builder.</param>
     /// <param name="take">The number of items to take.</param>
     /// <returns>The updated specification builder.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="take"/> is negative.</exception>
     /// <exception cref="DuplicateTakeException">If take value is already set.</exception>
     /// <remarks>For a paged query, leave <c>Skip</c> and <c>Take</c> unset and pass an <c>IPagingFilter</c>: <c>PagedListAsync</c>, <c>ToPagedListAsync</c> and <c>EvaluatePaged</c> throw <see cref="ArgumentException"/> for a specification with a <c>Skip</c> above 0 or any <c>Take</c> (analyzer rule OSPEC003).</remarks>
     public static ISpecificationBuilder<T> Take<T>(
@@ -148,6 +155,7 @@ public static partial class SpecificationBuilderExtensions
     /// <param name="take">The number of items to take.</param>
     /// <param name="condition">The condition to evaluate.</param>
     /// <returns>The updated specification builder.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="take"/> is negative.</exception>
     /// <exception cref="DuplicateTakeException">If take value is already set.</exception>
     /// <remarks>For a paged query, leave <c>Skip</c> and <c>Take</c> unset and pass an <c>IPagingFilter</c>: <c>PagedListAsync</c>, <c>ToPagedListAsync</c> and <c>EvaluatePaged</c> throw <see cref="ArgumentException"/> for a specification with a <c>Skip</c> above 0 or any <c>Take</c> (analyzer rule OSPEC003).</remarks>
     public static ISpecificationBuilder<T> Take<T>(
@@ -171,6 +179,7 @@ public static partial class SpecificationBuilderExtensions
     /// <param name="builder">The specification builder.</param>
     /// <param name="skip">The number of items to skip.</param>
     /// <returns>The updated specification builder.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="skip"/> is negative.</exception>
     /// <exception cref="DuplicateSkipException">If the skip value is already set.</exception>
     /// <remarks>For a paged query, leave <c>Skip</c> and <c>Take</c> unset and pass an <c>IPagingFilter</c>: <c>PagedListAsync</c>, <c>ToPagedListAsync</c> and <c>EvaluatePaged</c> throw <see cref="ArgumentException"/> for a specification with a <c>Skip</c> above 0 or any <c>Take</c> (analyzer rule OSPEC003).</remarks>
     public static ISpecificationBuilder<T, TResult> Skip<T, TResult>(
@@ -190,6 +199,7 @@ public static partial class SpecificationBuilderExtensions
     /// <param name="skip">The number of items to skip.</param>
     /// <param name="condition">The condition to evaluate.</param>
     /// <returns>The updated specification builder.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="skip"/> is negative.</exception>
     /// <exception cref="DuplicateSkipException">If the skip value is already set.</exception>
     /// <remarks>For a paged query, leave <c>Skip</c> and <c>Take</c> unset and pass an <c>IPagingFilter</c>: <c>PagedListAsync</c>, <c>ToPagedListAsync</c> and <c>EvaluatePaged</c> throw <see cref="ArgumentException"/> for a specification with a <c>Skip</c> above 0 or any <c>Take</c> (analyzer rule OSPEC003).</remarks>
     public static ISpecificationBuilder<T, TResult> Skip<T, TResult>(
@@ -208,6 +218,7 @@ public static partial class SpecificationBuilderExtensions
     /// <param name="builder">The specification builder.</param>
     /// <param name="skip">The number of items to skip.</param>
     /// <returns>The updated specification builder.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="skip"/> is negative.</exception>
     /// <exception cref="DuplicateSkipException">If the skip value is already set.</exception>
     /// <remarks>For a paged query, leave <c>Skip</c> and <c>Take</c> unset and pass an <c>IPagingFilter</c>: <c>PagedListAsync</c>, <c>ToPagedListAsync</c> and <c>EvaluatePaged</c> throw <see cref="ArgumentException"/> for a specification with a <c>Skip</c> above 0 or any <c>Take</c> (analyzer rule OSPEC003).</remarks>
     public static ISpecificationBuilder<T> Skip<T>(
@@ -223,6 +234,7 @@ public static partial class SpecificationBuilderExtensions
     /// <param name="skip">The number of items to skip.</param>
     /// <param name="condition">The condition to evaluate.</param>
     /// <returns>The updated specification builder.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="skip"/> is negative.</exception>
     /// <exception cref="DuplicateSkipException">If the skip value is already set.</exception>
     /// <remarks>For a paged query, leave <c>Skip</c> and <c>Take</c> unset and pass an <c>IPagingFilter</c>: <c>PagedListAsync</c>, <c>ToPagedListAsync</c> and <c>EvaluatePaged</c> throw <see cref="ArgumentException"/> for a specification with a <c>Skip</c> above 0 or any <c>Take</c> (analyzer rule OSPEC003).</remarks>
     public static ISpecificationBuilder<T> Skip<T>(

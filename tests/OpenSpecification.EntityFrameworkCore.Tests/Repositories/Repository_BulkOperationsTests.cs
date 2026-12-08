@@ -410,6 +410,8 @@ public class Repository_BulkOperationsTests(TestFactory factory) : IntegrationTe
         PagedResult<Company> ISpecification<Company>.EvaluatePaged(IEnumerable<Company> entities, IPagingFilter filter) => throw new NotImplementedException();
         PagedResult<Company> ISpecification<Company>.EvaluatePaged(IEnumerable<Company> entities, IPagingFilter filter, PaginationSettings settings) => throw new NotImplementedException();
         public IEnumerable<OrderExpressionInfo<string?>> ResultOrderExpressions => [];
+        public int ResultSkip => -1;
+        public int ResultTake => -1;
         public bool IsGrouped => false;
         PagedResult<string?> ISpecification<Company, string?>.EvaluatePaged(IEnumerable<Company> entities, IPagingFilter filter) => throw new NotImplementedException();
         PagedResult<string?> ISpecification<Company, string?>.EvaluatePaged(IEnumerable<Company> entities, IPagingFilter filter, PaginationSettings settings) => throw new NotImplementedException();
@@ -422,6 +424,8 @@ public class Repository_BulkOperationsTests(TestFactory factory) : IntegrationTe
         public new Func<IEnumerable<string?>, IEnumerable<string?>>? PostProcessingAction => null;
         public new IEnumerable<string?> Evaluate(IEnumerable<Country> entities) => entities.Select(x => x.Name);
         public IEnumerable<OrderExpressionInfo<string?>> ResultOrderExpressions => [];
+        public int ResultSkip => -1;
+        public int ResultTake => -1;
         public bool IsGrouped => false;
         PagedResult<string?> ISpecification<Country, string?>.EvaluatePaged(IEnumerable<Country> entities, IPagingFilter filter) => throw new NotImplementedException();
         PagedResult<string?> ISpecification<Country, string?>.EvaluatePaged(IEnumerable<Country> entities, IPagingFilter filter, PaginationSettings settings) => throw new NotImplementedException();

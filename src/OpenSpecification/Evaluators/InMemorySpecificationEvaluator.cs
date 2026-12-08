@@ -71,10 +71,12 @@ public class InMemorySpecificationEvaluator : IInMemorySpecificationEvaluator
         if (specification.Selector is null && specification.SelectorMany is null) throw SpecificationErrors.SelectorNotFound(specification);
         if (specification.Selector != null && specification.SelectorMany != null) throw SpecificationErrors.ConcurrentSelectors(specification);
 
-        if (DistinctEvaluator.IsDistinctSpecification(specification) || ResultOrderHelper.HasOrdering(specification))
-        {
-            ResultOrderHelper.ValidateNonGroupedProjection(specification);
+        var orderSteps = ResultOrderHelper.GetSteps(specification);
+        var hasResultOrdering = ResultOrderHelper.HasPrimary(orderSteps);
+        ResultOrderHelper.ValidateNonGroupedProjection(specification, hasResultOrdering);
 
+        if (DistinctEvaluator.IsDistinctSpecification(specification) || hasResultOrdering)
+        {
             var projectionInput = EvaluateStage(source, specification, SpecificationEvaluationStage.ProjectionInput);
 
             if (((ISpecification<T>)specification).PostProcessingAction is { } entityPostProcessing)
@@ -82,7 +84,7 @@ public class InMemorySpecificationEvaluator : IInMemorySpecificationEvaluator
                 projectionInput = entityPostProcessing(projectionInput);
             }
 
-            var postProjected = ResultOrderHelper.ApplyPostProjection(projectionInput, specification);
+            var postProjected = ResultOrderHelper.ApplyPostProjection(projectionInput, specification, orderSteps);
 
             return specification.PostProcessingAction is null
                 ? postProjected
@@ -94,6 +96,8 @@ public class InMemorySpecificationEvaluator : IInMemorySpecificationEvaluator
         var resultQuery = specification.Selector != null
           ? baseQuery.Select(ProjectionSelectors.Selector(specification))
           : baseQuery.SelectMany(ProjectionSelectors.SelectorMany(specification));
+
+        resultQuery = ResultOrderHelper.ApplyResultPaging(resultQuery, specification.ResultSkip, specification.ResultTake);
 
         return specification.PostProcessingAction is null
             ? resultQuery
@@ -178,12 +182,14 @@ public class InMemorySpecificationEvaluator : IInMemorySpecificationEvaluator
         if (specification.Selector is null && specification.SelectorMany is null) throw SpecificationErrors.SelectorNotFound(specification);
         if (specification.Selector != null && specification.SelectorMany != null) throw SpecificationErrors.ConcurrentSelectors(specification);
 
-        if (DistinctEvaluator.IsDistinctSpecification(specification) || ResultOrderHelper.HasOrdering(specification))
-        {
-            ResultOrderHelper.ValidateNonGroupedProjection(specification);
+        var orderSteps = ResultOrderHelper.GetSteps(specification);
+        var hasResultOrdering = ResultOrderHelper.HasPrimary(orderSteps);
+        ResultOrderHelper.ValidateNonGroupedProjection(specification, hasResultOrdering);
 
+        if (DistinctEvaluator.IsDistinctSpecification(specification) || hasResultOrdering)
+        {
             var projectionInput = EvaluateStage(source, specification, SpecificationEvaluationStage.ProjectionInput);
-            var postProjected = ResultOrderHelper.ApplyPostProjection(projectionInput, specification);
+            var postProjected = ResultOrderHelper.ApplyPostProjection(projectionInput, specification, orderSteps);
 
             return SlicePage(postProjected, filter, settings);
         }
@@ -314,10 +320,7 @@ public class InMemorySpecificationEvaluator : IInMemorySpecificationEvaluator
         if (specification.Selector is null && specification.SelectorMany is null) throw SpecificationErrors.SelectorNotFound(specification);
         if (specification.Selector is not null && specification.SelectorMany is not null) throw SpecificationErrors.ConcurrentSelectors(specification);
 
-        if (DistinctEvaluator.IsDistinctSpecification(specification) || ResultOrderHelper.HasOrdering(specification))
-        {
-            ResultOrderHelper.ValidateNonGroupedProjection(specification);
-        }
+        ResultOrderHelper.ValidateNonGroupedProjection(specification);
     }
 
     private static PagedResult<TItem> SlicePage<TItem>(IEnumerable<TItem> sequence, IPagingFilter filter, PaginationSettings settings)

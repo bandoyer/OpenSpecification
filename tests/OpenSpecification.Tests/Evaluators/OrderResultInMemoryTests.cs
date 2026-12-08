@@ -164,4 +164,76 @@ public class OrderResultInMemoryTests
 
         composed.Evaluate(SampleStores).Select(d => d.Name).Should().Equal("B-1", "B-2");
     }
+
+    [Fact]
+    public void SelectMany_PostProjectionSkipTake_AlwaysSlicesProjectedRowsRegardlessOfOrderByOrDistinct()
+    {
+        // SampleStores Tags flattened: ["beta", "alpha", "gamma", "alpha", "delta", "beta", "gamma", "alpha"]
+        var condFalse = new Specification<Store, string>();
+        condFalse.Query
+            .SelectMany(s => s.Tags)
+            .OrderBy(t => t, false)
+            .Take(2);
+
+        var condTrue = new Specification<Store, string>();
+        condTrue.Query
+            .SelectMany(s => s.Tags)
+            .OrderBy(t => t, true)
+            .Take(2);
+
+        var plainTake = new Specification<Store, string>();
+        plainTake.Query
+            .SelectMany(s => s.Tags)
+            .Take(2);
+
+        var plainSkipTake = new Specification<Store, string>();
+        plainSkipTake.Query
+            .SelectMany(s => s.Tags)
+            .Skip(1)
+            .Take(2);
+
+        var preTake = new Specification<Store, string>();
+        preTake.Query
+            .Take(2)
+            .SelectMany(s => s.Tags);
+
+        condFalse.Evaluate(SampleStores).Should().Equal("beta", "alpha");
+        condTrue.Evaluate(SampleStores).Should().Equal("alpha", "alpha");
+        plainTake.Evaluate(SampleStores).Should().Equal("beta", "alpha");
+        plainSkipTake.Evaluate(SampleStores).Should().Equal("alpha", "gamma");
+        // Pre-projection Take(2) slices first 2 stores (4 tags total)
+        preTake.Evaluate(SampleStores).Should().Equal("beta", "alpha", "gamma", "alpha");
+
+        condFalse.Skip.Should().Be(-1);
+        condFalse.Take.Should().Be(-1);
+        condFalse.ResultSkip.Should().Be(-1);
+        condFalse.ResultTake.Should().Be(2);
+        preTake.Take.Should().Be(2);
+        preTake.ResultTake.Should().Be(-1);
+    }
+
+    [Fact]
+    public void EntitySkipOrTake_CombinedWithPostProjectionPagingOrOrderByOrDistinct_ThrowsNotSupportedException()
+    {
+        var mixedSkipTake = new Specification<Store, string>();
+        mixedSkipTake.Query.Skip(1).Select(s => s.Name).Take(2);
+
+        var mixedTakeSkip = new Specification<Store, string>();
+        mixedTakeSkip.Query.Take(2).Select(s => s.Name).Skip(1);
+
+        var entitySkipZeroResultOrder = new Specification<Store, string>();
+        entitySkipZeroResultOrder.Query.Skip(0).Select(s => s.Name).OrderBy(n => n);
+
+        var entityTakeResultOrder = new Specification<Store, string>();
+        entityTakeResultOrder.Query.Take(2).SelectMany(s => s.Tags).OrderBy(t => t);
+
+        FluentActions.Invoking(() => mixedSkipTake.Evaluate(SampleStores).ToList())
+            .Should().Throw<NotSupportedException>().WithMessage("*combines entity Skip or Take with post-projection Skip or Take*");
+        FluentActions.Invoking(() => mixedTakeSkip.Evaluate(SampleStores).ToList())
+            .Should().Throw<NotSupportedException>().WithMessage("*combines entity Skip or Take with post-projection Skip or Take*");
+        FluentActions.Invoking(() => entitySkipZeroResultOrder.Evaluate(SampleStores).ToList())
+            .Should().Throw<NotSupportedException>().WithMessage("*entity Skip or Take before post-projection OrderBy*");
+        FluentActions.Invoking(() => entityTakeResultOrder.Evaluate(SampleStores).ToList())
+            .Should().Throw<NotSupportedException>().WithMessage("*entity Skip or Take before post-projection OrderBy*");
+    }
 }

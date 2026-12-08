@@ -389,18 +389,30 @@ public class InMemorySpecificationEvaluatorPagedTests
         groupSkip.Query.GroupBy(x => x.Group).Skip(1).Select(g => g.Key);
         var groupTake = new Specification<Customer, string>();
         groupTake.Query.GroupBy(x => x.Group).Select(g => g.Key).Take(1);
+        var resultSkip = new Specification<Customer, string>();
+        resultSkip.Query.Select(x => x.FirstName).Skip(1);
+        var resultTake = new Specification<Customer, string>();
+        resultTake.Query.Select(x => x.FirstName).Take(1);
+        var resultTakeZero = new Specification<Customer, string>();
+        resultTakeZero.Query.Select(x => x.FirstName).Take(0);
 
         Action a1 = () => entitySkip.EvaluatePaged(source, filter);
         Action a2 = () => entityTake.EvaluatePaged(source, filter);
         Action a3 = () => entityTakeZero.EvaluatePaged(source, filter);
         Action a4 = () => groupSkip.EvaluatePaged(source, filter);
         Action a5 = () => groupTake.EvaluatePaged(source, filter);
+        Action a6 = () => resultSkip.EvaluatePaged(source, filter);
+        Action a7 = () => resultTake.EvaluatePaged(source, filter);
+        Action a8 = () => resultTakeZero.EvaluatePaged(source, filter);
 
         a1.Should().Throw<ArgumentException>().WithParameterName("specification");
         a2.Should().Throw<ArgumentException>().WithParameterName("specification");
         a3.Should().Throw<ArgumentException>().WithParameterName("specification");
         a4.Should().Throw<ArgumentException>().WithParameterName("specification");
         a5.Should().Throw<ArgumentException>().WithParameterName("specification");
+        a6.Should().Throw<ArgumentException>().WithParameterName("specification");
+        a7.Should().Throw<ArgumentException>().WithParameterName("specification");
+        a8.Should().Throw<ArgumentException>().WithParameterName("specification");
         source.EnumerationCount.Should().Be(0);
 
         var entitySkipZero = new Specification<Customer>();
@@ -412,6 +424,11 @@ public class InMemorySpecificationEvaluatorPagedTests
         groupSkipZero.Query.GroupBy(x => x.Group).Skip(0).Select(g => g.Key);
         var okGroup = groupSkipZero.EvaluatePaged([new(1, "A", "xy", "G1")], filter);
         okGroup.Items.Should().Equal("G1");
+
+        var resultSkipZero = new Specification<Customer, string>();
+        resultSkipZero.Query.Select(x => x.FirstName).Skip(0);
+        var okResult = resultSkipZero.EvaluatePaged([new(1, "A", "xy", "G1"), new(2, "B", "xy", "G2")], filter);
+        okResult.Items.Should().Equal("A", "B");
     }
 
     [Fact]
