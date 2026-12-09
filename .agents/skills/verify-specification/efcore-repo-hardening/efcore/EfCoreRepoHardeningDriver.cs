@@ -284,6 +284,7 @@ try
         var dualNull = new DualCollection([new Country { Name = "PartialDual" }, null!], covKeep);
         var rDualEx = await CaptureAsync(() => covRepo.AddRangeAsync(dualNull));
         var fDualEx = await CaptureAsync(() => covFactoryRepo.AddRangeAsync(dualNull));
+        var dualSqlCommands = sqlRecorder.TotalCommands;
 
         await using var verifyCov = new HardeningContext(options);
         var covSurvivors = await verifyCov.Countries.AsNoTracking().OrderBy(c => c.Name).Select(c => c.Name).ToListAsync();
@@ -291,8 +292,8 @@ try
             covDeleted == 1
             && covSurvivors.SequenceEqual(["Keep", "North"])
             && IsArgNull(rDualEx, "entities") && IsArgNull(fDualEx, "entities")
-            && !covDb.ChangeTracker.Entries().Any() && covFactory.AsyncCalls == 0 && sqlRecorder.TotalCommands == 0,
-            $"deleted={covDeleted}, survivors=[{string.Join(",", covSurvivors)}], rDual={DescribeEx(rDualEx)}, fDual={DescribeEx(fDualEx)}, entries={covDb.ChangeTracker.Entries().Count()}, fAsync={covFactory.AsyncCalls}");
+            && !covDb.ChangeTracker.Entries().Any() && covFactory.AsyncCalls == 0 && dualSqlCommands == 0,
+            $"deleted={covDeleted}, survivors=[{string.Join(",", covSurvivors)}], rDual={DescribeEx(rDualEx)}, fDual={DescribeEx(fDualEx)}, entries={covDb.ChangeTracker.Entries().Count()}, fAsync={covFactory.AsyncCalls}, sql={dualSqlCommands}");
     }
 
     // 3. CancellationToken checks across all 9 write methods on both repositories (AutoSave true/false, empty ranges, precedence)
