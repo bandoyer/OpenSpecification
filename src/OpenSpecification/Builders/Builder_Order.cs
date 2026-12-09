@@ -248,6 +248,8 @@ public static partial class SpecificationBuilderExtensions
         OrderTypeEnum orderType,
         bool condition)
     {
+        ArgumentNullException.ThrowIfNull(builder);
+
         if (condition)
         {
             var expr = OrderExpressionInfo<T>.Create(keySelector, orderType);
@@ -266,6 +268,8 @@ public static partial class SpecificationBuilderExtensions
         OrderTypeEnum orderType,
         bool condition)
     {
+        ArgumentNullException.ThrowIfNull(builder);
+
         if (condition)
         {
             var expr = OrderExpressionInfo<T>.Create(keySelector, orderType);
@@ -284,6 +288,8 @@ public static partial class SpecificationBuilderExtensions
         OrderTypeEnum orderType,
         bool condition)
     {
+        ArgumentNullException.ThrowIfNull(builder);
+
         var isDiscarded = builder is SpecificationBuilder<T> { IsChainDiscarded: true };
         if (condition && !isDiscarded)
         {
@@ -301,6 +307,8 @@ public static partial class SpecificationBuilderExtensions
         OrderTypeEnum orderType,
         bool condition)
     {
+        ArgumentNullException.ThrowIfNull(builder);
+
         var isDiscarded = builder is SpecificationBuilder<T> { IsChainDiscarded: true };
         if (condition && !isDiscarded)
         {

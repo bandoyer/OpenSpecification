@@ -40,7 +40,8 @@ public class InMemoryRepository<[DynamicallyAccessedMembers(DynamicallyAccessedM
     /// <param name="keySelector">
     /// Returns an entity's key, which <see cref="GetByIdAsync{TId}"/> compares with <see cref="object.Equals(object, object)"/>
     /// and which <c>UpdateAsync</c> and <c>DeleteAsync</c> use to find a stored entity that isn't the same instance.
-    /// Defaults to the public <c>Id</c> property of <typeparamref name="T"/>, else its <c>&lt;TypeName&gt;Id</c> property.
+    /// Defaults to the public <c>Id</c> property of <typeparamref name="T"/>, else its <c>&lt;TypeName&gt;Id</c> property
+    /// (matched case-insensitively, preferring an exact-case match when both exist).
     /// </param>
     /// <param name="evaluator">The evaluator that runs specifications. Defaults to <see cref="InMemorySpecificationEvaluator.Default"/>.</param>
     public InMemoryRepository(IEnumerable<T>? seed = null, Func<T, object?>? keySelector = null, InMemorySpecificationEvaluator? evaluator = null)
@@ -174,6 +175,8 @@ public class InMemoryRepository<[DynamicallyAccessedMembers(DynamicallyAccessedM
     /// <exception cref="InvalidOperationException">If no key selector was passed and <typeparamref name="T"/> has neither an <c>Id</c> nor a <c>&lt;TypeName&gt;Id</c> property.</exception>
     public virtual Task<T?> GetByIdAsync<TId>(TId id, CancellationToken cancellationToken = default) where TId : notnull
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         var keySelector = _keySelector ?? throw new InvalidOperationException(
             $"InMemoryRepository<{typeof(T).Name}> can't find an entity by id: {typeof(T).Name} has no public 'Id' or '{typeof(T).Name}Id' property. " +
             "Pass a keySelector to the InMemoryRepository constructor, such as 'entity => entity.Code'.");
@@ -185,6 +188,7 @@ public class InMemoryRepository<[DynamicallyAccessedMembers(DynamicallyAccessedM
     public virtual Task<T?> FirstOrDefaultAsync(ISpecification<T> specification, CancellationToken cancellationToken = default)
     {
         PostProcessingGuard.EnsureNotSet(specification, nameof(FirstOrDefaultAsync));
+        cancellationToken.ThrowIfCancellationRequested();
         return Task.FromResult(_evaluator.Evaluate(Saved, specification).FirstOrDefault());
     }
 
@@ -192,6 +196,7 @@ public class InMemoryRepository<[DynamicallyAccessedMembers(DynamicallyAccessedM
     public virtual Task<TResult?> FirstOrDefaultAsync<TResult>(ISpecification<T, TResult> specification, CancellationToken cancellationToken = default)
     {
         PostProcessingGuard.EnsureNotSet(specification, nameof(FirstOrDefaultAsync));
+        cancellationToken.ThrowIfCancellationRequested();
         return Task.FromResult(_evaluator.Evaluate(Saved, specification).FirstOrDefault());
     }
 
@@ -200,6 +205,7 @@ public class InMemoryRepository<[DynamicallyAccessedMembers(DynamicallyAccessedM
     public virtual Task<T?> SingleOrDefaultAsync(ISpecification<T> specification, CancellationToken cancellationToken = default)
     {
         PostProcessingGuard.EnsureNotSet(specification, nameof(SingleOrDefaultAsync));
+        cancellationToken.ThrowIfCancellationRequested();
         return Task.FromResult(_evaluator.Evaluate(Saved, specification).SingleOrDefault());
     }
 
@@ -208,21 +214,30 @@ public class InMemoryRepository<[DynamicallyAccessedMembers(DynamicallyAccessedM
     public virtual Task<TResult?> SingleOrDefaultAsync<TResult>(ISpecification<T, TResult> specification, CancellationToken cancellationToken = default)
     {
         PostProcessingGuard.EnsureNotSet(specification, nameof(SingleOrDefaultAsync));
+        cancellationToken.ThrowIfCancellationRequested();
         return Task.FromResult(_evaluator.Evaluate(Saved, specification).SingleOrDefault());
     }
 
     /// <inheritdoc/>
     public virtual Task<List<T>> ListAsync(CancellationToken cancellationToken = default)
-        => Task.FromResult(_entities.ToList());
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult(_entities.ToList());
+    }
 
     /// <inheritdoc/>
     public virtual Task<List<T>> ListAsync(ISpecification<T> specification, CancellationToken cancellationToken = default)
-        => Task.FromResult(_evaluator.Evaluate(Saved, specification).ToList());
+    {
+        ArgumentNullException.ThrowIfNull(specification);
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult(_evaluator.Evaluate(Saved, specification).ToList());
+    }
 
     /// <inheritdoc/>
     public virtual Task<List<TResult>> ListAsync<TResult>(ISpecification<T, TResult> specification, CancellationToken cancellationToken = default)
     {
         PostProcessingGuard.EnsureEntityActionNotSet(specification, nameof(ListAsync));
+        cancellationToken.ThrowIfCancellationRequested();
         return Task.FromResult(_evaluator.Evaluate(Saved, specification).ToList());
     }
 
@@ -230,17 +245,22 @@ public class InMemoryRepository<[DynamicallyAccessedMembers(DynamicallyAccessedM
     public virtual Task<int> CountAsync(ISpecification<T> specification, CancellationToken cancellationToken = default)
     {
         PostProcessingGuard.EnsureNotSet(specification, nameof(CountAsync));
+        cancellationToken.ThrowIfCancellationRequested();
         return Task.FromResult(_evaluator.EvaluateCriteria(Saved, specification).Count());
     }
 
     /// <inheritdoc/>
     public virtual Task<int> CountAsync(CancellationToken cancellationToken = default)
-        => Task.FromResult(_entities.Count);
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult(_entities.Count);
+    }
 
     /// <inheritdoc/>
     public virtual Task<int> CountAsync<TResult>(ISpecification<T, TResult> specification, CancellationToken cancellationToken = default)
     {
         PostProcessingGuard.EnsureNotSet(specification, nameof(CountAsync));
+        cancellationToken.ThrowIfCancellationRequested();
         return Task.FromResult(_evaluator.CountProjected(Saved, specification));
     }
 
@@ -248,17 +268,22 @@ public class InMemoryRepository<[DynamicallyAccessedMembers(DynamicallyAccessedM
     public virtual Task<bool> AnyAsync(ISpecification<T> specification, CancellationToken cancellationToken = default)
     {
         PostProcessingGuard.EnsureNotSet(specification, nameof(AnyAsync));
+        cancellationToken.ThrowIfCancellationRequested();
         return Task.FromResult(_evaluator.EvaluateCriteria(Saved, specification).Any());
     }
 
     /// <inheritdoc/>
     public virtual Task<bool> AnyAsync(CancellationToken cancellationToken = default)
-        => Task.FromResult(_entities.Count > 0);
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult(_entities.Count > 0);
+    }
 
     /// <inheritdoc/>
     public virtual Task<bool> AnyAsync<TResult>(ISpecification<T, TResult> specification, CancellationToken cancellationToken = default)
     {
         PostProcessingGuard.EnsureNotSet(specification, nameof(AnyAsync));
+        cancellationToken.ThrowIfCancellationRequested();
         return Task.FromResult(_evaluator.AnyProjected(Saved, specification));
     }
 
@@ -267,7 +292,11 @@ public class InMemoryRepository<[DynamicallyAccessedMembers(DynamicallyAccessedM
     public virtual Task<PagedResult<T>> PagedListAsync(ISpecification<T> specification, IPagingFilter filter, CancellationToken cancellationToken = default)
     {
         specification.EnsurePageable(filter, PaginationSettings, nameof(PagedListAsync));
-        return Task.FromResult(_evaluator.EvaluatePaged(Saved, specification, filter, PaginationSettings));
+        cancellationToken.ThrowIfCancellationRequested();
+        var result = _evaluator.GetType() == typeof(InMemorySpecificationEvaluator)
+            ? _evaluator.EvaluatePagedCore(Saved, specification, filter, PaginationSettings)
+            : _evaluator.EvaluatePaged(Saved, specification, filter, PaginationSettings);
+        return Task.FromResult(result);
     }
 
     /// <inheritdoc/>
@@ -275,7 +304,11 @@ public class InMemoryRepository<[DynamicallyAccessedMembers(DynamicallyAccessedM
     public virtual Task<PagedResult<TResult>> PagedListAsync<TResult>(ISpecification<T, TResult> specification, IPagingFilter filter, CancellationToken cancellationToken = default)
     {
         specification.EnsurePageable(filter, PaginationSettings, nameof(PagedListAsync));
-        return Task.FromResult(_evaluator.EvaluatePaged(Saved, specification, filter, PaginationSettings));
+        cancellationToken.ThrowIfCancellationRequested();
+        var result = _evaluator.GetType() == typeof(InMemorySpecificationEvaluator)
+            ? _evaluator.EvaluatePagedCore(Saved, specification, filter, PaginationSettings)
+            : _evaluator.EvaluatePaged(Saved, specification, filter, PaginationSettings);
+        return Task.FromResult(result);
     }
 
     /// <inheritdoc/>
@@ -351,13 +384,18 @@ public class InMemoryRepository<[DynamicallyAccessedMembers(DynamicallyAccessedM
 
     private static Func<T, object?>? FindConventionKey()
     {
-        var property = Readable("Id") ?? Readable(typeof(T).Name + "Id");
+        // GetProperties on T keeps to the members [DynamicallyAccessedMembers] preserves.
+        var properties = typeof(T).GetProperties(BindingFlags.Public | BindingFlags.Instance);
+        var typeIdName = typeof(T).Name + "Id";
+        var property = Readable(properties, "Id", StringComparison.Ordinal)
+            ?? Readable(properties, "Id", StringComparison.OrdinalIgnoreCase)
+            ?? Readable(properties, typeIdName, StringComparison.Ordinal)
+            ?? Readable(properties, typeIdName, StringComparison.OrdinalIgnoreCase);
         return property is null ? null : entity => property.GetValue(entity);
 
         // The most derived readable, non-indexed property with that name, so a property that hides an inherited one wins.
-        // GetProperties on T keeps to the members [DynamicallyAccessedMembers] preserves.
-        static PropertyInfo? Readable(string name) => typeof(T).GetProperties(BindingFlags.Public | BindingFlags.Instance)
-            .Where(p => p.Name == name && p.CanRead && p.GetIndexParameters().Length == 0)
+        static PropertyInfo? Readable(PropertyInfo[] properties, string name, StringComparison comparison) => properties
+            .Where(p => string.Equals(p.Name, name, comparison) && p.CanRead && p.GetIndexParameters().Length == 0)
             .OrderBy(p => Depth(p.DeclaringType))
             .FirstOrDefault();
 

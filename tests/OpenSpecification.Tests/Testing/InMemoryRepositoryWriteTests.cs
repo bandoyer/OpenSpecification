@@ -276,6 +276,74 @@ public class InMemoryRepositoryWriteTests
     }
 
     [Fact]
+    public async Task ConventionKey_MatchesCaseInsensitively_PreferringExactMatchAndIdOverTypeNameId()
+    {
+        var upperId = new InMemoryRepository<UpperIdEntity>([new UpperIdEntity { ID = 7, Name = "seven" }]);
+        var lowerId = new InMemoryRepository<LowerIdEntity>([new LowerIdEntity { id = 8, Name = "eight" }]);
+        var upperTypeId = new InMemoryRepository<UpperTypeIdEntity>([new UpperTypeIdEntity { UpperTypeIdEntityID = "K9", Name = "nine" }]);
+        var bothId = new InMemoryRepository<BothCaseIdEntity>([new BothCaseIdEntity { Id = 1, ID = 2 }]);
+        var bothTypeId = new InMemoryRepository<BothCaseTypeIdEntity>([new BothCaseTypeIdEntity { BothCaseTypeIdEntityId = "exact", BothCaseTypeIdEntityID = "ci" }]);
+        var ciIdOverTypeId = new InMemoryRepository<LowerIdAndExactTypeIdEntity>([new LowerIdAndExactTypeIdEntity { id = 5, LowerIdAndExactTypeIdEntityId = 55 }]);
+
+        (await upperId.GetByIdAsync(7))!.Name.Should().Be("seven");
+        (await lowerId.GetByIdAsync(8))!.Name.Should().Be("eight");
+        (await upperTypeId.GetByIdAsync("K9"))!.Name.Should().Be("nine");
+
+        // Exact-case match wins when both exact and case-insensitive properties exist.
+        (await bothId.GetByIdAsync(1)).Should().NotBeNull();
+        (await bothId.GetByIdAsync(2)).Should().BeNull();
+        (await bothTypeId.GetByIdAsync("exact")).Should().NotBeNull();
+        (await bothTypeId.GetByIdAsync("ci")).Should().BeNull();
+
+        // Case-insensitive Id beats <TypeName>Id, matching EF Core convention precedence.
+        (await ciIdOverTypeId.GetByIdAsync(5)).Should().NotBeNull();
+        (await ciIdOverTypeId.GetByIdAsync(55)).Should().BeNull();
+
+        // Detached UpdateAsync / DeleteAsync also use the case-insensitive convention key.
+        var updated = new UpperIdEntity { ID = 7, Name = "SEVEN" };
+        (await upperId.UpdateAsync(updated)).Should().Be(1);
+        (await upperId.GetByIdAsync(7))!.Name.Should().Be("SEVEN");
+        (await upperId.DeleteAsync(new UpperIdEntity { ID = 7, Name = "x" })).Should().Be(1);
+        (await upperId.CountAsync()).Should().Be(0);
+    }
+
+    public sealed class UpperIdEntity
+    {
+        public int ID { get; set; }
+        public required string Name { get; set; }
+    }
+
+    public sealed class LowerIdEntity
+    {
+        public int id { get; set; }
+        public required string Name { get; set; }
+    }
+
+    public sealed class UpperTypeIdEntity
+    {
+        public required string UpperTypeIdEntityID { get; set; }
+        public required string Name { get; set; }
+    }
+
+    public sealed class BothCaseIdEntity
+    {
+        public int Id { get; set; }
+        public int ID { get; set; }
+    }
+
+    public sealed class BothCaseTypeIdEntity
+    {
+        public required string BothCaseTypeIdEntityId { get; set; }
+        public required string BothCaseTypeIdEntityID { get; set; }
+    }
+
+    public sealed class LowerIdAndExactTypeIdEntity
+    {
+        public int id { get; set; }
+        public int LowerIdAndExactTypeIdEntityId { get; set; }
+    }
+
+    [Fact]
     public void InMemoryRepository_IsARepositoryAndAUnitOfWork()
     {
         var repository = new InMemoryRepository<City>();

@@ -8,6 +8,25 @@ public class SpecificationEvaluatorTests(TestFactory factory) : IntegrationTest(
     private static readonly SpecificationEvaluator _evaluator = SpecificationEvaluator.Default;
 
     [Fact]
+    public void ThrowsArgumentNullException_GivenNullQuery()
+    {
+        var spec = new Specification<Country>();
+        var sut = () => _evaluator.GetQuery((IQueryable<Country>)null!, spec);
+
+        sut.Should().Throw<ArgumentNullException>().WithParameterName("query");
+    }
+
+    [Fact]
+    public void ThrowsArgumentNullException_GivenNullQueryWithSelector()
+    {
+        var spec = new Specification<Country, string?>();
+        spec.Query.Select(x => x.Name);
+        var sut = () => _evaluator.GetQuery((IQueryable<Country>)null!, spec);
+
+        sut.Should().Throw<ArgumentNullException>().WithParameterName("query");
+    }
+
+    [Fact]
     public void ThrowsArgumentNullException_GivenNullSpec()
     {
         var sut = () => _evaluator.GetQuery(DbContext.Countries, (Specification<Country>)null!);

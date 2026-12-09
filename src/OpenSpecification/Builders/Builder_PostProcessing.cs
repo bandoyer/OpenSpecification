@@ -36,6 +36,8 @@ public static partial class SpecificationBuilderExtensions
         this ISpecificationBuilder<T, TResult> builder,
         Func<IEnumerable<TResult>, IEnumerable<TResult>> filter)
     {
+        ArgumentNullException.ThrowIfNull(builder);
+
         builder.Specification.PostProcessingAction = filter;
 
         return builder;
@@ -54,6 +56,8 @@ public static partial class SpecificationBuilderExtensions
         this ISpecificationBuilder<T> builder,
         Func<IEnumerable<T>, IEnumerable<T>> filter)
     {
+        ArgumentNullException.ThrowIfNull(builder);
+
         builder.Specification.PostProcessingAction = filter;
 
         return builder;

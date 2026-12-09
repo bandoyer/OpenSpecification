@@ -29,8 +29,11 @@ public static partial class SpecificationBuilderExtensions
         string includeString,
         bool condition) where T : class
     {
+        ArgumentNullException.ThrowIfNull(builder);
+
         if (condition)
         {
+            ArgumentException.ThrowIfNullOrWhiteSpace(includeString);
             builder.Specification.Add(includeString);
         }
 
@@ -62,8 +65,11 @@ public static partial class SpecificationBuilderExtensions
         string includeString,
         bool condition) where T : class
     {
+        ArgumentNullException.ThrowIfNull(builder);
+
         if (condition)
         {
+            ArgumentException.ThrowIfNullOrWhiteSpace(includeString);
             builder.Specification.Add(includeString);
         }
 
@@ -99,6 +105,8 @@ public static partial class SpecificationBuilderExtensions
         Expression<Func<T, TProperty>> navigationSelector,
         bool condition) where T : class
     {
+        ArgumentNullException.ThrowIfNull(builder);
+
         if (condition)
         {
             var expr = IncludeExpressionInfo<T>.Include(navigationSelector);
@@ -136,6 +144,8 @@ public static partial class SpecificationBuilderExtensions
         Expression<Func<T, TProperty>> navigationSelector,
         bool condition) where T : class
     {
+        ArgumentNullException.ThrowIfNull(builder);
+
         if (condition)
         {
             var expr = IncludeExpressionInfo<T>.Include(navigationSelector);
@@ -179,6 +189,8 @@ public static partial class SpecificationBuilderExtensions
         bool condition)
         where TEntity : class
     {
+        ArgumentNullException.ThrowIfNull(builder);
+
         var isDiscarded = !condition || builder is SpecificationBuilder<TEntity> { IsChainDiscarded: true };
         if (!isDiscarded)
         {
@@ -221,6 +233,8 @@ public static partial class SpecificationBuilderExtensions
         bool condition)
         where TEntity : class
     {
+        ArgumentNullException.ThrowIfNull(builder);
+
         var isDiscarded = !condition || builder is SpecificationBuilder<TEntity> { IsChainDiscarded: true };
         if (!isDiscarded)
         {
@@ -265,6 +279,8 @@ public static partial class SpecificationBuilderExtensions
         bool condition)
         where TEntity : class
     {
+        ArgumentNullException.ThrowIfNull(builder);
+
         var isDiscarded = !condition || builder is SpecificationBuilder<TEntity> { IsChainDiscarded: true };
         if (!isDiscarded)
         {
@@ -307,6 +323,8 @@ public static partial class SpecificationBuilderExtensions
         bool condition)
         where TEntity : class
     {
+        ArgumentNullException.ThrowIfNull(builder);
+
         var isDiscarded = !condition || builder is SpecificationBuilder<TEntity> { IsChainDiscarded: true };
         if (!isDiscarded)
         {

@@ -203,6 +203,23 @@ public class IncludeEvaluatorTests(TestFactory factory) : IntegrationTest(factor
     }
 
     [Fact]
+    public void IncludeEvaluator_InstanceIsReadOnlyStaticProperty()
+    {
+        var prop = typeof(IncludeEvaluator).GetProperty(
+            nameof(IncludeEvaluator.Instance),
+            System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static);
+        var field = typeof(IncludeEvaluator).GetField(
+            nameof(IncludeEvaluator.Instance),
+            System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static);
+
+        prop.Should().NotBeNull();
+        prop!.CanRead.Should().BeTrue();
+        prop.CanWrite.Should().BeFalse();
+        field.Should().BeNull();
+        IncludeEvaluator.Instance.Should().NotBeNull();
+    }
+
+    [Fact]
     public void IncludeEvaluator_HasNoReflectionOrDelegateCacheFields()
     {
         var fields = typeof(IncludeEvaluator).GetFields(

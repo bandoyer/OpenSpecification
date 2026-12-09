@@ -358,14 +358,131 @@ public class InMemoryRepositoryReadTests
         evaluator.Calls.Should().Be(1);
     }
 
+    [Fact]
+    public async Task AllReadMethods_ThrowOperationCanceledException_WithoutEvaluatingSpec_GivenCanceledToken()
+    {
+        var repository = new InMemoryRepository<City>(Cities());
+        var canceled = new System.Threading.CancellationToken(true);
+        var filter = new PagingFilter { Page = 1, PageSize = 10 };
+        var evaluated = false;
+        Func<bool> markEvaluated = () =>
+        {
+            evaluated = true;
+            return true;
+        };
+
+        var entitySpec = new Specification<City>();
+        entitySpec.Query.Where(c => markEvaluated() && c.Country == "Norway");
+        var projSpec = new Specification<City, string>();
+        projSpec.Query.Where(c => markEvaluated() && c.Country == "Norway").Select(c => c.Name);
+
+        var calls = new Func<Task>[]
+        {
+            () => repository.GetByIdAsync(1, canceled),
+            () => repository.FirstOrDefaultAsync(entitySpec, canceled),
+            () => repository.FirstOrDefaultAsync(projSpec, canceled),
+            () => repository.SingleOrDefaultAsync(entitySpec, canceled),
+            () => repository.SingleOrDefaultAsync(projSpec, canceled),
+            () => repository.ListAsync(canceled),
+            () => repository.ListAsync(entitySpec, canceled),
+            () => repository.ListAsync(projSpec, canceled),
+            () => repository.CountAsync(canceled),
+            () => repository.CountAsync(entitySpec, canceled),
+            () => repository.CountAsync(projSpec, canceled),
+            () => repository.AnyAsync(canceled),
+            () => repository.AnyAsync(entitySpec, canceled),
+            () => repository.AnyAsync(projSpec, canceled),
+            () => repository.PagedListAsync(entitySpec, filter, canceled),
+            () => repository.PagedListAsync(projSpec, filter, canceled),
+        };
+
+        foreach (var call in calls)
+        {
+            await FluentActions.Awaiting(call).Should().ThrowAsync<OperationCanceledException>();
+        }
+
+        evaluated.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task PagedListAsync_ValidatesPageabilityOnce_WithPagedListAsyncOperationName_AndPreservesCustomEvaluatorOverride()
+    {
+        var repository = new InMemoryRepository<City>(Cities());
+        var filter = new PagingFilter { Page = 1, PageSize = 10 };
+
+        var entityProbe = new CountingPostProcessingSpec();
+        var projProbe = new CountingProjectedPostProcessingSpec();
+        var entityPage = await repository.PagedListAsync(entityProbe, filter);
+        var projPage = await repository.PagedListAsync(projProbe, filter);
+
+        entityPage.Items.Should().HaveCount(5);
+        entityProbe.PostProcessingReads.Should().Be(1);
+        projPage.Items.Should().HaveCount(5);
+        projProbe.PostProcessingReads.Should().Be(1);
+
+        var postProcessed = new Specification<City>();
+        postProcessed.Query.PostProcessingAction(xs => xs);
+        (await FluentActions.Awaiting(() => repository.PagedListAsync(postProcessed, filter))
+            .Should().ThrowAsync<NotSupportedException>())
+            .WithMessage("*PagedListAsync*");
+
+        var customEvaluator = new CountingEvaluator();
+        var customRepo = new InMemoryRepository<City>(Cities(), evaluator: customEvaluator);
+        _ = await customRepo.PagedListAsync(new Specification<City>(), filter);
+        _ = await customRepo.PagedListAsync(Specification.For<City, string>(q => q.Select(c => c.Name)), filter);
+        customEvaluator.EntityPagedCalls.Should().Be(1);
+        customEvaluator.ProjectedPagedCalls.Should().Be(1);
+    }
+
+    private sealed class CountingPostProcessingSpec : Specification<City>, ISpecification<City>
+    {
+        public int PostProcessingReads { get; private set; }
+        Func<IEnumerable<City>, IEnumerable<City>>? ISpecification<City>.PostProcessingAction
+        {
+            get
+            {
+                PostProcessingReads++;
+                return null;
+            }
+        }
+    }
+
+    private sealed class CountingProjectedPostProcessingSpec : Specification<City, string>, ISpecification<City>
+    {
+        public CountingProjectedPostProcessingSpec() => Query.Select(c => c.Name);
+        public int PostProcessingReads { get; private set; }
+        Func<IEnumerable<City>, IEnumerable<City>>? ISpecification<City>.PostProcessingAction
+        {
+            get
+            {
+                PostProcessingReads++;
+                return null;
+            }
+        }
+    }
+
     private sealed class CountingEvaluator : InMemorySpecificationEvaluator
     {
         public int Calls { get; private set; }
+        public int EntityPagedCalls { get; private set; }
+        public int ProjectedPagedCalls { get; private set; }
 
         public override IEnumerable<T> Evaluate<T>(IEnumerable<T> source, ISpecification<T> specification)
         {
             Calls++;
             return base.Evaluate(source, specification);
+        }
+
+        public override PagedResult<T> EvaluatePaged<T>(IEnumerable<T> source, ISpecification<T> specification, IPagingFilter filter, PaginationSettings settings)
+        {
+            EntityPagedCalls++;
+            return base.EvaluatePaged(source, specification, filter, settings);
+        }
+
+        public override PagedResult<TResult> EvaluatePaged<T, TResult>(IEnumerable<T> source, ISpecification<T, TResult> specification, IPagingFilter filter, PaginationSettings settings)
+        {
+            ProjectedPagedCalls++;
+            return base.EvaluatePaged(source, specification, filter, settings);
         }
     }
 }

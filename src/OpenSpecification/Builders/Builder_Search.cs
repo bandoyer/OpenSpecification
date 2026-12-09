@@ -2,8 +2,6 @@
 
 public static partial class SpecificationBuilderExtensions
 {
-    // TODO: Improve the nullability for the key selector. Update everything to work with Func<T, string?>. [Fati Iseni, 27/02/2025]
-
     /// <summary>
     /// Adds a Like clause to the specification.
     /// </summary>
@@ -79,6 +77,8 @@ public static partial class SpecificationBuilderExtensions
         bool condition,
         int group = 1) where T : class
     {
+        ArgumentNullException.ThrowIfNull(builder);
+
         if (condition)
         {
             var expr = new SearchExpressionInfo<T>(keySelector, pattern, group);

@@ -87,6 +87,7 @@ public static partial class SpecificationBuilderExtensions
         ISpecification<T> specification,
         bool condition)
     {
+        ArgumentNullException.ThrowIfNull(builder);
         ArgumentNullException.ThrowIfNull(specification);
         if (!condition) return builder;
 

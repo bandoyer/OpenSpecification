@@ -69,13 +69,29 @@ internal static class PostProcessingGuard
     private static string FormatTypeName(Type type) => SpecificationErrors.FormatTypeName(type);
 }
 
+internal sealed class ProjectionDescribeProperties
+{
+    internal required PropertyInfo Selector { get; init; }
+    internal required PropertyInfo SelectorMany { get; init; }
+    internal required PropertyInfo IsGrouped { get; init; }
+    internal required PropertyInfo ResultOrderExpressions { get; init; }
+    internal required Func<object?, int> CountResultOrderExpressions { get; init; }
+    internal required PropertyInfo ResultSkip { get; init; }
+    internal required PropertyInfo ResultTake { get; init; }
+    internal required PropertyInfo PostProcessingAction { get; init; }
+}
+
 internal static class ProjectionTypeCache<T>
 {
-    private sealed class Entry(bool hasProjectionInterface, PropertyInfo[] postProcessingProperties)
+    private sealed class Entry(
+        bool hasProjectionInterface,
+        PropertyInfo[] postProcessingProperties,
+        ProjectionDescribeProperties? describeProperties)
     {
-        internal static readonly Entry NotProjection = new(false, []);
+        internal static readonly Entry NotProjection = new(false, [], null);
         internal bool HasProjectionInterface { get; } = hasProjectionInterface;
         internal PropertyInfo[] PostProcessingProperties { get; } = postProcessingProperties;
+        internal ProjectionDescribeProperties? DescribeProperties { get; } = describeProperties;
     }
 
     private static readonly ConcurrentDictionary<Type, Entry> Cache = new();
@@ -115,6 +131,9 @@ internal static class ProjectionTypeCache<T>
         return false;
     }
 
+    internal static ProjectionDescribeProperties? GetProjectionDescribeProperties(Type specType)
+        => GetEntry(specType).DescribeProperties;
+
     private static Entry GetEntry(Type specType)
         => Cache.TryGetValue(specType, out var entry)
             ? entry
@@ -128,11 +147,12 @@ internal static class ProjectionTypeCache<T>
     [UnconditionalSuppressMessage(
         "Trimming",
         "IL2075",
-        Justification = "ISpecification<,>.PostProcessingAction is preserved by DynamicDependency on this method.")]
+        Justification = "ISpecification<,> public properties are preserved by DynamicDependency on this method.")]
     private static Entry InspectType(Type specType)
     {
         var builtInResultType = FindBuiltInProjectionResultType(specType);
         List<PropertyInfo>? properties = null;
+        ProjectionDescribeProperties? describeProperties = null;
         var hasProjectionInterface = false;
 
         foreach (var iface in specType.GetInterfaces())
@@ -145,6 +165,42 @@ internal static class ProjectionTypeCache<T>
                 {
                     hasProjectionInterface = true;
 
+                    var postProcessingProperty = iface.GetProperty(nameof(ISpecification<T>.PostProcessingAction));
+
+                    if (describeProperties is null && postProcessingProperty is not null)
+                    {
+                        var selector = iface.GetProperty(nameof(ISpecification<T, object>.Selector));
+                        var selectorMany = iface.GetProperty(nameof(ISpecification<T, object>.SelectorMany));
+                        var isGrouped = iface.GetProperty(nameof(ISpecification<T, object>.IsGrouped));
+                        var resultOrderExpressions = iface.GetProperty(nameof(ISpecification<T, object>.ResultOrderExpressions));
+                        var resultSkip = iface.GetProperty(nameof(ISpecification<T, object>.ResultSkip));
+                        var resultTake = iface.GetProperty(nameof(ISpecification<T, object>.ResultTake));
+                        if (selector is not null
+                            && selectorMany is not null
+                            && isGrouped is not null
+                            && resultOrderExpressions is not null
+                            && resultSkip is not null
+                            && resultTake is not null)
+                        {
+                            var orderElementType = resultOrderExpressions.PropertyType.IsGenericType
+                                ? resultOrderExpressions.PropertyType.GetGenericArguments()[0]
+                                : null;
+                            describeProperties = new ProjectionDescribeProperties
+                            {
+                                Selector = selector,
+                                SelectorMany = selectorMany,
+                                IsGrouped = isGrouped,
+                                ResultOrderExpressions = resultOrderExpressions,
+                                CountResultOrderExpressions = orderElementType is not null
+                                    ? UntypedSequenceCounter.GetCounter(orderElementType)
+                                    : UntypedSequenceCounter.CountFallback,
+                                ResultSkip = resultSkip,
+                                ResultTake = resultTake,
+                                PostProcessingAction = postProcessingProperty,
+                            };
+                        }
+                    }
+
                     // Specification<T, TBuiltInResult>.HasPostProcessingAction already checks
                     // ((ISpecification<T, TBuiltInResult>)this).PostProcessingAction directly without reflection.
                     if (args[1] == builtInResultType)
@@ -152,18 +208,17 @@ internal static class ProjectionTypeCache<T>
                         continue;
                     }
 
-                    var property = iface.GetProperty(nameof(ISpecification<T>.PostProcessingAction));
-                    if (property is not null)
+                    if (postProcessingProperty is not null)
                     {
                         properties ??= [];
-                        properties.Add(property);
+                        properties.Add(postProcessingProperty);
                     }
                 }
             }
         }
 
         return hasProjectionInterface
-            ? new Entry(true, properties is null ? [] : [.. properties])
+            ? new Entry(true, properties is null ? [] : [.. properties], describeProperties)
             : Entry.NotProjection;
     }
 

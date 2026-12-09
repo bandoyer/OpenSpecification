@@ -163,6 +163,8 @@ public static partial class SpecificationBuilderExtensions
         int take,
         bool condition)
     {
+        ArgumentNullException.ThrowIfNull(builder);
+
         if (condition)
         {
             builder.Specification.SetTake(take);
@@ -242,6 +244,8 @@ public static partial class SpecificationBuilderExtensions
         int skip,
         bool condition)
     {
+        ArgumentNullException.ThrowIfNull(builder);
+
         if (condition)
         {
             builder.Specification.SetSkip(skip);

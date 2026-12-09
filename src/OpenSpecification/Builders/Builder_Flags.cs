@@ -56,6 +56,8 @@ public static partial class SpecificationBuilderExtensions
         this ISpecificationBuilder<T> builder,
         bool condition) where T : class
     {
+        ArgumentNullException.ThrowIfNull(builder);
+
         if (condition)
         {
             builder.Specification.IgnoreQueryFilters = true;
@@ -131,6 +133,8 @@ public static partial class SpecificationBuilderExtensions
         bool condition,
         params string[] filterKeys) where T : class
     {
+        ArgumentNullException.ThrowIfNull(builder);
+
         if (condition)
         {
             if (filterKeys is null)
@@ -206,6 +210,8 @@ public static partial class SpecificationBuilderExtensions
         this ISpecificationBuilder<T> builder,
         bool condition) where T : class
     {
+        ArgumentNullException.ThrowIfNull(builder);
+
         if (condition)
         {
             builder.Specification.IgnoreAutoIncludes = true;
@@ -265,6 +271,8 @@ public static partial class SpecificationBuilderExtensions
         this ISpecificationBuilder<T> builder,
         bool condition) where T : class
     {
+        ArgumentNullException.ThrowIfNull(builder);
+
         if (condition)
         {
             builder.Specification.AsSplitQuery = true;
@@ -328,6 +336,8 @@ public static partial class SpecificationBuilderExtensions
         this ISpecificationBuilder<T> builder,
         bool condition) where T : class
     {
+        ArgumentNullException.ThrowIfNull(builder);
+
         if (condition)
         {
             builder.Specification.AsTracking = false;
@@ -393,6 +403,8 @@ public static partial class SpecificationBuilderExtensions
         this ISpecificationBuilder<T> builder,
         bool condition) where T : class
     {
+        ArgumentNullException.ThrowIfNull(builder);
+
         if (condition)
         {
             builder.Specification.AsTracking = false;
@@ -458,6 +470,8 @@ public static partial class SpecificationBuilderExtensions
         this ISpecificationBuilder<T> builder,
         bool condition) where T : class
     {
+        ArgumentNullException.ThrowIfNull(builder);
+
         if (condition)
         {
             builder.Specification.AsNoTracking = false;

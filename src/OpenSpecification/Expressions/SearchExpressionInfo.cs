@@ -15,11 +15,11 @@ public class SearchExpressionInfo<T>
     /// <param name="searchTerm">The value to use for the SQL LIKE.</param>
     /// <param name="searchGroup">The index used to group sets of Selectors and SearchTerms together.</param>
     /// <exception cref="ArgumentNullException">If <paramref name="selector"/> is null.</exception>
-    /// <exception cref="ArgumentNullException">If <paramref name="searchTerm"/> is null or empty.</exception>
+    /// <exception cref="ArgumentException">If <paramref name="searchTerm"/> is null or empty.</exception>
     public SearchExpressionInfo(Expression<Func<T, string?>> selector, string searchTerm, int searchGroup = 1)
     {
         _ = selector ?? throw new ArgumentNullException(nameof(selector));
-        if (string.IsNullOrEmpty(searchTerm)) throw new ArgumentException("The search term can not be null or empty.");
+        if (string.IsNullOrEmpty(searchTerm)) throw new ArgumentException("The search term can not be null or empty.", nameof(searchTerm));
 
         Selector = selector;
         SearchTerm = searchTerm;

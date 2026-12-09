@@ -5,7 +5,7 @@ namespace OpenSpecification.EntityFrameworkCore;
 public class IncludeEvaluator : IEvaluator
 {
     private IncludeEvaluator() { }
-    public static IncludeEvaluator Instance = new();
+    public static IncludeEvaluator Instance { get; } = new();
 
     public bool AppliesTo(SpecificationEvaluationStage stage)
         => stage is SpecificationEvaluationStage.Full or SpecificationEvaluationStage.ProjectionInput;

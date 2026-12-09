@@ -40,4 +40,26 @@ public static class SpecificationExtensions
         newSpec.CopyResultPagingFrom(projectionSpec);
         return newSpec;
     }
+
+    /// <summary>
+    /// Returns a one-line summary of the clauses <paramref name="specification"/> defines, for logs, telemetry, and test
+    /// failure messages.
+    /// <para>
+    /// Delegates to <see cref="Specification{T}.Describe()"/> when <paramref name="specification"/> derives from
+    /// <see cref="Specification{T}"/>, and formats the interface properties in the same fixed pipeline order for custom
+    /// <see cref="ISpecification{T}"/> and <see cref="ISpecification{T, TResult}"/> implementations.
+    /// </para>
+    /// </summary>
+    /// <typeparam name="T">The type of the entity.</typeparam>
+    /// <param name="specification">The specification to describe. Cannot be <see langword="null"/>.</param>
+    /// <returns>The summary of the specification's clauses.</returns>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="specification"/> is <see langword="null"/>.</exception>
+    public static string Describe<T>(this ISpecification<T> specification)
+    {
+        ArgumentNullException.ThrowIfNull(specification);
+
+        return specification is Specification<T> concrete
+            ? concrete.Describe()
+            : Specification<T>.DescribeCustom(specification);
+    }
 }

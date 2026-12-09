@@ -94,6 +94,8 @@ public static partial class SpecificationBuilderExtensions
         this ISpecificationBuilder<T> builder,
         bool condition)
     {
+        ArgumentNullException.ThrowIfNull(builder);
+
         if (condition)
         {
             builder.Specification.IsDistinct = true;

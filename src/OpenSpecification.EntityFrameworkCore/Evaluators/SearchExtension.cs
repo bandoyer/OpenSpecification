@@ -1,5 +1,4 @@
-﻿using System.Data;
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Reflection;
 
 namespace OpenSpecification.EntityFrameworkCore;
@@ -85,11 +84,17 @@ public static class SearchExtension
         var selectorExpr = searchExpression.Selector.Body;
         if (mainParam != searchExpression.Selector.Parameters[0])
         {
-            visitor ??= new ParameterReplacerVisitor(searchExpression.Selector.Parameters[0], mainParam);
+            if (visitor is null)
+            {
+                visitor = new ParameterReplacerVisitor(searchExpression.Selector.Parameters[0], mainParam);
+            }
+            else
+            {
+                // If there are more than 2 search items, we want to avoid creating a new visitor instance (saving 32 bytes per instance).
+                // We're in a sequential loop, no concurrency issues.
+                visitor.Update(searchExpression.Selector.Parameters[0], mainParam);
+            }
 
-            // If there are more than 2 search items, we want to avoid creating a new visitor instance (saving 32 bytes per instance).
-            // We're in a sequential loop, no concurrency issues.
-            visitor.Update(searchExpression.Selector.Parameters[0], mainParam);
             selectorExpr = visitor.Visit(selectorExpr);
         }
 
