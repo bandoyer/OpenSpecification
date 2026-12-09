@@ -247,6 +247,115 @@ public class Repository_DeleteRangeAndAddRangeTests(TestFactory factory) : Integ
         }
     }
 
+    [Fact]
+    public async Task DeleteRangeAsync_SucceedsWithoutDuplicateKeyCrash_GivenAsNoTrackingAndTrackedEntity()
+    {
+        var c1 = new Country { Name = "Track-1" };
+        var c2 = new Country { Name = "Keep-1" };
+        await SeedRangeAsync<Country>([c1, c2]);
+
+        await using var context = new TestDbContext(_factory.DbContextOptions);
+        var repo = new Repository<Country>(context);
+        var tracked = await context.Countries.SingleAsync(c => c.Id == c1.Id);
+        tracked.Name.Should().Be("Track-1");
+
+        var spec = new Specification<Country>();
+        spec.Query.Where(c => c.Id == c1.Id).AsNoTracking();
+
+        var deleted = await repo.DeleteRangeAsync(spec);
+
+        deleted.Should().Be(1);
+        (await ReadCountriesFreshAsync()).Select(c => c.Name).Should().Equal("Keep-1");
+    }
+
+    [Fact]
+    public async Task DeleteRangeAsync_SucceedsWithoutDuplicateKeyCrash_GivenAsNoTrackingWithIdentityResolutionAndTrackedEntity()
+    {
+        var c1 = new Country { Name = "IdRes-1" };
+        var c2 = new Country { Name = "Keep-2" };
+        await SeedRangeAsync<Country>([c1, c2]);
+
+        await using var context = new TestDbContext(_factory.DbContextOptions);
+        var repo = new Repository<Country>(context);
+        _ = await context.Countries.SingleAsync(c => c.Id == c1.Id);
+
+        var spec = new Specification<Country>();
+        spec.Query.Where(c => c.Id == c1.Id).AsNoTrackingWithIdentityResolution();
+
+        var deleted = await repo.DeleteRangeAsync(spec);
+
+        deleted.Should().Be(1);
+        (await ReadCountriesFreshAsync()).Select(c => c.Name).Should().Equal("Keep-2");
+    }
+
+    [Fact]
+    public async Task DeleteRangeAsync_SucceedsWithoutDuplicateKeyCrash_GivenIncludeAndAsNoTrackingSharedPrincipal()
+    {
+        var country = new Country { Name = "Host" };
+        await SeedAsync(country);
+        var company = new Company { Name = "SharedCo", CountryId = country.Id };
+        await SeedAsync(company);
+        await SeedRangeAsync<Store>([
+            new() { Name = "S1", CompanyId = company.Id },
+            new() { Name = "S2", CompanyId = company.Id },
+        ]);
+
+        await using var context = new TestDbContext(_factory.DbContextOptions);
+        var repo = new Repository<Store>(context);
+        var spec = new Specification<Store>();
+        spec.Query.Include(s => s.Company).AsNoTracking();
+
+        var deleted = await repo.DeleteRangeAsync(spec);
+
+        deleted.Should().Be(2);
+        await using var fresh = new TestDbContext(_factory.DbContextOptions);
+        (await fresh.Stores.CountAsync()).Should().Be(0);
+        (await fresh.Companies.CountAsync()).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task DeleteRangeAsync_SucceedsWithoutDuplicateKeyCrash_GivenDefaultNoTrackingContextAndInclude()
+    {
+        var country = new Country { Name = "Host2" };
+        await SeedAsync(country);
+        var company = new Company { Name = "SharedCo2", CountryId = country.Id };
+        await SeedAsync(company);
+        await SeedRangeAsync<Store>([
+            new() { Name = "S1", CompanyId = company.Id },
+            new() { Name = "S2", CompanyId = company.Id },
+        ]);
+
+        await using var context = new TestDbContext(_factory.DbContextOptions);
+        context.ChangeTracker.QueryTrackingBehavior = QueryTrackingBehavior.NoTracking;
+        var repo = new Repository<Store>(context);
+        var spec = new Specification<Store>();
+        spec.Query.Include(s => s.Company);
+
+        var deleted = await repo.DeleteRangeAsync(spec);
+
+        deleted.Should().Be(2);
+        await using var fresh = new TestDbContext(_factory.DbContextOptions);
+        (await fresh.Stores.CountAsync()).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task AddRangeAsync_PreservesHashSetCollectionReferenceIdentity()
+    {
+        await using var context = new TestDbContext(_factory.DbContextOptions);
+        var repo = new Repository<Country>(context);
+        var set = new HashSet<Country>
+        {
+            new() { Name = "Set-1" },
+            new() { Name = "Set-2" },
+        };
+
+        var returned = await repo.AddRangeAsync(set);
+
+        returned.Should().BeSameAs(set);
+        set.Should().OnlyContain(c => c.Id > 0);
+        (await ReadCountriesFreshAsync()).Select(c => c.Name).Should().Equal("Set-1", "Set-2");
+    }
+
     private sealed class TrackingRepository<T>(TestDbContext context, bool autoSaveChanges = true)
         : RepositoryBase<T>(context) where T : class
     {

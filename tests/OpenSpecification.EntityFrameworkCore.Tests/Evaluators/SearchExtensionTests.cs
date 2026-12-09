@@ -84,6 +84,30 @@ public class SearchExtensionTests(TestFactory factory) : IntegrationTest(factory
         actual.Should().Be(expected);
     }
 
+    [Fact]
+    public void ApplySingleLikeAndApplyLikesAsOrGroup_ThrowArgumentNullWithAccurateParamName_GivenNullInputsOrElements()
+    {
+        var searchInfo = new SearchExpressionInfo<Store>(x => x.Name, "%ab%");
+
+        FluentActions.Invoking(() => ((IQueryable<Store>)null!).ApplySingleLike(searchInfo))
+            .Should().Throw<ArgumentNullException>().WithParameterName("source");
+        FluentActions.Invoking(() => DbContext.Stores.ApplySingleLike(null!))
+            .Should().Throw<ArgumentNullException>().WithParameterName("searchExpression");
+
+        FluentActions.Invoking(() => ((IQueryable<Store>)null!).ApplyLikesAsOrGroup(ReadOnlySpan<SearchExpressionInfo<Store>>.Empty))
+            .Should().Throw<ArgumentNullException>().WithParameterName("source");
+        FluentActions.Invoking(() => ((IQueryable<Store>)null!).ApplyLikesAsOrGroup((IEnumerable<SearchExpressionInfo<Store>>)Array.Empty<SearchExpressionInfo<Store>>()))
+            .Should().Throw<ArgumentNullException>().WithParameterName("source");
+        FluentActions.Invoking(() => DbContext.Stores.ApplyLikesAsOrGroup((IEnumerable<SearchExpressionInfo<Store>>)null!))
+            .Should().Throw<ArgumentNullException>().WithParameterName("searchExpressions");
+
+        var withNull = new SearchExpressionInfo<Store>[] { searchInfo, null! };
+        FluentActions.Invoking(() => DbContext.Stores.ApplyLikesAsOrGroup(withNull.AsSpan()))
+            .Should().Throw<ArgumentNullException>().WithParameterName("searchExpressions");
+        FluentActions.Invoking(() => DbContext.Stores.ApplyLikesAsOrGroup((IEnumerable<SearchExpressionInfo<Store>>)withNull))
+            .Should().Throw<ArgumentNullException>().WithParameterName("searchExpressions");
+    }
+
     // #130: the in-memory matcher answers as SQL Server's LIKE does, on every pair of a corpus that covers literals,
     // regex metacharacters, wildcards, sets, ranges and the bracket escapes. Ranges stay within ASCII letters and digits,
     // and no input expands under the collation (such as ß), since SQL Server compares those by collation, not by code.
