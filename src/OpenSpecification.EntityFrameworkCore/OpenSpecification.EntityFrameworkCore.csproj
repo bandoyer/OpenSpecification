@@ -3,6 +3,7 @@
   <PropertyGroup>
     <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
     <Nullable>enable</Nullable>
+    <IsTrimmable>true</IsTrimmable>
     
     <AssemblyName>OpenSpecification.EntityFrameworkCore</AssemblyName>
     <PackageId>OpenSpecification.EntityFrameworkCore</PackageId>

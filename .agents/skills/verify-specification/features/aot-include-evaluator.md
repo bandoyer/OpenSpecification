@@ -4,7 +4,7 @@ Since #132 (v11), `ISpecification<T>.IncludeExpressions` returns `IEnumerable<In
 
 ## Sub-features
 
-- `aot-trim-cleanliness`: `IncludeEvaluator.cs` contains zero `MakeGenericMethod`, `MakeGenericType`, `GetDeclaredMethods`, `Expression.Compile`, or `ConcurrentDictionary` cache code, and building `OpenSpecification` and `OpenSpecification.EntityFrameworkCore` with `-p:EnableAotAnalyzer=true -p:EnableTrimAnalyzer=true --no-incremental` produces 0 `IL2xxx`/`IL3xxx` warnings from `IncludeEvaluator.cs`, `IncludeExpressionInfo.cs`, `Builder_Include.cs`, and `IncludableSpecificationBuilder.cs`.
+- `aot-trim-cleanliness`: `IncludeEvaluator.cs` contains zero `MakeGenericMethod`, `MakeGenericType`, `GetDeclaredMethods`, `Expression.Compile`, or `ConcurrentDictionary` cache code; both `OpenSpecification` (`IsTrimmable`, `IsAotCompatible`) and `OpenSpecification.EntityFrameworkCore` (`IsTrimmable`) build with 0 `IL2xxx`/`IL3xxx` warnings (enforced as errors in `src/`), and `tests/aot-publish.sh` publishes and executes real NativeAOT and trimmed JIT apps exercising `IncludeEvaluator` (`Include`/`ThenInclude`/`ThenIncludeAfterEnumerable`) plus full-rooted `TrimmerRootAssembly` on `net10.0` and `net11.0` with 0 `OpenSpecification*`-origin `IL*` warnings (0 total on `net11.0` `efcore-include`; upstream EF Core 10 internal warnings reported transparently on `net10.0`).
 - `typed-api-surface`: `ISpecification<T>.IncludeExpressions` has type `IEnumerable<IncludeExpressionInfo<T>>`, `IncludeExpressionInfo<T>` is `abstract` with no public constructors, its static factories expose `LambdaExpression`, `PreviousPropertyType`, and `Type`, and removed non-generic `IncludeExpressionInfo` usages fail to compile.
 - `custom-ispecification`: custom `ISpecification<T>` implementations using `IncludeExpressionInfo<T>.Include`, `ThenInclude`, and `ThenIncludeAfterEnumerable` compile cleanly, match direct EF Core SQL, and hydrate related entities.
 - `include-shapes-core` / `filtered-include-hydration` / `collection-variance-parity`: single/multiple root `Include`s, reference and collection `ThenInclude` across `List<T>`, `ICollection<T>`, `IEnumerable<T>`, `IReadOnlyCollection<T>`, `IReadOnlyList<T>`, filtered includes, inheritance-cast `ThenInclude`, and multi-level chains match direct EF Core `ToQueryString()` and hydrate from SQL Server.
@@ -24,14 +24,15 @@ Preconditions:
 - `verify doctor` passes.
 - `T` is a tree from `verify tree <commit>` containing #132, and `S` is `.agents/skills/verify-specification/aot-include-evaluator`.
 
-- **AOT/trim analyzer check on include files (compare merge base vs branch).** Build both libraries with AOT and trim analyzers enabled:
+- **Real NativeAOT + trimmed JIT publish-and-run check (`net10.0` and `net11.0`).** Run `verify warnings` on both libraries (`IsTrimmable` and `IsAotCompatible` are enabled in the project files since #186) and run `tests/aot-publish.sh`:
 
   ```bash
-  dotnet build "$T/src/OpenSpecification/OpenSpecification.csproj" -c Release -p:EnableAotAnalyzer=true -p:EnableTrimAnalyzer=true --no-incremental
-  dotnet build "$T/src/OpenSpecification.EntityFrameworkCore/OpenSpecification.EntityFrameworkCore.csproj" -c Release -p:EnableAotAnalyzer=true -p:EnableTrimAnalyzer=true --no-incremental
+  verify warnings "$T/src/OpenSpecification/OpenSpecification.csproj"
+  verify warnings "$T/src/OpenSpecification.EntityFrameworkCore/OpenSpecification.EntityFrameworkCore.csproj"
+  .agents/skills/verify-specification/tests/aot-publish.sh --root "$T"
   ```
 
-  Confirm 0 `IL2xxx`/`IL3xxx` warnings from `IncludeEvaluator.cs`, `IncludeExpressionInfo.cs`, `Builder_Include.cs`, and `IncludableSpecificationBuilder.cs`.
+  Both `verify warnings` calls report 0 warnings on `net10.0` and `net11.0`, and `aot-publish.sh` publishes and executes real NativeAOT and trimmed JIT binaries exercising `IncludeEvaluator` (`Include`, `ThenInclude`, `ThenIncludeAfterEnumerable`, and orphan `ThenInclude` `InvalidCastException`) plus `fullroot` (`TrimmerRootAssembly`) with 0 `OpenSpecification*`-origin `IL*` warnings (0 total on `net11.0` `efcore-include`; upstream EF Core 10 internal warnings reported transparently on `net10.0`).
 
 - **EF Core self-checking driver (`net11.0` and `net10.0`).** Replace an EF Core consumer's `.cs` files with `"$S"/efcore/AotIncludeDriver.cs`, build (0 warnings, `build: exit 0`), and run:
 

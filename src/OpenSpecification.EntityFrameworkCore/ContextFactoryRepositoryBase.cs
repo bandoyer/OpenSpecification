@@ -1,4 +1,5 @@
-﻿using System.Runtime.CompilerServices;
+﻿using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 using Microsoft.EntityFrameworkCore.Query;
 using OpenSpecification.Paging;
 
@@ -14,7 +15,9 @@ namespace OpenSpecification.EntityFrameworkCore;
 /// </summary>
 /// <typeparam name="TEntity">The type of entity being operated on by this repository.</typeparam>
 /// <typeparam name="TContext">The <see cref="DbContext"/> the factory creates.</typeparam>
-public abstract class ContextFactoryRepositoryBase<TEntity, TContext> : IRepositoryBase<TEntity>
+public abstract class ContextFactoryRepositoryBase<
+    [DynamicallyAccessedMembers(EfCoreTrimAnnotations.EntityMemberTypes)] TEntity,
+    [DynamicallyAccessedMembers(EfCoreTrimAnnotations.ContextMemberTypes)] TContext> : IRepositoryBase<TEntity>
   where TEntity : class
   where TContext : DbContext
 {
