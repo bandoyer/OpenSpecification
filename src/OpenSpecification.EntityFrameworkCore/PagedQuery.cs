@@ -3,26 +3,23 @@ using OpenSpecification.Paging;
 
 namespace OpenSpecification.EntityFrameworkCore;
 
-// Counts, then reads one page, for each paged method of this provider. The caller builds both queries from the
-// specification, so a repository's ApplySpecification override shapes both.
+// Counts, then reads one page when the count is non-zero, for each paged method of this provider. The caller builds
+// both queries from the specification, so a repository's ApplySpecification override shapes both and validates the
+// specification before any SQL runs.
 internal static class PagedQuery
 {
-    internal static async Task<PagedResult<TResult>> ToPagedResultAsync<TCount, TResult>(
+    internal static Task<PagedResult<TResult>> ToPagedResultAsync<TCount, TResult>(
       IQueryable<TCount> countQuery,
       IQueryable<TResult> pageQuery,
       IPagingFilter filter,
       PaginationSettings settings,
       CancellationToken cancellationToken)
     {
-        var count = await countQuery.CountAsync(cancellationToken);
-        var pagination = Pagination.Create(count, filter, settings);
-        var items = await pageQuery.ApplyPage(pagination).ToListAsync(cancellationToken);
-
-        return new PagedResult<TResult>(items, pagination);
+        return ToPagedResultAsync(countQuery.CountAsync(cancellationToken), pageQuery, filter, settings, cancellationToken);
     }
 
     // A projection's total counts the rows its pages hold, which is also what CountAsync<TResult> returns.
-    internal static async Task<PagedResult<TResult>> ToPagedResultAsync<T, TResult>(
+    internal static Task<PagedResult<TResult>> ToPagedResultAsync<T, TResult>(
       IQueryable<T> criteriaQuery,
       IQueryable<TResult> pageQuery,
       ISpecification<T, TResult> specification,
@@ -30,10 +27,24 @@ internal static class PagedQuery
       PaginationSettings settings,
       CancellationToken cancellationToken)
     {
-        var count = await CountAsync(criteriaQuery, specification, cancellationToken);
-        var pagination = Pagination.Create(count, filter, settings);
-        var items = await pageQuery.ApplyPage(pagination).ToListAsync(cancellationToken);
+        return ToPagedResultAsync(CountAsync(criteriaQuery, specification, cancellationToken), pageQuery, filter, settings, cancellationToken);
+    }
 
+    private static async Task<PagedResult<TResult>> ToPagedResultAsync<TResult>(
+      Task<int> countTask,
+      IQueryable<TResult> pageQuery,
+      IPagingFilter filter,
+      PaginationSettings settings,
+      CancellationToken cancellationToken)
+    {
+        var count = await countTask;
+        var pagination = Pagination.Create(count, filter, settings);
+        if (pagination.TotalItems == 0)
+        {
+            return new PagedResult<TResult>([], pagination);
+        }
+
+        var items = await pageQuery.ApplyPage(pagination).ToListAsync(cancellationToken);
         return new PagedResult<TResult>(items, pagination);
     }
 
