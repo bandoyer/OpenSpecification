@@ -19,6 +19,7 @@ If you like or are using this project, please give it a star. Thanks!
 ## For coding agents
 
 - [`docs/llms.txt`](docs/llms.txt), served at [bandoyer.github.io/OpenSpecification/llms.txt](https://bandoyer.github.io/OpenSpecification/llms.txt): a link map of the documentation.
+- [`docs/llms-full.txt`](docs/llms-full.txt), served at [bandoyer.github.io/OpenSpecification/llms-full.txt](https://bandoyer.github.io/OpenSpecification/llms-full.txt): the full documentation inlined into one file (generated from `docs/llms.txt`, excluding `Optional`).
 - [`skills/openspecification/SKILL.md`](skills/openspecification/SKILL.md): a drop-in skill for projects that consume the packages. Copy `skills/openspecification/` into the project's `.claude/skills/` or `.agents/skills/` folder.
 - [`readme-nuget.md`](readme-nuget.md): the quick reference packed into each NuGet package.
 

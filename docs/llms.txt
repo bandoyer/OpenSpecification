@@ -4,6 +4,8 @@
 
 Packages: `OpenSpecification` (specifications, `Query` builder, repository interfaces, in-memory evaluation, `InMemoryRepository<T>` in `OpenSpecification.Testing`, paging types in `OpenSpecification.Paging`, bundled OSPEC001-OSPEC006 analyzers) and `OpenSpecification.EntityFrameworkCore` (`RepositoryBase<T>`, `ContextFactoryRepositoryBase<TEntity, TContext>`, `DbSet` extensions). Code remembered from Ardalis.Specification 6-9 often fails here: `GetBySpecAsync` (use `FirstOrDefaultAsync`), `SingleResultSpecification` (use `Specification<T>`), `OrderByResult` (use `Select(...).OrderBy(...)`), `EnableCache` (never cached; cache in your own layer) and `EFRepositoryFactory` (inject `IDbContextFactory<TContext>`) are gone, `PostProcessingAction` runs only in list methods, and paged specifications set no `Skip`/`Take`.
 
+Full single-file reference: [llms-full.txt](https://bandoyer.github.io/OpenSpecification/llms-full.txt) (every section below except `Optional`, inlined in order).
+
 ## Start here
 
 - [Consumer agent skill](https://github.com/bandoyer/OpenSpecification/blob/main/skills/openspecification/SKILL.md): the v11 rules, idioms and pitfalls in one file; copy `skills/openspecification/` into a project's agent skills folder.
