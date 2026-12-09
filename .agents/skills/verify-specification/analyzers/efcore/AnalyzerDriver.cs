@@ -16,12 +16,20 @@ public class Product
     public List<string> Tags { get; set; } = [];
 }
 
+public class Order
+{
+    public int Id { get; set; }
+    public string Code { get; set; } = "";
+}
+
 public class ShopContext(DbContextOptions<ShopContext> options) : DbContext(options)
 {
     public DbSet<Product> Products => Set<Product>();
 }
 
 public class ProductRepository(ShopContext db) : RepositoryBase<Product>(db);
+
+public class ProductFactoryRepository(IDbContextFactory<ShopContext> factory) : ContextFactoryRepositoryBase<Product, ShopContext>(factory);
 
 public static class Filters
 {
