@@ -1,4 +1,4 @@
-// Self-checking EF Core SQL Server + In-Memory verification driver for #172:
+// Self-checking EF Core SQL Server + In-Memory verification driver for #172 (public APIs only — zero reflection):
 // 1. Custom ISpecification<T, TResult> with leading ThenBy/ThenByDescending in ResultOrderExpressions
 //    (single-step, multi-step with and without primary, distinct) throws exact ArgumentException
 //    (ParamName == "specification", naming spec type and ResultOrderExpressions) with 0 SQL across
@@ -7,15 +7,18 @@
 // 2. Explicit ISpecification<T, TResult>.ResultOrderExpressions re-implementations on Specification<T, TResult>
 //    subclasses (non-grouped single/multi and grouped) throw the same ArgumentException with 0 SQL.
 // 3. ResultOrderHelper.HasOrdering does not mask ThenBy-only ResultOrderExpressions on conflicts with entity
-//    OrderBy, entity Skip, or group OrderBy (NotSupportedException, 0 SQL, across ListAsync/CountAsync/AnyAsync).
-// 4. OrderEvaluator single-step own-storage ThenBy/ThenByDescending throws exact ArgumentException
-//    (ParamName == "specification", naming spec type and OrderExpressions) with 0 SQL.
-// 5. GroupingStagePlan.Apply single-step and multi-step leading ThenBy/ThenByDescending throws exact
-//    ArgumentException (ParamName == "specification", naming spec type and group ordering) with 0 SQL.
-// 6. Control: valid entity, post-projection, and grouped OrderBy + ThenBy chains match on SQL Server and in memory.
+//    OrderBy, entity Skip, entity Take, or group OrderBy (NotSupportedException, 0 SQL, across ListAsync/CountAsync/AnyAsync/GetQuery/Evaluate).
+// 4. OrderEvaluator single-step own-storage (via public IOrderedSpecificationBuilder<T>) and explicit re-implementation
+//    ThenBy/ThenByDescending throws exact ArgumentException (ParamName == "specification", naming spec type and OrderExpressions) with 0 SQL.
+// 5. GroupingStagePlan.Apply single-step and multi-step leading ThenBy/ThenByDescending (via public IOrderedGroupedSpecificationBuilder)
+//    throws exact ArgumentException (ParamName == "specification", naming spec type and group ordering) with 0 SQL.
+// 6. GroupingStagePlan.HasOrdering does not mask ThenBy/ThenByDescending-only group steps on conflicts with Distinct() or post-select OrderBy
+//    (NotSupportedException, 0 SQL, across ListAsync/CountAsync/AnyAsync/GetQuery/Evaluate).
+// 7. Expanded projection matrix across ThenBy/ThenByDescending × single/with-primary/then-only × distinct × custom/reimpl/grouped.
+// 8. Valid ordering matrix and control across entity, post-projection, and grouped OrderBy/OrderByDescending + ThenBy/ThenByDescending
+//    matching identically on SQL Server and in memory.
 using System.Data.Common;
 using System.Linq.Expressions;
-using System.Reflection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using OpenSpecification;
@@ -62,6 +65,9 @@ try
     await VerifyHasOrderingConflictsAsync();
     await VerifyOrderEvaluatorSingleStepAsync();
     await VerifyGroupingStagePlanAsync();
+    await VerifyGroupOrderingMaskAsync();
+    await VerifyExpandedProjectionMatrixAsync();
+    await VerifyValidOrderingMatrixAsync();
     await VerifyValidOrderingControlAsync();
 }
 finally
@@ -169,13 +175,13 @@ async Task VerifyProjectionSpecAsync(string label, ISpecification<Row, string> s
     var memRepoEx = await CatchAsync(() => memRepo.ListAsync(spec));
 
     var ok = sqlCount == 0
-        && IsLeadingThenBy(listEx, expectedSpecName, "ResultOrderExpressions", out var d1)
-        && IsLeadingThenBy(pagedEx, expectedSpecName, "ResultOrderExpressions", out var d2)
-        && IsLeadingThenBy(dbSetEx, expectedSpecName, "ResultOrderExpressions", out var d3)
-        && IsLeadingThenBy(getQueryEx, expectedSpecName, "ResultOrderExpressions", out var d4)
-        && IsLeadingThenBy(memEvalEx, expectedSpecName, "ResultOrderExpressions", out var d5)
-        && IsLeadingThenBy(memPagedEx, expectedSpecName, "ResultOrderExpressions", out var d6)
-        && IsLeadingThenBy(memRepoEx, expectedSpecName, "ResultOrderExpressions", out var d7);
+        && IsLeadingThenBy(listEx, expectedSpecName, "ResultOrderExpressions", out _)
+        && IsLeadingThenBy(pagedEx, expectedSpecName, "ResultOrderExpressions", out _)
+        && IsLeadingThenBy(dbSetEx, expectedSpecName, "ResultOrderExpressions", out _)
+        && IsLeadingThenBy(getQueryEx, expectedSpecName, "ResultOrderExpressions", out _)
+        && IsLeadingThenBy(memEvalEx, expectedSpecName, "ResultOrderExpressions", out _)
+        && IsLeadingThenBy(memPagedEx, expectedSpecName, "ResultOrderExpressions", out _)
+        && IsLeadingThenBy(memRepoEx, expectedSpecName, "ResultOrderExpressions", out _);
 
     Check(label, ok, $"sql={sqlCount} list={listEx?.GetType().Name ?? "none"} paged={pagedEx?.GetType().Name ?? "none"} dbset={dbSetEx?.GetType().Name ?? "none"} mem={memEvalEx?.GetType().Name ?? "none"} memPaged={memPagedEx?.GetType().Name ?? "none"}");
 }
@@ -237,142 +243,213 @@ async Task VerifyHasOrderingConflictsAsync()
     await using var db = new LeadingThenByDbContext(options);
     var repo = new RowRepository(db);
     var memRepo = new InMemoryRepository<Row>(seed);
+    var steps = new[] { OrderExpressionInfo<string>.Create(n => n, OrderTypeEnum.ThenBy) };
+    var specs = new (string Label, ISpecification<Row, string> Spec)[]
+    {
+        ("entity-order", new CustomProjectedSpec(false, [OrderExpressionInfo<Row>.Create(r => r.Code, OrderTypeEnum.OrderBy)], steps)),
+        ("entity-skip", new CustomProjectedSpec(false, [], steps, skip: 1)),
+        ("entity-take", new CustomProjectedSpec(false, [], steps, take: 1)),
+        ("group-order", new GroupedReimplResultOrderSpec(withGroupOrder: true, OrderTypeEnum.ThenBy)),
+    };
 
-    var entityOrderAndThenBy = new CustomProjectedSpec(
-        false,
-        [OrderExpressionInfo<Row>.Create(r => r.Code, OrderTypeEnum.OrderBy)],
-        [OrderExpressionInfo<string>.Create(n => n, OrderTypeEnum.ThenBy)]);
+    foreach (var (label, spec) in specs)
+    {
+        sqlInterceptor.Reset();
+        var errors = new[]
+        {
+            await CatchAsync(() => repo.ListAsync(spec)),
+            await CatchAsync(() => repo.CountAsync(spec)),
+            await CatchAsync(() => repo.AnyAsync(spec)),
+            CatchSync(() => _ = SpecificationEvaluator.Default.GetQuery(db.Rows, spec)),
+            await CatchAsync(() => memRepo.ListAsync(spec)),
+            await CatchAsync(() => memRepo.CountAsync(spec)),
+            await CatchAsync(() => memRepo.AnyAsync(spec)),
+            CatchSync(() => _ = InMemorySpecificationEvaluator.Default.Evaluate(seed, spec).ToList()),
+        };
 
-    var entitySkipAndThenBy = new CustomProjectedSpec(
-        false,
-        [],
-        [OrderExpressionInfo<string>.Create(n => n, OrderTypeEnum.ThenByDescending)],
-        skip: 1);
-
-    var groupOrderAndThenBy = new GroupedReimplResultOrderSpec(withGroupOrder: true, OrderTypeEnum.ThenBy);
-
-    sqlInterceptor.Reset();
-    var ex1 = await CatchAsync(() => repo.ListAsync(entityOrderAndThenBy));
-    var ex2 = await CatchAsync(() => repo.CountAsync(entityOrderAndThenBy));
-    var ex3 = await CatchAsync(() => repo.AnyAsync(entityOrderAndThenBy));
-    var ex4 = await CatchAsync(() => repo.CountAsync(entitySkipAndThenBy));
-    var ex5 = await CatchAsync(() => repo.AnyAsync(entitySkipAndThenBy));
-    var ex6 = await CatchAsync(() => repo.CountAsync(groupOrderAndThenBy));
-    var ex7 = await CatchAsync(() => repo.AnyAsync(groupOrderAndThenBy));
-    var sqlCount = sqlInterceptor.Count;
-
-    var m1 = await CatchAsync(() => memRepo.ListAsync(entityOrderAndThenBy));
-    var m2 = await CatchAsync(() => memRepo.CountAsync(entityOrderAndThenBy));
-    var m3 = await CatchAsync(() => memRepo.AnyAsync(entityOrderAndThenBy));
-    var m4 = await CatchAsync(() => memRepo.CountAsync(entitySkipAndThenBy));
-    var m5 = await CatchAsync(() => memRepo.CountAsync(groupOrderAndThenBy));
-
-    var ok = sqlCount == 0
-        && ex1 is NotSupportedException && ex2 is NotSupportedException && ex3 is NotSupportedException
-        && ex4 is NotSupportedException && ex5 is NotSupportedException
-        && ex6 is NotSupportedException && ex7 is NotSupportedException
-        && m1 is NotSupportedException && m2 is NotSupportedException && m3 is NotSupportedException
-        && m4 is NotSupportedException && m5 is NotSupportedException;
-
-    Check("has-ordering-conflicts-not-masked", ok, $"sql={sqlCount} ef=[{ex1?.GetType().Name},{ex2?.GetType().Name},{ex4?.GetType().Name},{ex6?.GetType().Name}] mem=[{m1?.GetType().Name},{m2?.GetType().Name},{m4?.GetType().Name},{m5?.GetType().Name}]");
+        Check(
+            $"public-conflict-{label}",
+            sqlInterceptor.Count == 0 && errors.All(ex => ex is NotSupportedException),
+            $"sql={sqlInterceptor.Count} errors={string.Join(",", errors.Select(e => e?.GetType().Name ?? "none"))}");
+    }
 }
 
 async Task VerifyOrderEvaluatorSingleStepAsync()
 {
-    var addOrder = typeof(Specification<Row>).GetMethod(
-        "Add",
-        BindingFlags.Instance | BindingFlags.NonPublic,
-        binder: null,
-        types: [typeof(OrderExpressionInfo<Row>)],
-        modifiers: null);
-    if (addOrder is null)
-    {
-        Check("order-evaluator-single-step", false, "internal Specification<Row>.Add not found");
-        return;
-    }
-
     await using var db = new LeadingThenByDbContext(options);
     var repo = new RowRepository(db);
 
-    var specAsc = new OwnEntitySpec();
-    addOrder.Invoke(specAsc, [OrderExpressionInfo<Row>.Create(r => r.Name, OrderTypeEnum.ThenBy)]);
-    var specDesc = new OwnEntitySpec();
-    addOrder.Invoke(specDesc, [OrderExpressionInfo<Row>.Create(r => r.Name, OrderTypeEnum.ThenByDescending)]);
+    foreach (var step in new[] { OrderTypeEnum.ThenBy, OrderTypeEnum.ThenByDescending })
+    foreach (var own in new[] { false, true })
+    {
+        ISpecification<Row> spec;
+        var specName = own ? nameof(OwnEntitySpec) : nameof(ReimplEntitySpec);
+        if (own)
+        {
+            var built = new OwnEntitySpec();
+            var ordered = new PublicEntityBuilder(built);
+            if (step == OrderTypeEnum.ThenBy) ordered.ThenBy(r => r.Name);
+            else ordered.ThenByDescending(r => r.Name);
+            spec = built;
+        }
+        else
+        {
+            spec = new ReimplEntitySpec(step);
+        }
 
-    sqlInterceptor.Reset();
-    var efAsc = await CatchAsync(() => repo.ListAsync(specAsc));
-    var efDesc = await CatchAsync(() => repo.ListAsync(specDesc));
-    var sqlCount = sqlInterceptor.Count;
+        sqlInterceptor.Reset();
+        var ef = await CatchAsync(() => repo.ListAsync(spec));
+        var query = CatchSync(() => _ = OrderEvaluator.Instance.GetQuery(db.Rows, spec));
+        var mem = CatchSync(() => _ = OrderEvaluator.Instance.Evaluate(seed, spec).ToList());
 
-    var memAsc = CatchSync(() => _ = OrderEvaluator.Instance.Evaluate(seed, specAsc).ToList());
-    var memDesc = CatchSync(() => _ = OrderEvaluator.Instance.Evaluate(seed, specDesc).ToList());
+        var ok = sqlInterceptor.Count == 0
+            && IsLeadingThenBy(ef, specName, "OrderExpressions", out _)
+            && IsLeadingThenBy(query, specName, "OrderExpressions", out _)
+            && IsLeadingThenBy(mem, specName, "OrderExpressions", out _);
 
-    var ok = sqlCount == 0
-        && IsLeadingThenBy(efAsc, nameof(OwnEntitySpec), "OrderExpressions", out _)
-        && IsLeadingThenBy(efDesc, nameof(OwnEntitySpec), "OrderExpressions", out _)
-        && IsLeadingThenBy(memAsc, nameof(OwnEntitySpec), "OrderExpressions", out _)
-        && IsLeadingThenBy(memDesc, nameof(OwnEntitySpec), "OrderExpressions", out _);
-
-    Check("order-evaluator-single-step", ok, $"sql={sqlCount} efAsc={efAsc?.GetType().Name ?? "none"} efDesc={efDesc?.GetType().Name ?? "none"} memAsc={memAsc?.GetType().Name ?? "none"} memDesc={memDesc?.GetType().Name ?? "none"}");
+        Check($"public-entity-{specName}-{step}", ok, $"sql={sqlInterceptor.Count} ef={ef?.GetType().Name} query={query?.GetType().Name} mem={mem?.GetType().Name}");
+    }
 }
 
 async Task VerifyGroupingStagePlanAsync()
 {
-    var planProp = typeof(Specification<Row, string>).GetProperty("GroupByPlan", BindingFlags.Instance | BindingFlags.NonPublic);
-    if (planProp is null)
-    {
-        Check("group-stage-plan-leading-thenby", false, "internal GroupByPlan property not found");
-        return;
-    }
-
-    void AddGroupStep(Specification<Row, string> spec, OrderTypeEnum orderType)
-    {
-        var plan = planProp.GetValue(spec)!;
-        var addStep = plan.GetType().GetMethod("AddOrderStep", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!;
-        Expression<Func<IGrouping<string, Row>, string>> keySel = g => g.Key;
-        addStep.MakeGenericMethod(typeof(string)).Invoke(plan, [keySel, orderType]);
-    }
-
     await using var db = new LeadingThenByDbContext(options);
     var repo = new RowRepository(db);
 
-    var singleAsc = new PlainGroupedSpec();
-    AddGroupStep(singleAsc, OrderTypeEnum.ThenBy);
+    foreach (var first in new[] { OrderTypeEnum.ThenBy, OrderTypeEnum.ThenByDescending })
+    foreach (var tail in new[] { "single", "with-primary", "then-only" })
+    {
+        var spec = new PlainGroupedSpec();
+        IOrderedGroupedSpecificationBuilder<Row, string, string> groupBuilder = new PublicGroupBuilder(spec);
+        groupBuilder = first == OrderTypeEnum.ThenBy
+            ? groupBuilder.ThenBy(g => g.Key)
+            : groupBuilder.ThenByDescending(g => g.Key);
 
-    var singleDesc = new PlainGroupedSpec();
-    AddGroupStep(singleDesc, OrderTypeEnum.ThenByDescending);
+        if (tail == "with-primary") groupBuilder.OrderBy(g => g.Key);
+        if (tail == "then-only") groupBuilder.ThenByDescending(g => g.Count());
 
-    var multiWithPrimary = new PlainGroupedSpec();
-    AddGroupStep(multiWithPrimary, OrderTypeEnum.ThenBy);
-    AddGroupStep(multiWithPrimary, OrderTypeEnum.OrderBy);
+        sqlInterceptor.Reset();
+        var ef = await CatchAsync(() => repo.ListAsync(spec));
+        var query = CatchSync(() => _ = SpecificationEvaluator.Default.GetQuery(db.Rows, spec));
+        var mem = CatchSync(() => _ = InMemorySpecificationEvaluator.Default.Evaluate(seed, spec).ToList());
+        var paged = CatchSync(() => _ = InMemorySpecificationEvaluator.Default.EvaluatePaged(seed, spec, filter));
 
-    var multiThenOnly = new PlainGroupedSpec();
-    AddGroupStep(multiThenOnly, OrderTypeEnum.ThenBy);
-    AddGroupStep(multiThenOnly, OrderTypeEnum.ThenByDescending);
+        Check(
+            $"public-group-{first}-{tail}",
+            sqlInterceptor.Count == 0
+                && new[] { ef, query, mem, paged }.All(ex => IsLeadingThenBy(ex, nameof(PlainGroupedSpec), "group ordering", out _)),
+            $"sql={sqlInterceptor.Count} ef={ef?.GetType().Name} query={query?.GetType().Name} mem={mem?.GetType().Name} memPaged={paged?.GetType().Name}");
+    }
+}
 
-    sqlInterceptor.Reset();
-    var ef1 = await CatchAsync(() => repo.ListAsync(singleAsc));
-    var ef2 = await CatchAsync(() => repo.ListAsync(singleDesc));
-    var ef3 = await CatchAsync(() => repo.ListAsync(multiWithPrimary));
-    var ef4 = await CatchAsync(() => repo.ListAsync(multiThenOnly));
-    var sqlCount = sqlInterceptor.Count;
+async Task VerifyGroupOrderingMaskAsync()
+{
+    await using var db = new LeadingThenByDbContext(options);
+    var repo = new RowRepository(db);
+    var memRepo = new InMemoryRepository<Row>(seed);
 
-    var mem1 = CatchSync(() => _ = InMemorySpecificationEvaluator.Default.Evaluate(seed, singleAsc).ToList());
-    var mem2 = CatchSync(() => _ = InMemorySpecificationEvaluator.Default.Evaluate(seed, singleDesc).ToList());
-    var mem3 = CatchSync(() => _ = InMemorySpecificationEvaluator.Default.Evaluate(seed, multiWithPrimary).ToList());
-    var mem4 = CatchSync(() => _ = InMemorySpecificationEvaluator.Default.Evaluate(seed, multiThenOnly).ToList());
+    foreach (var desc in new[] { false, true })
+    foreach (var conflict in new[] { "distinct", "result-order" })
+    {
+        var spec = new PlainGroupedSpec();
+        var groupBuilder = new PublicGroupBuilder(spec);
+        if (desc) groupBuilder.ThenByDescending(g => g.Key);
+        else groupBuilder.ThenBy(g => g.Key);
 
-    var ok = sqlCount == 0
-        && IsLeadingThenBy(ef1, nameof(PlainGroupedSpec), "group ordering", out _)
-        && IsLeadingThenBy(ef2, nameof(PlainGroupedSpec), "group ordering", out _)
-        && IsLeadingThenBy(ef3, nameof(PlainGroupedSpec), "group ordering", out _)
-        && IsLeadingThenBy(ef4, nameof(PlainGroupedSpec), "group ordering", out _)
-        && IsLeadingThenBy(mem1, nameof(PlainGroupedSpec), "group ordering", out _)
-        && IsLeadingThenBy(mem2, nameof(PlainGroupedSpec), "group ordering", out _)
-        && IsLeadingThenBy(mem3, nameof(PlainGroupedSpec), "group ordering", out _)
-        && IsLeadingThenBy(mem4, nameof(PlainGroupedSpec), "group ordering", out _);
+        var resultBuilder = new PublicGroupResultBuilder(spec);
+        if (conflict == "distinct") resultBuilder.Distinct();
+        else resultBuilder.OrderBy(n => n);
 
-    Check("group-stage-plan-leading-thenby", ok, $"sql={sqlCount} single=[{ef1?.GetType().Name ?? "none"},{mem1?.GetType().Name ?? "none"}] multi=[{ef3?.GetType().Name ?? "none"},{mem3?.GetType().Name ?? "none"}]");
+        sqlInterceptor.Reset();
+        var errors = new[]
+        {
+            await CatchAsync(() => repo.ListAsync(spec)),
+            await CatchAsync(() => repo.CountAsync(spec)),
+            await CatchAsync(() => repo.AnyAsync(spec)),
+            CatchSync(() => _ = SpecificationEvaluator.Default.GetQuery(db.Rows, spec)),
+            await CatchAsync(() => memRepo.ListAsync(spec)),
+            await CatchAsync(() => memRepo.CountAsync(spec)),
+            await CatchAsync(() => memRepo.AnyAsync(spec)),
+            CatchSync(() => _ = InMemorySpecificationEvaluator.Default.Evaluate(seed, spec).ToList()),
+        };
+
+        Check(
+            $"group-hasordering-desc={desc}-{conflict}",
+            sqlInterceptor.Count == 0 && errors.All(ex => ex is NotSupportedException),
+            $"sql={sqlInterceptor.Count} errors={string.Join(",", errors.Select(e => e?.GetType().Name ?? "none"))}");
+    }
+}
+
+async Task VerifyExpandedProjectionMatrixAsync()
+{
+    foreach (var first in new[] { OrderTypeEnum.ThenBy, OrderTypeEnum.ThenByDescending })
+    foreach (var tail in new[] { "single", "with-primary", "then-only" })
+    {
+        var steps = tail switch
+        {
+            "single" => new[] { first },
+            "with-primary" => new[] { first, OrderTypeEnum.OrderByDescending },
+            _ => new[] { first, OrderTypeEnum.ThenByDescending },
+        };
+
+        foreach (var distinct in new[] { false, true })
+        {
+            var custom = new CustomProjectedSpec(distinct, [], steps.Select(t => OrderExpressionInfo<string>.Create(n => n, t)).ToArray());
+            await VerifyProjectionSpecAsync($"matrix-custom-{first}-{tail}-distinct={distinct}", custom, nameof(CustomProjectedSpec));
+
+            var reimpl = new ReimplResultOrderSpec(steps);
+            if (distinct) reimpl.Query.Select(r => r.Name).Distinct();
+            await VerifyProjectionSpecAsync($"matrix-reimpl-{first}-{tail}-distinct={distinct}", reimpl, nameof(ReimplResultOrderSpec));
+
+            var grouped = new GroupedReimplResultOrderSpec(withGroupOrder: false, steps);
+            if (distinct) new PublicGroupResultBuilder(grouped).Distinct();
+            await VerifyProjectionSpecAsync($"matrix-grouped-{first}-{tail}-distinct={distinct}", grouped, nameof(GroupedReimplResultOrderSpec));
+        }
+    }
+}
+
+async Task VerifyValidOrderingMatrixAsync()
+{
+    await using var db = new LeadingThenByDbContext(options);
+    var repo = new RowRepository(db);
+
+    foreach (var primaryDesc in new[] { false, true })
+    foreach (var secondaryDesc in new[] { false, true })
+    {
+        var entity = new Specification<Row>();
+        var entityOrdered = primaryDesc ? entity.Query.OrderByDescending(r => r.Group) : entity.Query.OrderBy(r => r.Group);
+        if (secondaryDesc) entityOrdered.ThenByDescending(r => r.Name); else entityOrdered.ThenBy(r => r.Name);
+        var expectedEntity = primaryDesc ? seed.OrderByDescending(r => r.Group) : seed.OrderBy(r => r.Group);
+        var expectedCodes = (secondaryDesc ? expectedEntity.ThenByDescending(r => r.Name) : expectedEntity.ThenBy(r => r.Name)).Select(r => r.Code).ToArray();
+        var entityEf = (await repo.ListAsync(entity)).Select(r => r.Code).ToArray();
+        var entityMem = InMemorySpecificationEvaluator.Default.Evaluate(seed, entity).Select(r => r.Code).ToArray();
+
+        var projected = new Specification<Row, string>();
+        var projDistinct = projected.Query.Select(r => r.Name).Distinct();
+        var projOrdered = primaryDesc ? projDistinct.OrderByDescending(n => n.Length) : projDistinct.OrderBy(n => n.Length);
+        if (secondaryDesc) projOrdered.ThenByDescending(n => n); else projOrdered.ThenBy(n => n);
+        var expectedProj0 = primaryDesc ? seed.Select(r => r.Name).Distinct().OrderByDescending(n => n.Length) : seed.Select(r => r.Name).Distinct().OrderBy(n => n.Length);
+        var expectedProj = (secondaryDesc ? expectedProj0.ThenByDescending(n => n) : expectedProj0.ThenBy(n => n)).ToArray();
+        var projEf = (await repo.ListAsync(projected)).ToArray();
+        var projMem = InMemorySpecificationEvaluator.Default.Evaluate(seed, projected).ToArray();
+
+        var grouped = new Specification<Row, string>();
+        var groupedStage = grouped.Query.GroupBy(r => r.Group);
+        var groupOrdered = primaryDesc ? groupedStage.OrderByDescending(x => x.Count()) : groupedStage.OrderBy(x => x.Count());
+        var groupContinued = secondaryDesc ? groupOrdered.ThenByDescending(x => x.Key) : groupOrdered.ThenBy(x => x.Key);
+        groupContinued.Select(x => x.Key);
+        var expectedGroups0 = primaryDesc ? seed.GroupBy(r => r.Group).OrderByDescending(x => x.Count()) : seed.GroupBy(r => r.Group).OrderBy(x => x.Count());
+        var expectedGroups = (secondaryDesc ? expectedGroups0.ThenByDescending(x => x.Key) : expectedGroups0.ThenBy(x => x.Key)).Select(x => x.Key).ToArray();
+        var groupEf = (await repo.ListAsync(grouped)).ToArray();
+        var groupMem = InMemorySpecificationEvaluator.Default.Evaluate(seed, grouped).ToArray();
+
+        Check(
+            $"valid-matrix-primaryDesc={primaryDesc}-secondaryDesc={secondaryDesc}",
+            entityEf.SequenceEqual(expectedCodes) && entityMem.SequenceEqual(expectedCodes)
+                && projEf.SequenceEqual(expectedProj) && projMem.SequenceEqual(expectedProj)
+                && groupEf.SequenceEqual(expectedGroups) && groupMem.SequenceEqual(expectedGroups),
+            $"entity={string.Join(",", entityEf)} proj={string.Join(",", projEf)} group={string.Join(",", groupEf)}");
+    }
 }
 
 async Task VerifyValidOrderingControlAsync()
@@ -486,7 +563,8 @@ public sealed class CustomProjectedSpec(
     bool isDistinct,
     OrderExpressionInfo<Row>[] entityOrders,
     OrderExpressionInfo<string>[] resultOrders,
-    int skip = -1) : ISpecification<Row, string>
+    int skip = -1,
+    int take = -1) : ISpecification<Row, string>
 {
     public Expression<Func<Row, string>>? Selector => r => r.Name;
     public Expression<Func<Row, IEnumerable<string>>>? SelectorMany => null;
@@ -502,7 +580,7 @@ public sealed class CustomProjectedSpec(
     public IEnumerable<IncludeExpressionInfo<Row>> IncludeExpressions => [];
     public IEnumerable<string> IncludeStrings => [];
     public IEnumerable<SearchExpressionInfo<Row>> SearchCriterias => [];
-    public int Take => -1;
+    public int Take => take;
     public int Skip => skip;
     public IEnumerable<string> QueryTags => [];
     public bool AsTracking => false;
@@ -520,4 +598,24 @@ public sealed class CustomProjectedSpec(
     public PagedResult<string> EvaluatePaged(IEnumerable<Row> entities, IPagingFilter filter, PaginationSettings settings) => InMemorySpecificationEvaluator.Default.EvaluatePaged(entities, this, filter, settings);
     PagedResult<Row> ISpecification<Row>.EvaluatePaged(IEnumerable<Row> entities, IPagingFilter filter) => InMemorySpecificationEvaluator.Default.EvaluatePaged(entities, (ISpecification<Row>)this, filter);
     PagedResult<Row> ISpecification<Row>.EvaluatePaged(IEnumerable<Row> entities, IPagingFilter filter, PaginationSettings settings) => InMemorySpecificationEvaluator.Default.EvaluatePaged(entities, (ISpecification<Row>)this, filter, settings);
+}
+
+public sealed class ReimplEntitySpec(OrderTypeEnum step) : Specification<Row>, ISpecification<Row>
+{
+    IEnumerable<OrderExpressionInfo<Row>> ISpecification<Row>.OrderExpressions => [OrderExpressionInfo<Row>.Create(r => r.Name, step)];
+}
+
+public sealed class PublicEntityBuilder(Specification<Row> specification) : IOrderedSpecificationBuilder<Row>
+{
+    public Specification<Row> Specification => specification;
+}
+
+public sealed class PublicGroupBuilder(Specification<Row, string> specification) : IOrderedGroupedSpecificationBuilder<Row, string, string>
+{
+    public Specification<Row, string> Specification => specification;
+}
+
+public sealed class PublicGroupResultBuilder(Specification<Row, string> specification) : IGroupedResultSpecificationBuilder<Row, string>
+{
+    public Specification<Row, string> Specification => specification;
 }
