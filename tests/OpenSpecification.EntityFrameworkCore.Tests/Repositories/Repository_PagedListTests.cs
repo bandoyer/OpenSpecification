@@ -1,10 +1,15 @@
-﻿using OpenSpecification.Paging;
+﻿using System.Data.Common;
+using System.Threading;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using OpenSpecification.Paging;
 
 namespace Tests.Repositories;
 
 [Collection("SharedCollection")]
 public class Repository_PagedListTests(TestFactory factory) : IntegrationTest(factory)
 {
+    private readonly DbContextOptions<TestDbContext> _dbContextOptions = factory.DbContextOptions;
+
     public record Expected(int Page, int PageSize, int TotalItems, int TotalPages, bool HasPrevious, bool HasNext);
 
     [Fact]
@@ -149,6 +154,369 @@ public class Repository_PagedListTests(TestFactory factory) : IntegrationTest(fa
         var action = () => repo.PagedListAsync(Matches(), null!);
 
         await action.Should().ThrowAsync<ArgumentNullException>().WithParameterName("filter");
+    }
+
+    [Fact]
+    public async Task PagedListAsync_ShortCircuitsPageQuery_WhenTableIsEmpty()
+    {
+        var (context, sql) = CreateInterceptedContext();
+        await using var _ = context;
+        var repo = new Repository<Company>(context);
+        var spec = new Specification<Company>();
+        spec.Query.Include(x => x.Stores).OrderBy(x => x.Name);
+
+        var result = await repo.PagedListAsync(spec, new PagingFilter { Page = 1, PageSize = 10 });
+
+        AssertZeroCountSingleSql(result, sql.Commands, expectedPageSize: 10);
+    }
+
+    [Fact]
+    public async Task PagedListAsync_ShortCircuitsPageQuery_WhenNoEntityMatches()
+    {
+        await SeedCompaniesAsync();
+        var (context, sql) = CreateInterceptedContext();
+        await using var _ = context;
+        var repo = new Repository<Company>(context);
+        var spec = new Specification<Company>();
+        spec.Query.Where(x => x.Name == "missing").Include(x => x.Stores).OrderBy(x => x.Name);
+
+        var result = await repo.PagedListAsync(spec, new PagingFilter { Page = 2, PageSize = 10 });
+
+        AssertZeroCountSingleSql(result, sql.Commands, expectedPageSize: 10);
+    }
+
+    [Fact]
+    public async Task PagedListAsync_ShortCircuitsPageQuery_WhenNoSelectProjectionMatches()
+    {
+        await SeedMatchesAsync();
+        var (context, sql) = CreateInterceptedContext();
+        await using var _ = context;
+        var repo = new Repository<Country>(context);
+        var spec = new Specification<Country, string?>();
+        spec.Query.Where(x => x.Name == "missing").OrderBy(x => x.Name).Select(x => x.Name);
+
+        var result = await repo.PagedListAsync(spec, new PagingFilter { Page = 3, PageSize = 5 });
+
+        AssertZeroCountSingleSql(result, sql.Commands, expectedPageSize: 5);
+    }
+
+    [Fact]
+    public async Task PagedListAsync_ShortCircuitsPageQuery_WhenSelectManyProducesZeroRows()
+    {
+        var country = new Country { Name = "x" };
+        await SeedAsync(new Company { Name = "empty-company", Country = country, Stores = [] });
+        var (context, sql) = CreateInterceptedContext();
+        await using var _ = context;
+        var repo = new Repository<Company>(context);
+        var spec = new Specification<Company, string?>();
+        spec.Query.Where(x => x.Name == "empty-company").OrderBy(x => x.Name).SelectMany(x => x.Stores.Select(s => s.Name));
+
+        var result = await repo.PagedListAsync(spec, new PagingFilter { Page = 2, PageSize = 10 });
+
+        AssertZeroCountSingleSql(result, sql.Commands, expectedPageSize: 10);
+    }
+
+    [Fact]
+    public async Task PagedListAsync_ShortCircuitsPageQuery_WhenDistinctProjectionMatchesNothing()
+    {
+        await SeedMatchesAsync();
+        var (context, sql) = CreateInterceptedContext();
+        await using var _ = context;
+        var repo = new Repository<Country>(context);
+        var spec = new Specification<Country, string?>();
+        spec.Query.Where(x => x.Name == "missing").Select(x => x.Name).Distinct();
+
+        var result = await repo.PagedListAsync(spec, new PagingFilter { Page = 1, PageSize = 10 });
+
+        AssertZeroCountSingleSql(result, sql.Commands, expectedPageSize: 10);
+    }
+
+    [Fact]
+    public async Task PagedListAsync_ShortCircuitsPageQuery_WhenDistinctPositionalRecordMatchesNothing()
+    {
+        await SeedMatchesAsync();
+        var (context, sql) = CreateInterceptedContext();
+        await using var _ = context;
+        var repo = new Repository<Country>(context);
+        var spec = new Specification<Country, CountryNameRecord>();
+        spec.Query.Where(x => x.Name == "missing").Select(x => new CountryNameRecord(x.Name)).Distinct();
+
+        var result = await repo.PagedListAsync(spec, new PagingFilter { Page = 1, PageSize = 10 });
+
+        AssertZeroCountSingleSql(result, sql.Commands, expectedPageSize: 10);
+    }
+
+    [Fact]
+    public async Task PagedListAsync_ShortCircuitsPageQuery_WhenGroupByHavingProducesZeroGroups()
+    {
+        await SeedMatchesAsync();
+        var (context, sql) = CreateInterceptedContext();
+        await using var _ = context;
+        var repo = new Repository<Country>(context);
+        var spec = new Specification<Country, CountryGroupRow>();
+        spec.Query.GroupBy(x => x.No)
+            .Having(g => g.Count() > 1000)
+            .OrderBy(g => g.Key)
+            .Select(g => new CountryGroupRow(g.Key, g.Count()));
+
+        var result = await repo.PagedListAsync(spec, new PagingFilter { Page = 2, PageSize = 10 });
+
+        AssertZeroCountSingleSql(result, sql.Commands, expectedPageSize: 10);
+    }
+
+    [Fact]
+    public async Task PagedListAsync_ExecutesBothQueries_WhenCountIsOne()
+    {
+        await SeedAsync(new Country { Name = "solo" });
+        var (context, sql) = CreateInterceptedContext();
+        await using var _ = context;
+        var repo = new Repository<Country>(context);
+        var spec = new Specification<Country>();
+        spec.Query.Where(x => x.Name == "solo").OrderBy(x => x.Name);
+
+        var result = await repo.PagedListAsync(spec, new PagingFilter { Page = 1, PageSize = 10 });
+
+        sql.Commands.Should().HaveCount(2);
+        result.Items.Select(x => x.Name).Should().Equal("solo");
+        Details(result.Pagination).Should().Be(new Expected(1, 10, 1, 1, false, false));
+    }
+
+    [Fact]
+    public async Task PagedListAsync_DoesNotReturnItemsInsertedAfterZeroCount_ForEntitySpec()
+    {
+        var interceptor = new InsertAfterCountInterceptor(_dbContextOptions, "race-entity");
+        var options = new DbContextOptionsBuilder<TestDbContext>(_dbContextOptions)
+            .AddInterceptors(interceptor)
+            .Options;
+        await using var context = new TestDbContext(options);
+        var repo = new Repository<Country>(context);
+        var spec = new Specification<Country>();
+        spec.Query.Where(x => x.Name == "race-entity").OrderBy(x => x.Name);
+
+        var result = await repo.PagedListAsync(spec, new PagingFilter { Page = 1, PageSize = 10 });
+
+        AssertZeroCountSingleSql(result, interceptor.Commands, expectedPageSize: 10);
+    }
+
+    [Fact]
+    public async Task PagedListAsync_DoesNotReturnItemsInsertedAfterZeroCount_ForProjectionSpec()
+    {
+        var interceptor = new InsertAfterCountInterceptor(_dbContextOptions, "race-projection");
+        var options = new DbContextOptionsBuilder<TestDbContext>(_dbContextOptions)
+            .AddInterceptors(interceptor)
+            .Options;
+        await using var context = new TestDbContext(options);
+        var repo = new Repository<Country>(context);
+        var spec = new Specification<Country, string?>();
+        spec.Query.Where(x => x.Name == "race-projection").OrderBy(x => x.Name).Select(x => x.Name);
+
+        var result = await repo.PagedListAsync(spec, new PagingFilter { Page = 1, PageSize = 10 });
+
+        AssertZeroCountSingleSql(result, interceptor.Commands, expectedPageSize: 10);
+    }
+
+    [Fact]
+    public async Task PagedListAsync_ThrowsDuplicateOrderChain_OnEmptyTable_WithZeroSql()
+    {
+        var (context, sql) = CreateInterceptedContext();
+        await using var _ = context;
+        var repo = new Repository<Country>(context);
+        var spec = new Specification<Country>();
+        spec.Query.OrderBy(x => x.Name).OrderBy(x => x.Id);
+
+        await repo.Invoking(r => r.PagedListAsync(spec, new PagingFilter { Page = 1, PageSize = 10 }))
+            .Should().ThrowAsync<DuplicateOrderChainException>();
+        sql.Commands.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task PagedListAsync_ThrowsSelectorNotFound_OnEmptyTable_WithZeroSql()
+    {
+        var (context, sql) = CreateInterceptedContext();
+        await using var _ = context;
+        var repo = new Repository<Country>(context);
+        var spec = new Specification<Country, string?>();
+        spec.Query.Where(x => x.Name == "x");
+
+        await repo.Invoking(r => r.PagedListAsync(spec, new PagingFilter { Page = 1, PageSize = 10 }))
+            .Should().ThrowAsync<SelectorNotFoundException>();
+        sql.Commands.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task PagedListAsync_ThrowsConcurrentSelectors_OnEmptyTable_WithZeroSql()
+    {
+        var (context, sql) = CreateInterceptedContext();
+        await using var _ = context;
+        var repo = new Repository<Company>(context);
+        var spec = new Specification<Company, string?>();
+        spec.Query.Select(x => x.Name);
+        spec.Query.SelectMany(x => x.Stores.Select(s => s.Name));
+
+        await repo.Invoking(r => r.PagedListAsync(spec, new PagingFilter { Page = 1, PageSize = 10 }))
+            .Should().ThrowAsync<ConcurrentSelectorsException>();
+        sql.Commands.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task PagedListAsync_ThrowsArgumentException_GivenTake_OnEmptyTable_WithZeroSql()
+    {
+        var (context, sql) = CreateInterceptedContext();
+        await using var _ = context;
+        var repo = new Repository<Country>(context);
+        var spec = new Specification<Country>();
+        spec.Query.OrderBy(x => x.Name).Take(5);
+
+        await repo.Invoking(r => r.PagedListAsync(spec, new PagingFilter { Page = 1, PageSize = 10 }))
+            .Should().ThrowAsync<ArgumentException>().WithParameterName("specification");
+        sql.Commands.Should().BeEmpty();
+    }
+
+    private (TestDbContext Context, SqlCaptureInterceptor Sql) CreateInterceptedContext()
+    {
+        var sql = new SqlCaptureInterceptor();
+        var options = new DbContextOptionsBuilder<TestDbContext>(_dbContextOptions)
+            .AddInterceptors(sql)
+            .Options;
+        return (new TestDbContext(options), sql);
+    }
+
+    private static void AssertZeroCountSingleSql<T>(PagedResult<T> result, List<string> commands, int expectedPageSize)
+    {
+        commands.Should().ContainSingle();
+        IsOuterSelectCount(commands[0]).Should().BeTrue($"expected an outer SELECT COUNT(...) query, but got: {commands[0]}");
+        result.Items.Should().BeEmpty();
+        Details(result.Pagination).Should().Be(new Expected(1, expectedPageSize, 0, 1, false, false));
+    }
+
+    internal static bool IsOuterSelectCount(string sql)
+    {
+        var span = sql.AsSpan();
+        while (true)
+        {
+            span = span.TrimStart();
+            if (span.StartsWith("--", StringComparison.Ordinal))
+            {
+                var newline = span.IndexOf('\n');
+                if (newline < 0)
+                {
+                    return false;
+                }
+
+                span = span[(newline + 1)..];
+                continue;
+            }
+
+            if (span.StartsWith("/*", StringComparison.Ordinal))
+            {
+                var end = span.IndexOf("*/", StringComparison.Ordinal);
+                if (end < 0)
+                {
+                    return false;
+                }
+
+                span = span[(end + 2)..];
+                continue;
+            }
+
+            break;
+        }
+
+        if (!span.StartsWith("SELECT", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        span = span["SELECT".Length..];
+        if (span.IsEmpty || !char.IsWhiteSpace(span[0]))
+        {
+            return false;
+        }
+
+        span = span.TrimStart();
+        if (!span.StartsWith("COUNT", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        span = span["COUNT".Length..].TrimStart();
+        return span.StartsWith("(", StringComparison.Ordinal);
+    }
+
+    private sealed record CountryNameRecord(string? Name);
+    private sealed record CountryGroupRow(int No, int Count);
+
+    private sealed class SqlCaptureInterceptor : DbCommandInterceptor
+    {
+        public List<string> Commands { get; } = [];
+
+        public override InterceptionResult<DbDataReader> ReaderExecuting(DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result)
+        {
+            Commands.Add(command.CommandText);
+            return base.ReaderExecuting(command, eventData, result);
+        }
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            Commands.Add(command.CommandText);
+            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+        }
+
+        public override InterceptionResult<object> ScalarExecuting(DbCommand command, CommandEventData eventData, InterceptionResult<object> result)
+        {
+            Commands.Add(command.CommandText);
+            return base.ScalarExecuting(command, eventData, result);
+        }
+
+        public override ValueTask<InterceptionResult<object>> ScalarExecutingAsync(DbCommand command, CommandEventData eventData, InterceptionResult<object> result, CancellationToken cancellationToken = default)
+        {
+            Commands.Add(command.CommandText);
+            return base.ScalarExecutingAsync(command, eventData, result, cancellationToken);
+        }
+    }
+
+    private sealed class InsertAfterCountInterceptor(DbContextOptions<TestDbContext> insertOptions, string rowName) : DbCommandInterceptor
+    {
+        private bool _inserted;
+        public List<string> Commands { get; } = [];
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            Commands.Add(command.CommandText);
+            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+        }
+
+        public override async ValueTask<DbDataReader> ReaderExecutedAsync(DbCommand command, CommandExecutedEventData eventData, DbDataReader result, CancellationToken cancellationToken = default)
+        {
+            if (!_inserted && IsOuterSelectCount(command.CommandText))
+            {
+                _inserted = true;
+                await using var other = new TestDbContext(insertOptions);
+                other.Countries.Add(new Country { Name = rowName });
+                await other.SaveChangesAsync(cancellationToken);
+            }
+
+            return await base.ReaderExecutedAsync(command, eventData, result, cancellationToken);
+        }
+
+        public override ValueTask<InterceptionResult<object>> ScalarExecutingAsync(DbCommand command, CommandEventData eventData, InterceptionResult<object> result, CancellationToken cancellationToken = default)
+        {
+            Commands.Add(command.CommandText);
+            return base.ScalarExecutingAsync(command, eventData, result, cancellationToken);
+        }
+
+        public override async ValueTask<object?> ScalarExecutedAsync(DbCommand command, CommandExecutedEventData eventData, object? result, CancellationToken cancellationToken = default)
+        {
+            if (!_inserted && IsOuterSelectCount(command.CommandText))
+            {
+                _inserted = true;
+                await using var other = new TestDbContext(insertOptions);
+                other.Countries.Add(new Country { Name = rowName });
+                await other.SaveChangesAsync(cancellationToken);
+            }
+
+            return await base.ScalarExecutedAsync(command, eventData, result, cancellationToken);
+        }
     }
 
     private static Expected Details(Pagination p) => new(p.Page, p.PageSize, p.TotalItems, p.TotalPages, p.HasPrevious, p.HasNext);
