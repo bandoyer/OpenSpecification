@@ -434,6 +434,247 @@ public class InMemoryRepositoryReadTests
         customEvaluator.ProjectedPagedCalls.Should().Be(1);
     }
 
+    [Fact]
+    public async Task AsAsyncEnumerable_ThrowsOperationCanceledException_OnPreCanceledToken_WithoutEvaluatingSpec()
+    {
+        var repository = new InMemoryRepository<City>(Cities());
+        var canceled = new System.Threading.CancellationToken(true);
+        var evals = 0;
+        Func<bool> mark = () =>
+        {
+            evals++;
+            return true;
+        };
+
+        var entitySpec = Specification.For<City>(q => q.Where(c => mark() && c.Country == "Norway"));
+        var projSpec = Specification.For<City, string>(q => q.Where(c => mark() && c.Country == "Norway").Select(c => c.Name));
+
+        var entityStream = repository.AsAsyncEnumerable(entitySpec);
+        var projStream = repository.AsAsyncEnumerable(projSpec);
+
+        await FluentActions.Awaiting(async () =>
+        {
+            await foreach (var _ in entityStream.WithCancellation(canceled))
+            {
+            }
+        }).Should().ThrowAsync<OperationCanceledException>();
+
+        await FluentActions.Awaiting(async () =>
+        {
+            await foreach (var _ in projStream.WithCancellation(canceled))
+            {
+            }
+        }).Should().ThrowAsync<OperationCanceledException>();
+
+        evals.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task AsAsyncEnumerable_ThrowsOperationCanceledException_OnMidStreamCancellation()
+    {
+        var repository = new InMemoryRepository<City>(Cities());
+        var entitySpec = Specification.For<City>(q => q.OrderBy(c => c.Id));
+        var projSpec = Specification.For<City, string>(q => q.OrderBy(c => c.Id).Select(c => c.Name));
+
+        using var entityCts = new System.Threading.CancellationTokenSource();
+        var seenEntities = new List<string>();
+        await FluentActions.Awaiting(async () =>
+        {
+            await foreach (var city in repository.AsAsyncEnumerable(entitySpec).WithCancellation(entityCts.Token))
+            {
+                seenEntities.Add(city.Name);
+                entityCts.Cancel();
+            }
+        }).Should().ThrowAsync<OperationCanceledException>();
+        seenEntities.Should().Equal("Oslo");
+
+        using var projCts = new System.Threading.CancellationTokenSource();
+        var seenNames = new List<string>();
+        await FluentActions.Awaiting(async () =>
+        {
+            await foreach (var name in repository.AsAsyncEnumerable(projSpec).WithCancellation(projCts.Token))
+            {
+                seenNames.Add(name);
+                projCts.Cancel();
+            }
+        }).Should().ThrowAsync<OperationCanceledException>();
+        seenNames.Should().Equal("Oslo");
+    }
+
+    [Fact]
+    public async Task AsAsyncEnumerable_ValidatesEagerly_SnapshotsSavedAtCallTime_AndSupportsReEnumeration()
+    {
+        var repository = new InMemoryRepository<City>(Cities());
+        var postEntity = Specification.For<City>(q => q.PostProcessingAction(xs => xs));
+        var postProj = Specification.For<City, string>(q => q.Select(c => c.Name).PostProcessingAction(xs => xs));
+        var missingSelector = new Specification<City, string>();
+
+        FluentActions.Invoking(() => repository.AsAsyncEnumerable((ISpecification<City>)null!))
+            .Should().Throw<ArgumentNullException>().WithParameterName("specification");
+        FluentActions.Invoking(() => repository.AsAsyncEnumerable((ISpecification<City, string>)null!))
+            .Should().Throw<ArgumentNullException>().WithParameterName("specification");
+        FluentActions.Invoking(() => repository.AsAsyncEnumerable(postEntity))
+            .Should().Throw<NotSupportedException>();
+        FluentActions.Invoking(() => repository.AsAsyncEnumerable(postProj))
+            .Should().Throw<NotSupportedException>();
+        FluentActions.Invoking(() => repository.AsAsyncEnumerable(missingSelector))
+            .Should().Throw<SelectorNotFoundException>();
+
+        var stream = repository.AsAsyncEnumerable(CitiesIn("Norway"));
+        await repository.AddAsync(new City { Id = 99, Name = "Stavanger", Country = "Norway" });
+
+        var firstPass = new List<string>();
+        await foreach (var city in stream)
+        {
+            firstPass.Add(city.Name);
+        }
+
+        var secondPass = new List<string>();
+        await foreach (var city in stream)
+        {
+            secondPass.Add(city.Name);
+        }
+
+        firstPass.Should().Equal("Bergen", "Oslo", "Trondheim");
+        secondPass.Should().Equal("Bergen", "Oslo", "Trondheim");
+
+        await FluentActions.Awaiting(async () =>
+        {
+            await foreach (var _ in stream.WithCancellation(new System.Threading.CancellationToken(true)))
+            {
+            }
+        }).Should().ThrowAsync<OperationCanceledException>();
+    }
+
+    [Fact]
+    public async Task AllReadMethods_ReturnCanceledTask_WithoutSyncThrow_AndWithoutEvaluatingSpec()
+    {
+        var repository = new InMemoryRepository<City>(Cities());
+        var canceled = new System.Threading.CancellationToken(true);
+        var filter = new PagingFilter { Page = 1, PageSize = 10 };
+        var evals = 0;
+        Func<bool> mark = () =>
+        {
+            evals++;
+            return true;
+        };
+
+        var entitySpec = Specification.For<City>(q => q.Where(c => mark() && c.Country == "Norway"));
+        var projSpec = Specification.For<City, string>(q => q.Where(c => mark() && c.Country == "Norway").Select(c => c.Name));
+
+        var calls = new Func<Task>[]
+        {
+            () => repository.GetByIdAsync(1, canceled),
+            () => repository.FirstOrDefaultAsync(entitySpec, canceled),
+            () => repository.FirstOrDefaultAsync(projSpec, canceled),
+            () => repository.SingleOrDefaultAsync(entitySpec, canceled),
+            () => repository.SingleOrDefaultAsync(projSpec, canceled),
+            () => repository.ListAsync(canceled),
+            () => repository.ListAsync(entitySpec, canceled),
+            () => repository.ListAsync(projSpec, canceled),
+            () => repository.CountAsync(canceled),
+            () => repository.CountAsync(entitySpec, canceled),
+            () => repository.CountAsync(projSpec, canceled),
+            () => repository.AnyAsync(canceled),
+            () => repository.AnyAsync(entitySpec, canceled),
+            () => repository.AnyAsync(projSpec, canceled),
+            () => repository.PagedListAsync(entitySpec, filter, canceled),
+            () => repository.PagedListAsync(projSpec, filter, canceled),
+        };
+
+        foreach (var call in calls)
+        {
+            var task = call();
+            task.IsCanceled.Should().BeTrue();
+            task.IsFaulted.Should().BeFalse();
+            await FluentActions.Awaiting(() => task).Should().ThrowAsync<OperationCanceledException>();
+        }
+
+        evals.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task AllReadMethods_ReturnFaultedTask_WithoutSyncThrow_OnValidationAndEvaluationErrors()
+    {
+        var repository = new InMemoryRepository<City>(Cities());
+        var keyless = new InMemoryRepository<InMemoryRepositoryWriteTests.Tag>([new() { Code = "a1" }]);
+        var filter = new PagingFilter { Page = 1, PageSize = 10 };
+        var postEntity = Specification.For<City>(q => q.PostProcessingAction(xs => xs));
+        var postProj = Specification.For<City, string>(q => q.Select(c => c.Name).PostProcessingAction(xs => xs));
+        var entityPostOnProj = new Specification<City, string>();
+        ((Specification<City>)entityPostOnProj).Query.PostProcessingAction(xs => xs);
+        entityPostOnProj.Query.Select(c => c.Name);
+        var twoEntities = CitiesIn("Norway");
+        var twoProjected = Specification.For<City, string>(q => q.Where(c => c.Country == "Norway").Select(c => c.Name));
+        var takenEntity = CitiesIn("Norway", take: 1);
+        var takenProj = Specification.For<City, string>(q => q.Take(1).Select(c => c.Name));
+
+        var cases = new (Func<Task> Call, Type ExpectedException)[]
+        {
+            (() => keyless.GetByIdAsync("a1"), typeof(InvalidOperationException)),
+            (() => repository.FirstOrDefaultAsync((ISpecification<City>)null!), typeof(ArgumentNullException)),
+            (() => repository.FirstOrDefaultAsync(postEntity), typeof(NotSupportedException)),
+            (() => repository.FirstOrDefaultAsync(postProj), typeof(NotSupportedException)),
+            (() => repository.SingleOrDefaultAsync((ISpecification<City>)null!), typeof(ArgumentNullException)),
+            (() => repository.SingleOrDefaultAsync(twoEntities), typeof(InvalidOperationException)),
+            (() => repository.SingleOrDefaultAsync(twoProjected), typeof(InvalidOperationException)),
+            (() => repository.ListAsync((ISpecification<City>)null!), typeof(ArgumentNullException)),
+            (() => repository.ListAsync((ISpecification<City, string>)null!), typeof(ArgumentNullException)),
+            (() => repository.ListAsync(entityPostOnProj), typeof(NotSupportedException)),
+            (() => repository.CountAsync((ISpecification<City>)null!), typeof(ArgumentNullException)),
+            (() => repository.CountAsync(postEntity), typeof(NotSupportedException)),
+            (() => repository.CountAsync(postProj), typeof(NotSupportedException)),
+            (() => repository.AnyAsync((ISpecification<City>)null!), typeof(ArgumentNullException)),
+            (() => repository.AnyAsync(postEntity), typeof(NotSupportedException)),
+            (() => repository.AnyAsync(postProj), typeof(NotSupportedException)),
+            (() => repository.PagedListAsync(takenEntity, filter), typeof(ArgumentException)),
+            (() => repository.PagedListAsync(takenProj, filter), typeof(ArgumentException)),
+        };
+
+        foreach (var (call, expectedException) in cases)
+        {
+            var task = call();
+            task.IsFaulted.Should().BeTrue();
+            task.Exception!.InnerException.Should().BeOfType(expectedException);
+            await FluentActions.Awaiting(() => task).Should().ThrowAsync<Exception>();
+        }
+    }
+
+    [Fact]
+    public async Task TaskWhenAll_ComposesFaultedAndCanceledInMemoryRepositoryTasks_WithoutSyncThrow()
+    {
+        var repository = new InMemoryRepository<City>(Cities());
+        var canceled = new System.Threading.CancellationToken(true);
+        var missing = new City { Id = 999, Name = "Nowhere", Country = "None" };
+
+        var combined = Task.WhenAll(
+            repository.ListAsync(canceled),
+            repository.UpdateAsync(missing));
+
+        combined.IsFaulted.Should().BeTrue();
+        await FluentActions.Awaiting(() => combined).Should().ThrowAsync<InvalidOperationException>();
+    }
+
+    [Fact]
+    public async Task GetByIdAsync_ReturnsNull_WhenIdIsNull_EvenIfStoredEntityHasNullKey()
+    {
+        var repository = new InMemoryRepository<InMemoryRepositoryWriteTests.Draft>([
+            new() { Id = null, Name = "null-id" },
+            new() { Id = "k1", Name = "real" },
+        ]);
+
+        (await repository.GetByIdAsync<string>(null!)).Should().BeNull();
+        (await repository.GetByIdAsync("k1"))!.Name.Should().Be("real");
+
+        var zeroIdRepo = new InMemoryRepository<City>([new() { Id = 0, Name = "Zero", Country = "Norway" }]);
+        (await zeroIdRepo.GetByIdAsync(0))!.Name.Should().Be("Zero");
+
+        var keyless = new InMemoryRepository<InMemoryRepositoryWriteTests.Tag>([new() { Code = "a1" }]);
+        var keylessTask = keyless.GetByIdAsync<string>(null!);
+        keylessTask.IsFaulted.Should().BeTrue();
+        await FluentActions.Awaiting(() => keylessTask).Should().ThrowAsync<InvalidOperationException>().WithMessage("*keySelector*");
+    }
+
     private sealed class CountingPostProcessingSpec : Specification<City>, ISpecification<City>
     {
         public int PostProcessingReads { get; private set; }
