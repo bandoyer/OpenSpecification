@@ -638,7 +638,7 @@ public sealed class ReadOnlyCountOnly<TItem>(int count) : IReadOnlyCollection<TI
     public int Count => count;
     public int GetEnumeratorCalls { get; private set; }
     public IEnumerator<TItem> GetEnumerator() { GetEnumeratorCalls++; throw new InvalidOperationException("ENUMERATED"); }
-    IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+    System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
 }
 
 public sealed class CustomProjectedReadOnlyBackedSpec : ISpecification<Customer, string>
