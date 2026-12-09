@@ -1,9 +1,9 @@
 ---
 name: openspecification
-description: Writes and reviews query code that uses the OpenSpecification NuGet packages (v11) - Specification<T>, the Query builder, RepositoryBase<T>, IReadRepositoryBase<T>, DbSet extensions, paging, projections, InMemoryRepository<T> tests. Use when code references OpenSpecification, when an OSPEC00n warning appears, or when moving code from Ardalis.Specification.
+description: Writes and reviews query code that uses the OpenSpecification NuGet packages (v12) - Specification<T>, the Query builder, RepositoryBase<T>, IReadRepositoryBase<T>, DbSet extensions, paging, projections, InMemoryRepository<T> tests. Use when code references OpenSpecification, when an OSPEC00n warning appears, or when moving code from Ardalis.Specification.
 ---
 
-# OpenSpecification v11
+# OpenSpecification v12
 
 OpenSpecification continues Ardalis.Specification under the MIT license. Most specification code an agent has seen was written for Ardalis.Specification 6 to 9, and much of it no longer compiles or no longer behaves the same here. Trust this file, the package's XML docs, and the build's OSPEC warnings over remembered Ardalis APIs.
 
@@ -198,7 +198,7 @@ Each line: what fails, what it throws, the build warning the bundled analyzer sh
 
 From Ardalis.Specification (each fails to compile, or names a removed API):
 
-| Remembered | v11 |
+| Remembered | v12 |
 |---|---|
 | `using Ardalis.Specification;` | `using OpenSpecification;` (and `OpenSpecification.EntityFrameworkCore`) |
 | `GetBySpecAsync(spec)` | `FirstOrDefaultAsync(spec)` or `SingleOrDefaultAsync(spec)` |

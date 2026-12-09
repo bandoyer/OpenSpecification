@@ -39,7 +39,7 @@ Preconditions:
   done
   ```
 
-  `verify build` ends `build: exit 0` with no unexpected compiler warnings (the default consumer intentionally emits two `CS8625` probe warnings in `DbSetProbes.cs`, and standalone `net10.0` consumers using `Microsoft.EntityFrameworkCore.SqlServer` `10.0.14` without transitive pinning emit transitive `NU1902`/`NU1903` for `System.Security.Cryptography.Pkcs` `9.0.11`), and `verify run` prints the same lines as the consumer built against the provider project. The `jq` lines name `net10.0 OpenSpecification.EntityFrameworkCore/11.0.0 lib/net10.0/OpenSpecification.EntityFrameworkCore.dll` with `Microsoft.EntityFrameworkCore/10.0.14` on `net10.0`, and `net11.0 OpenSpecification.EntityFrameworkCore/11.0.0 lib/net11.0/OpenSpecification.EntityFrameworkCore.dll` with `Microsoft.EntityFrameworkCore/11.0.0` on `net11.0`.
+  `verify build` ends `build: exit 0` with no unexpected compiler warnings (the default consumer intentionally emits two `CS8625` probe warnings in `DbSetProbes.cs`, and standalone `net10.0` consumers using `Microsoft.EntityFrameworkCore.SqlServer` `10.0.14` without transitive pinning emit transitive `NU1902`/`NU1903` for `System.Security.Cryptography.Pkcs` `9.0.11`), and `verify run` prints the same lines as the consumer built against the provider project. The `jq` lines name `net10.0 OpenSpecification.EntityFrameworkCore/12.0.0 lib/net10.0/OpenSpecification.EntityFrameworkCore.dll` with `Microsoft.EntityFrameworkCore/10.0.14` on `net10.0`, and `net11.0 OpenSpecification.EntityFrameworkCore/12.0.0 lib/net11.0/OpenSpecification.EntityFrameworkCore.dll` with `Microsoft.EntityFrameworkCore/11.0.0` on `net11.0`.
 
 - **Unsupported `net9.0` consumer.** Build a `net9.0` package consumer against the feed:
 

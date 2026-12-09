@@ -1,6 +1,6 @@
 # OpenSpecification
 
-> OpenSpecification is a .NET library for query specifications: reusable, testable query objects (`Specification<T>`, `Specification<T, TResult>`) evaluated by EF Core or in memory. It continues Ardalis.Specification under the MIT license. v11 targets net10.0 (EF Core 10) and net11.0 (EF Core 11); `OpenSpecification` is trim- and NativeAOT-compatible (`IsTrimmable`/`IsAotCompatible`), `OpenSpecification.EntityFrameworkCore` is trim-compatible (`IsTrimmable`), and EF6/older frameworks stay on 10.x.
+> OpenSpecification is a .NET library for query specifications: reusable, testable query objects (`Specification<T>`, `Specification<T, TResult>`) evaluated by EF Core or in memory. It continues Ardalis.Specification under the MIT license. v12 targets net10.0 (EF Core 10) and net11.0 (EF Core 11); `OpenSpecification` is trim- and NativeAOT-compatible (`IsTrimmable`/`IsAotCompatible`), `OpenSpecification.EntityFrameworkCore` is trim-compatible (`IsTrimmable`), and EF6/older frameworks stay on 10.x.
 
 Packages: `OpenSpecification` (specifications, `Query` builder, repository interfaces, in-memory evaluation, `InMemoryRepository<T>` in `OpenSpecification.Testing`, paging types in `OpenSpecification.Paging`, bundled OSPEC001-OSPEC006 analyzers) and `OpenSpecification.EntityFrameworkCore` (`RepositoryBase<T>`, `ContextFactoryRepositoryBase<TEntity, TContext>`, `DbSet` extensions). Code remembered from Ardalis.Specification 6-9 often fails here: `GetBySpecAsync` (use `FirstOrDefaultAsync`), `SingleResultSpecification` (use `Specification<T>`), `OrderByResult` (use `Select(...).OrderBy(...)`), `EnableCache` (never cached; cache in your own layer) and `EFRepositoryFactory` (inject `IDbContextFactory<TContext>`) are gone, `PostProcessingAction` runs only in list methods, and paged specifications set no `Skip`/`Take`.
 
@@ -12,7 +12,7 @@ Section: Start here
 Title: Consumer agent skill
 Source: https://github.com/bandoyer/OpenSpecification/blob/main/skills/openspecification/SKILL.md
 
-# OpenSpecification v11
+# OpenSpecification v12
 
 OpenSpecification continues Ardalis.Specification under the MIT license. Most specification code an agent has seen was written for Ardalis.Specification 6 to 9, and much of it no longer compiles or no longer behaves the same here. Trust this file, the package's XML docs, and the build's OSPEC warnings over remembered Ardalis APIs.
 
@@ -207,7 +207,7 @@ Each line: what fails, what it throws, the build warning the bundled analyzer sh
 
 From Ardalis.Specification (each fails to compile, or names a removed API):
 
-| Remembered | v11 |
+| Remembered | v12 |
 |---|---|
 | `using Ardalis.Specification;` | `using OpenSpecification;` (and `OpenSpecification.EntityFrameworkCore`) |
 | `GetBySpecAsync(spec)` | `FirstOrDefaultAsync(spec)` or `SingleOrDefaultAsync(spec)` |
@@ -488,7 +488,7 @@ Source: https://github.com/bandoyer/OpenSpecification/blob/main/CHANGELOG.md
 
 The notes for versions up to 9.3.1 are in [ardalis/Specification's GitHub Releases](https://github.com/ardalis/Specification/releases).
 
-## Unreleased
+## 12.0.0 (2026-12-09)
 
 ### Breaking changes
 
@@ -506,7 +506,7 @@ The notes for versions up to 9.3.1 are in [ardalis/Specification's GitHub Releas
 #### OpenSpecification.EntityFrameworkCore
 
 - Propagated EF Core's `[DynamicallyAccessedMembers]` annotations onto `OpenSpecification.EntityFrameworkCore`'s generic type parameters so trimmed/AOT publishes emit zero `OpenSpecification.EntityFrameworkCore` `IL2091` warnings: EF Core's 7-flag entity annotation (`PublicConstructors | NonPublicConstructors | PublicFields | NonPublicFields | PublicProperties | NonPublicProperties | Interfaces`, matching `DbContext.Set<TEntity>()` / `DbSet<TEntity>`) on `T` in `RepositoryBase<T>`, `TEntity` in `ContextFactoryRepositoryBase<TEntity, TContext>`, and `TSource` across all 20 `DbSet<TSource>` extension methods in `DbSetExtensions`; and EF Core's 3-flag context annotation (`PublicConstructors | NonPublicConstructors | PublicProperties`, matching `IDbContextFactory<TContext>`) on `TContext` in `ContextFactoryRepositoryBase<TEntity, TContext>`. Closed subclasses and call sites (such as `class CustomerRepository : RepositoryBase<Customer>`, `class CustomerFactoryRepository : ContextFactoryRepositoryBase<Customer, AppDbContext>`, or `db.Customers.ToListAsync(spec)`) require no changes. Open-generic subclasses or generic wrapper helpers in projects with trimming or NativeAOT analysis enabled (`IsTrimmable`, `PublishTrimmed`, `EnableTrimAnalyzer`, or `PublishAot`) now emit `IL2091` until they propagate the matching attribute onto their entity (`[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.NonPublicConstructors | DynamicallyAccessedMemberTypes.PublicFields | DynamicallyAccessedMemberTypes.NonPublicFields | DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.NonPublicProperties | DynamicallyAccessedMemberTypes.Interfaces)]`) and/or `DbContext` (`[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors | DynamicallyAccessedMemberTypes.NonPublicConstructors | DynamicallyAccessedMemberTypes.PublicProperties)]`) type parameter. [#186](https://github.com/bandoyer/OpenSpecification/issues/186)
-- Changed `IncludeEvaluator.Instance` from a mutable `public static` field to a read-only property (`public static IncludeEvaluator Instance { get; } = new();`), matching every other evaluator. This is a binary breaking change (source-compatible for reads, and prevents reassigning `IncludeEvaluator.Instance`). Migrate by recompiling consumers against v11 and removing any assignment to `IncludeEvaluator.Instance` (pass a custom `IEvaluator` to `new SpecificationEvaluator(...)` instead). [#184](https://github.com/bandoyer/OpenSpecification/issues/184)
+- Changed `IncludeEvaluator.Instance` from a mutable `public static` field to a read-only property (`public static IncludeEvaluator Instance { get; } = new();`), matching every other evaluator. This is a binary breaking change (source-compatible for reads, and prevents reassigning `IncludeEvaluator.Instance`). Migrate by recompiling consumers against v12 and removing any assignment to `IncludeEvaluator.Instance` (pass a custom `IEvaluator` to `new SpecificationEvaluator(...)` instead). [#184](https://github.com/bandoyer/OpenSpecification/issues/184)
 - Renamed `ContextFactoryRepositoryBaseOfT<TEntity, TContext>` to `ContextFactoryRepositoryBase<TEntity, TContext>` (and file `ContextFactoryRepositoryBaseOfT.cs` to `ContextFactoryRepositoryBase.cs`), exposed `protected IDbContextFactory<TContext> DbContextFactory { get; }` and `protected ISpecificationEvaluator SpecificationEvaluator { get; }`, and added `ArgumentNullException` validation to both constructors (`dbContextFactory` and `specificationEvaluator`), to `DeleteRangeAsync(IEnumerable<TEntity>)` (`entities`), and to `ApplySpecification<TResult>` on both `ContextFactoryRepositoryBase<TEntity, TContext>` and `RepositoryBase<T>` (`specification`). Migrate derived repositories by: (1) replacing `ContextFactoryRepositoryBaseOfT<TEntity, TContext>` with `ContextFactoryRepositoryBase<TEntity, TContext>`; (2) qualifying any static `SpecificationEvaluator.Default` reference inside a subclass as `OpenSpecification.EntityFrameworkCore.SpecificationEvaluator.Default`, calling the 1-argument base constructor, or reading the inherited `SpecificationEvaluator` property (otherwise the new `protected` property shadows the `SpecificationEvaluator` type name and causes `CS0120`/`CS1061`); and (3) removing any duplicate `DbContextFactory` or `SpecificationEvaluator` member declared on a subclass (or marking it `new`) to avoid `CS0108`. [#181](https://github.com/bandoyer/OpenSpecification/issues/181)
 
 ### Other changes
@@ -3196,7 +3196,7 @@ Query.IgnoreQueryFilters("SoftDelete")
 - **Validation and empty inputs:** When `condition` is `true`, passing `null` for `filterKeys` throws `ArgumentNullException`, and any `null` or whitespace key throws `ArgumentException` atomically without modifying the specification. Passing an empty array (`Array.Empty<string>()` / `[]`) or `condition: false` is a no-op that leaves all filters active.
 - **Unnamed and unknown filters:** Passing named filter keys does not disable unnamed `HasQueryFilter(...)` filters, and unknown or differently cased keys leave active filters in place without throwing (matching EF Core 10).
 - **Evaluation stages:** `IgnoreQueryFiltersEvaluator.AppliesTo(SpecificationEvaluationStage)` returns `true` for `Full`, `CriteriaOnly`, and `ProjectionInput` (see [How to Define Your Own Evaluators](../extensions/extend-define-evaluators.md)), so global and named query filters apply consistently across `ListAsync`, `FirstOrDefaultAsync`, `SingleOrDefaultAsync`, `CountAsync`, `AnyAsync`, `AsAsyncEnumerable`, `PagedListAsync`/`ToPagedListAsync`, `WithSpecification`, projections, `GroupBy`, and `WithProjectionOf` / `Clone`.
-- **Target frameworks:** Supported across all v11 target frameworks (`net10.0` and `net11.0`).
+- **Target frameworks:** Supported across all v12 target frameworks (`net10.0` and `net11.0`).
 
 ---
 
