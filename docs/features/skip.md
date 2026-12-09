@@ -71,7 +71,7 @@ var page = await repository.PagedListAsync(
     cancellationToken);
 ```
 
-Passing a specification that sets `Skip` (`> 0`) or `Take` (`>= 0`) — including post-projection `ResultSkip`/`ResultTake` or group-level `Skip`/`Take` — to `PagedListAsync`, `ToPagedListAsync`, or `EvaluatePaged` throws `ArgumentException` before executing any query, and the bundled analyzer reports [OSPEC003](../usage/analyzers.md#ospec003) at build time. See [How to get a page of results](../usage/use-paged-results.md).
+Passing a specification that sets entity `Skip` (`> 0`) or `Take` (`>= 0`) — or, on projection paged overloads (`ISpecification<T, TResult>`), post-projection `ResultSkip`/`ResultTake` or group-level `Skip`/`Take` — to `PagedListAsync`, `ToPagedListAsync`, or `EvaluatePaged` throws `ArgumentException` before executing any query (entity paged overloads check entity `Skip`/`Take` only). The bundled analyzer reports [OSPEC003](../usage/analyzers.md#ospec003) at build time for unconditional `Skip`/`Take` calls it can statically detect. See [How to get a page of results](../usage/use-paged-results.md).
 
 ## Conditional Overloads
 
@@ -119,7 +119,7 @@ public class FlattenedOrdersAfterOffsetSpec : Specification<Customer, Order>
 ## Validation and Fail-Fast Rules
 
 - **Negative values**: Passing a negative `skip` (when active / `condition` is `true`) throws `ArgumentOutOfRangeException` immediately across entity, projected, and grouped builders.
-- **`Skip(0)`**: Valid and omitted on `IQueryable` for cleaner SQL; accepted by paged queries (`PagedListAsync`, `ToPagedListAsync`, `EvaluatePaged`) because no offset is applied.
+- **`Skip(0)` vs `Take(0)`**: `Skip(0)` is valid, omitted on `IQueryable` for cleaner SQL, and accepted by paged queries (`PagedListAsync`, `ToPagedListAsync`, `EvaluatePaged`) because no offset is applied. By contrast, `Take(0)` is valid and returns an empty result, so paged queries reject it with `ArgumentException` (and analyzer [OSPEC003](../usage/analyzers.md#ospec003) warns on unconditional calls).
 - **Duplicate `Skip`**: Calling active `Skip` more than once on the same specification — including once before and once after `Select`/`SelectMany`, or once before and once after grouped `Select` — throws `DuplicateSkipException` (analyzer [OSPEC005](../usage/analyzers.md#ospec005)).
 - **Stage conflicts**: Combining pre-projection entity `Skip` with post-projection `Take`, `Distinct()`, or post-projection `OrderBy`, or placing entity `Skip` (including `Skip(0)`) before `GroupBy`, throws `NotSupportedException` (analyzer [OSPEC002](../usage/analyzers.md#ospec002) warns for entity `Skip` before `GroupBy`).
 - **Ordering chains**: On projected and grouped builders, calling `Skip` ends an `OrderBy`/`ThenBy` chain so `ThenBy` cannot follow `Skip`.

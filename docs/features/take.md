@@ -71,7 +71,7 @@ var page = await repository.PagedListAsync(
     cancellationToken);
 ```
 
-Passing a specification that sets `Take` (`>= 0`, including `Take(0)`) or `Skip` (`> 0`) — including post-projection `ResultTake`/`ResultSkip` or group-level `Take`/`Skip` — to `PagedListAsync`, `ToPagedListAsync`, or `EvaluatePaged` throws `ArgumentException` before executing any query, and the bundled analyzer reports [OSPEC003](../usage/analyzers.md#ospec003) at build time. See [How to get a page of results](../usage/use-paged-results.md).
+Passing a specification that sets entity `Take` (`>= 0`, including `Take(0)`) or `Skip` (`> 0`) — or, on projection paged overloads (`ISpecification<T, TResult>`), post-projection `ResultTake`/`ResultSkip` or group-level `Take`/`Skip` — to `PagedListAsync`, `ToPagedListAsync`, or `EvaluatePaged` throws `ArgumentException` before executing any query (entity paged overloads check entity `Skip`/`Take` only). The bundled analyzer reports [OSPEC003](../usage/analyzers.md#ospec003) at build time for unconditional `Skip`/`Take` calls it can statically detect. See [How to get a page of results](../usage/use-paged-results.md).
 
 ## Conditional Overloads
 
@@ -116,7 +116,7 @@ public class TopFlattenedOrdersSpec : Specification<Customer, Order>
 ## Validation and Fail-Fast Rules
 
 - **Negative values**: Passing a negative `take` (when active / `condition` is `true`) throws `ArgumentOutOfRangeException` immediately across entity, projected, and grouped builders.
-- **`Take(0)`**: Valid and returns an empty result; rejected by paged queries (`PagedListAsync`, `ToPagedListAsync`, `EvaluatePaged`) with `ArgumentException` (analyzer [OSPEC003](../usage/analyzers.md#ospec003)).
+- **`Take(0)` vs `Skip(0)`**: `Take(0)` is valid and returns an empty result, so paged queries (`PagedListAsync`, `ToPagedListAsync`, `EvaluatePaged`) reject it with `ArgumentException` (and analyzer [OSPEC003](../usage/analyzers.md#ospec003) warns on unconditional calls). By contrast, `Skip(0)` is valid, omitted on `IQueryable` for cleaner SQL, and accepted by paged queries because no offset is applied.
 - **Duplicate `Take`**: Calling active `Take` more than once on the same specification — including once before and once after `Select`/`SelectMany`, or once before and once after grouped `Select` — throws `DuplicateTakeException` (analyzer [OSPEC005](../usage/analyzers.md#ospec005)).
 - **Stage conflicts**: Combining pre-projection entity `Take` with post-projection `Skip`, `Distinct()`, or post-projection `OrderBy`, or placing entity `Take` before `GroupBy`, throws `NotSupportedException` (analyzer [OSPEC002](../usage/analyzers.md#ospec002) warns for entity `Take` before `GroupBy`).
 - **Ordering chains**: On projected and grouped builders, calling `Take` ends an `OrderBy`/`ThenBy` chain so `ThenBy` cannot follow `Take`.
