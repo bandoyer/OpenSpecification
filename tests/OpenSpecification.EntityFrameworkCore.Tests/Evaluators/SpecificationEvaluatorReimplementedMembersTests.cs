@@ -179,6 +179,49 @@ public class SpecificationEvaluatorReimplementedMembersTests(TestFactory factory
         customResultOrder.ResultOrderEnumerations.Should().Be(1);
     }
 
+    [Fact]
+    public async Task PagedListAsync_WithCustomApplySpecificationOrNonValidatingEvaluator_StillValidatesBuiltInOrderingConflicts()
+    {
+        await SeedRangeAsync<Country>([new() { Name = "A" }, new() { Name = "B" }, new() { Name = "C" }]);
+        var filter = new PagingFilter { Page = 1, PageSize = 2 };
+
+        var orderDistinct = Specification.For<Country, string?>(q => q.OrderBy(c => c.Name).Select(c => c.Name).Distinct());
+        var orderGroupBy = Specification.For<Country, string?>(q => q.OrderBy(c => c.Name).GroupBy(c => c.Name).Select(g => g.Key));
+        var skipZeroDistinct = Specification.For<Country, string?>(q => q.Skip(0).Select(c => c.Name).Distinct());
+
+        var directRepo = new DirectProjectionRepository(DbContext);
+        await FluentActions.Awaiting(() => directRepo.PagedListAsync(orderDistinct, filter))
+            .Should().ThrowAsync<NotSupportedException>().WithMessage("*orders entities before a distinct projection*");
+
+        var nonValidatingRepo = new CustomEvaluatorRepository(DbContext, new NonValidatingProjectionEvaluator());
+        await FluentActions.Awaiting(() => nonValidatingRepo.PagedListAsync(orderDistinct, filter))
+            .Should().ThrowAsync<NotSupportedException>().WithMessage("*orders entities before a distinct projection*");
+        await FluentActions.Awaiting(() => nonValidatingRepo.PagedListAsync(orderGroupBy, filter))
+            .Should().ThrowAsync<NotSupportedException>().WithMessage("*orders entities before GroupBy*");
+        await FluentActions.Awaiting(() => nonValidatingRepo.PagedListAsync(skipZeroDistinct, filter))
+            .Should().ThrowAsync<NotSupportedException>().WithMessage("*applies entity Skip or Take before a distinct projection*");
+    }
+
+    private sealed class DirectProjectionRepository(DbContext dbContext) : RepositoryBase<Country>(dbContext)
+    {
+        protected override IQueryable<TResult> ApplySpecification<TResult>(ISpecification<Country, TResult> specification)
+            => DbContext.Set<Country>().Select(specification.Selector!).Distinct();
+    }
+
+    private sealed class CustomEvaluatorRepository(DbContext dbContext, ISpecificationEvaluator evaluator)
+        : RepositoryBase<Country>(dbContext, evaluator);
+
+    private sealed class NonValidatingProjectionEvaluator : SpecificationEvaluator
+    {
+        public override IQueryable<TResult> GetQuery<T, TResult>(IQueryable<T> query, ISpecification<T, TResult> specification)
+        {
+            query = GetQuery(query, (ISpecification<T>)specification);
+            return specification.Selector is not null
+                ? query.Select(specification.Selector)
+                : query.SelectMany(specification.SelectorMany!);
+        }
+    }
+
     private sealed class StrictSinglePassEnumerable<T>(params T[] items) : IEnumerable<T>
     {
         public int Enumerations { get; private set; }

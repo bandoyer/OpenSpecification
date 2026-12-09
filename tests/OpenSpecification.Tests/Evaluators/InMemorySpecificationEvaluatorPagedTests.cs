@@ -932,6 +932,30 @@ public class InMemorySpecificationEvaluatorPagedTests
         customSkipZero.ResultOrderEnumerations.Should().BeLessThanOrEqualTo(1);
     }
 
+    [Fact]
+    public void SkipZero_InvalidNormalSpecs_PreserveValidationPrecedence()
+    {
+        var source = new Customer[] { new(1, "A", "x", "G1"), new(2, "B", "y", "G2") };
+        var filter = new PagingFilter { Page = 1, PageSize = 2 };
+
+        var skipZeroDistinctNoSelect = Specification.For<Customer, int>(q =>
+        {
+            q.Skip(0);
+            q.Distinct();
+        });
+        FluentActions.Invoking(() => skipZeroDistinctNoSelect.EvaluatePaged(source, filter))
+            .Should().Throw<NotSupportedException>().WithMessage("*applies entity Skip or Take before a distinct projection*");
+
+        var orderSkipZeroResultOrder = Specification.For<Customer, int>(q =>
+        {
+            q.OrderBy(c => c.Id);
+            q.Skip(0);
+            q.Select(c => c.Id).OrderBy(x => x);
+        });
+        FluentActions.Invoking(() => orderSkipZeroResultOrder.EvaluatePaged(source, filter))
+            .Should().Throw<NotSupportedException>().WithMessage("*applies entity Skip or Take before post-projection OrderBy*");
+    }
+
     private sealed class StrictOnceEnumerable<T>(params T[] items) : IEnumerable<T>
     {
         public int Enumerations { get; private set; }

@@ -26,20 +26,26 @@ internal static class PagingExtensions
 
         if (GroupByHelper.GetPlan(specification) is { } plan)
         {
-            if (specification.Skip >= 0 || specification.Take >= 0 || plan.Skip > 0 || plan.Take >= 0 || specification.ResultSkip > 0 || specification.ResultTake >= 0)
+            var willThrowGroupPaging = plan.Skip > 0 || plan.Take >= 0 || specification.ResultSkip > 0 || specification.ResultTake >= 0;
+            if (willThrowGroupPaging || specification.Skip >= 0 || specification.Take >= 0 || ResultOrderHelper.HasOwnOrdering(specification))
             {
                 GroupByHelper.Validate(specification, plan);
-                throw SpecificationErrors.PagedWithSkipOrTake(specification);
             }
+
+            if (willThrowGroupPaging)
+                throw SpecificationErrors.PagedWithSkipOrTake(specification);
 
             return;
         }
 
-        if (specification.Skip > 0 || specification.Take >= 0 || specification.ResultSkip > 0 || specification.ResultTake >= 0)
+        var willThrowPaging = specification.Skip > 0 || specification.Take >= 0 || specification.ResultSkip > 0 || specification.ResultTake >= 0;
+        if (willThrowPaging || (specification.Skip == 0 && ResultOrderHelper.HasOwnOrdering(specification)))
         {
             ResultOrderHelper.ValidateNonGroupedProjection(specification);
-            throw SpecificationErrors.PagedWithSkipOrTake(specification);
         }
+
+        if (willThrowPaging)
+            throw SpecificationErrors.PagedWithSkipOrTake(specification);
     }
 
     internal static IQueryable<T> ApplyPage<T>(this IQueryable<T> query, Pagination pagination)

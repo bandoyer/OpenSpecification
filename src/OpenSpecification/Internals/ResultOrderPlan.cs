@@ -53,6 +53,14 @@ internal static class ResultOrderHelper
             ? !own.IsEmpty
             : fallback!.Any();
 
+    // True when both entity and post-projection ordering come from Specification<T, TResult>'s own OneOrMany
+    // storage (never a custom or explicitly re-implemented sequence), so re-validating them is O(1) and idempotent.
+    internal static bool HasOwnOrdering<T, TResult>(ISpecification<T, TResult> specification)
+        => specification is Specification<T, TResult> spec
+            && (spec.IsExactBuiltInType
+                || (ReferenceEquals(((ISpecification<T>)spec).OrderExpressions, spec.OrderExpressions)
+                    && ReferenceEquals(((ISpecification<T, TResult>)spec).ResultOrderExpressions, spec.ResultOrderExpressions)));
+
     internal static bool HasEntityPaging<T>(ISpecification<T> specification)
         => specification.Skip >= 0 || specification.Take >= 0;
 

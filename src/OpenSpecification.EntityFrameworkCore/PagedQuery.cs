@@ -30,7 +30,7 @@ internal static class PagedQuery
       PaginationSettings settings,
       CancellationToken cancellationToken)
     {
-        var count = await CountCoreAsync(criteriaQuery, specification, validateOrdering: false, cancellationToken);
+        var count = await CountCoreAsync(criteriaQuery, specification, validateOrdering: ResultOrderHelper.HasOwnOrdering(specification), cancellationToken);
         var pagination = Pagination.Create(count, filter, settings);
         var items = await pageQuery.ApplyPage(pagination).ToListAsync(cancellationToken);
 
