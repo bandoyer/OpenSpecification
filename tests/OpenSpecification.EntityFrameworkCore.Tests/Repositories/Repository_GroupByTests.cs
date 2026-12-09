@@ -37,10 +37,10 @@ public class Repository_GroupByTests(TestFactory factory) : IntegrationTest(fact
         : RepositoryBase<Country>(context, new CustomSpecificationEvaluator());
 
     private sealed class CountryFactoryRepository(IDbContextFactory<TestDbContext> factory)
-        : ContextFactoryRepositoryBaseOfT<Country, TestDbContext>(factory);
+        : ContextFactoryRepositoryBase<Country, TestDbContext>(factory);
 
     private sealed class StoreFactoryRepository(IDbContextFactory<TestDbContext> factory)
-        : ContextFactoryRepositoryBaseOfT<Store, TestDbContext>(factory);
+        : ContextFactoryRepositoryBase<Store, TestDbContext>(factory);
 
     private sealed class SmallPageStoreRepository(TestDbContext context) : RepositoryBase<Store>(context)
     {

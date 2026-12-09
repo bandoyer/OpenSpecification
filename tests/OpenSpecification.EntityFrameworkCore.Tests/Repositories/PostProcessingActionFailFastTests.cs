@@ -54,7 +54,7 @@ public class PostProcessingActionFailFastTests(TestFactory factory) : Integratio
     }
 
     private sealed class FactoryCountryRepository(IDbContextFactory<TestDbContext> contextFactory)
-        : ContextFactoryRepositoryBaseOfT<Country, TestDbContext>(contextFactory);
+        : ContextFactoryRepositoryBase<Country, TestDbContext>(contextFactory);
 
     private sealed class NamedCountryPostSpec : Specification<Country>
     {

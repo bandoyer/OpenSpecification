@@ -2,7 +2,7 @@
 
 > OpenSpecification is a .NET library for query specifications: reusable, testable query objects (`Specification<T>`, `Specification<T, TResult>`) evaluated by EF Core or in memory. It continues Ardalis.Specification under the MIT license. v11 targets net10.0 (EF Core 10) and net11.0 (EF Core 11); EF6 and older frameworks stay on 10.x.
 
-Packages: `OpenSpecification` (specifications, `Query` builder, repository interfaces, in-memory evaluation, `InMemoryRepository<T>` in `OpenSpecification.Testing`, paging types in `OpenSpecification.Paging`, bundled OSPEC001-OSPEC006 analyzers) and `OpenSpecification.EntityFrameworkCore` (`RepositoryBase<T>`, `ContextFactoryRepositoryBaseOfT<TEntity, TContext>`, `DbSet` extensions). Code remembered from Ardalis.Specification 6-9 often fails here: `GetBySpecAsync` (use `FirstOrDefaultAsync`), `SingleResultSpecification` (use `Specification<T>`), `OrderByResult` (use `Select(...).OrderBy(...)`), `EnableCache` (never cached; cache in your own layer) and `EFRepositoryFactory` (inject `IDbContextFactory<TContext>`) are gone, `PostProcessingAction` runs only in list methods, and paged specifications set no `Skip`/`Take`.
+Packages: `OpenSpecification` (specifications, `Query` builder, repository interfaces, in-memory evaluation, `InMemoryRepository<T>` in `OpenSpecification.Testing`, paging types in `OpenSpecification.Paging`, bundled OSPEC001-OSPEC006 analyzers) and `OpenSpecification.EntityFrameworkCore` (`RepositoryBase<T>`, `ContextFactoryRepositoryBase<TEntity, TContext>`, `DbSet` extensions). Code remembered from Ardalis.Specification 6-9 often fails here: `GetBySpecAsync` (use `FirstOrDefaultAsync`), `SingleResultSpecification` (use `Specification<T>`), `OrderByResult` (use `Select(...).OrderBy(...)`), `EnableCache` (never cached; cache in your own layer) and `EFRepositoryFactory` (inject `IDbContextFactory<TContext>`) are gone, `PostProcessingAction` runs only in list methods, and paged specifications set no `Skip`/`Take`.
 
 ## Start here
 
@@ -16,7 +16,7 @@ Packages: `OpenSpecification` (specifications, `Query` builder, repository inter
 
 - [How to Create Specifications](https://bandoyer.github.io/OpenSpecification/usage/create-specifications.html): `Specification<T>`, projections, `Specification.For` inline specifications, `Query.ApplyCriteria`, `Describe()`.
 - [Repository Pattern](https://bandoyer.github.io/OpenSpecification/usage/use-specification-repository-pattern.html): passing specifications to a repository.
-- [Built In Abstract Repository](https://bandoyer.github.io/OpenSpecification/usage/use-built-in-abstract-repository.html): `RepositoryBase<T>`, `IUnitOfWork`, `AutoSaveChanges`, `ContextFactoryRepositoryBaseOfT`, `UpdateAsync` tracking rules.
+- [Built In Abstract Repository](https://bandoyer.github.io/OpenSpecification/usage/use-built-in-abstract-repository.html): `RepositoryBase<T>`, `IUnitOfWork`, `AutoSaveChanges`, `ContextFactoryRepositoryBase`, `UpdateAsync` tracking rules.
 - [Specifications with a DbContext](https://bandoyer.github.io/OpenSpecification/usage/use-specification-dbcontext.html): `DbSet` extensions and `WithSpecification`.
 - [In Memory Collections](https://bandoyer.github.io/OpenSpecification/usage/use-specification-inmemory-collection.html): `Evaluate` and `InMemorySpecificationEvaluator`.
 - [Paged results](https://bandoyer.github.io/OpenSpecification/usage/use-paged-results.html): `PagedListAsync`, `ToPagedListAsync`, `EvaluatePaged`, `PagingFilter`, `PagedResult<T>`, what each shape counts.

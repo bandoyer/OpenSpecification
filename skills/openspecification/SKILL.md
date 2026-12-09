@@ -8,7 +8,7 @@ description: Writes and reviews query code that uses the OpenSpecification NuGet
 OpenSpecification continues Ardalis.Specification under the MIT license. Most specification code an agent has seen was written for Ardalis.Specification 6 to 9, and much of it no longer compiles or no longer behaves the same here. Trust this file, the package's XML docs, and the build's OSPEC warnings over remembered Ardalis APIs.
 
 - Packages: `OpenSpecification` (core, in-memory evaluation, testing, analyzers) and `OpenSpecification.EntityFrameworkCore` (EF Core repositories and `DbSet` extensions). Both target `net10.0` (EF Core 10) and `net11.0` (EF Core 11) only. EF6, `netstandard2.0`, `net8.0` and `net9.0` stay on the 10.x line.
-- Namespaces: `OpenSpecification` (specifications, builder, repository interfaces, `IUnitOfWork`), `OpenSpecification.EntityFrameworkCore` (`RepositoryBase<T>`, `ContextFactoryRepositoryBaseOfT<TEntity, TContext>`, `DbSetExtensions`), `OpenSpecification.Paging` (`PagingFilter`, `PagedResult<T>`, `PaginationSettings`), `OpenSpecification.Testing` (`InMemoryRepository<T>`).
+- Namespaces: `OpenSpecification` (specifications, builder, repository interfaces, `IUnitOfWork`), `OpenSpecification.EntityFrameworkCore` (`RepositoryBase<T>`, `ContextFactoryRepositoryBase<TEntity, TContext>`, `DbSetExtensions`), `OpenSpecification.Paging` (`PagingFilter`, `PagedResult<T>`, `PaginationSettings`), `OpenSpecification.Testing` (`InMemoryRepository<T>`).
 
 ## Write a specification
 
@@ -112,7 +112,7 @@ IQueryable<Customer> query = dbContext.Customers.WithSpecification(new ActiveCus
 
 In memory, with no database: `spec.Evaluate(customers)`, `spec.EvaluatePaged(customers, filter)`, `spec.IsSatisfiedBy(customer)` (`Where` and `Search` only).
 
-- `ContextFactoryRepositoryBaseOfT<TEntity, TContext>` takes an `IDbContextFactory<TContext>` and creates a context per call, so every write saves at once and it is not an `IUnitOfWork`.
+- `ContextFactoryRepositoryBase<TEntity, TContext>` takes an `IDbContextFactory<TContext>` and creates a context per call, so every write saves at once and it is not an `IUnitOfWork`.
 - For several writes in one transaction, use `RepositoryBase<T>` over a scoped `DbContext`, override `protected override bool AutoSaveChanges => false;`, and call `IUnitOfWork.SaveChangesAsync` once.
 
 ## Page
@@ -205,7 +205,7 @@ From Ardalis.Specification (each fails to compile, or names a removed API):
 | `Query.OrderByResult(...)`, `ThenByResult(...)` | `Query.Select(...).OrderBy(...).ThenBy(...)` |
 | `Query.EnableCache(...)`, `WithCacheKey`, `CacheKey` | Removed (never cached). Cache in your own layer, e.g. `HybridCache`. |
 | `repository.SaveChangesAsync()` through `IRepositoryBase<T>` | Inject `IUnitOfWork` (the same `RepositoryBase<T>` instance) |
-| `EFRepositoryFactory`, `IRepositoryFactory` | Inject `IDbContextFactory<TContext>`, or derive from `ContextFactoryRepositoryBaseOfT<TEntity, TContext>` |
+| `EFRepositoryFactory`, `IRepositoryFactory` | Inject `IDbContextFactory<TContext>`, or derive from `ContextFactoryRepositoryBase<TEntity, TContext>` |
 | `Specification<T>.IsChainDiscarded` | Removed; delete the reference (builders track discarded chains themselves) |
 | `IDistinctSpecification`, `IIgnoredQueryFiltersSpecification` | Read `ISpecification<T>.IsDistinct` and `ISpecification<T>.IgnoredQueryFilters` |
 | `new OrderExpressionInfo<T>(...)`, `new IncludeExpressionInfo(...)` | `OrderExpressionInfo<T>.Create(...)`, `IncludeExpressionInfo<T>.Include(...)` |

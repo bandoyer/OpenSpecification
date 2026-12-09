@@ -3,7 +3,7 @@ using OpenSpecification.Paging;
 namespace Tests.Repositories;
 
 // Since #84, CountAsync<TResult> / AnyAsync<TResult>(ISpecification<T, TResult>) count what PagedListAsync<TResult>
-// reports as TotalItems, through IReadRepositoryBase<T>, ContextFactoryRepositoryBaseOfT and the DbSet extensions.
+// reports as TotalItems, through IReadRepositoryBase<T>, ContextFactoryRepositoryBase and the DbSet extensions.
 [Collection("SharedCollection")]
 public class Repository_ProjectionCountTests(TestFactory factory) : IntegrationTest(factory)
 {
@@ -166,5 +166,5 @@ public class Repository_ProjectionCountTests(TestFactory factory) : IntegrationT
     }
 
     private sealed class ContextFactoryRepository<T>(IDbContextFactory<TestDbContext> dbContextFactory)
-        : ContextFactoryRepositoryBaseOfT<T, TestDbContext>(dbContextFactory) where T : class;
+        : ContextFactoryRepositoryBase<T, TestDbContext>(dbContextFactory) where T : class;
 }

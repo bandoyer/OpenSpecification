@@ -2,7 +2,7 @@
 // - ISpecification<T> carries IsDistinct and IgnoredQueryFilters; ISpecification<T, TResult> carries
 //   ResultOrderExpressions and IsGrouped, read here only through the interfaces.
 // - Hand-written ISpecification<T> / ISpecification<T, TResult> classes drive Distinct, named query filters and
-//   post-projection ordering through RepositoryBase<T>, ContextFactoryRepositoryBaseOfT, the DbSet extensions and
+//   post-projection ordering through RepositoryBase<T>, ContextFactoryRepositoryBase, the DbSet extensions and
 //   in-memory evaluation, matching the same queries built with Specification<T>.
 // - Projection CountAsync<TResult> / AnyAsync<TResult> on IReadRepositoryBase<T> (and the factory repository and the
 //   DbSet extensions) count what PagedListAsync<TResult> reports as TotalItems.
@@ -566,7 +566,7 @@ public sealed class CountingFactory(DbContextOptions<AtlasContext> options) : ID
 public sealed class CountryRepository(AtlasContext context) : RepositoryBase<Country>(context);
 
 public sealed class CountryFactoryRepository(IDbContextFactory<AtlasContext> factory)
-    : ContextFactoryRepositoryBaseOfT<Country, AtlasContext>(factory);
+    : ContextFactoryRepositoryBase<Country, AtlasContext>(factory);
 
 // A hand-written specification, not derived from Specification<T>.
 public class CustomSpec<T> : ISpecification<T>

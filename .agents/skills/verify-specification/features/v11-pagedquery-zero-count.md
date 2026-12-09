@@ -4,8 +4,8 @@ Since #180, both `PagedQuery.ToPagedResultAsync` overloads in `OpenSpecification
 
 ## Sub-features
 
-- `entity-zero-count`: `RepositoryBase<T>.PagedListAsync`, `ContextFactoryRepositoryBaseOfT<TEntity, TContext>.PagedListAsync`, and `DbSetExtensions.ToPagedListAsync` on an empty table or a zero-match entity specification (with `Include` and `OrderBy`) execute only 1 `COUNT` SQL command and return an empty `Items` list with `Page = 1, TotalPages = 1, TotalItems = 0, HasPrevious = false, HasNext = false`.
-- `projection-zero-count`: `Select`, `SelectMany` (matching parent with 0 children), `Distinct` (scalar and positional record across EF Core 10 and EF Core 11), and `GroupBy`+`Having` (filtering out all groups on a non-empty table) execute only 1 `COUNT` SQL command across `RepositoryBase<T>`, `ContextFactoryRepositoryBaseOfT<TEntity, TContext>`, and `DbSetExtensions`.
+- `entity-zero-count`: `RepositoryBase<T>.PagedListAsync`, `ContextFactoryRepositoryBase<TEntity, TContext>.PagedListAsync`, and `DbSetExtensions.ToPagedListAsync` on an empty table or a zero-match entity specification (with `Include` and `OrderBy`) execute only 1 `COUNT` SQL command and return an empty `Items` list with `Page = 1, TotalPages = 1, TotalItems = 0, HasPrevious = false, HasNext = false`.
+- `projection-zero-count`: `Select`, `SelectMany` (matching parent with 0 children), `Distinct` (scalar and positional record across EF Core 10 and EF Core 11), and `GroupBy`+`Having` (filtering out all groups on a non-empty table) execute only 1 `COUNT` SQL command across `RepositoryBase<T>`, `ContextFactoryRepositoryBase<TEntity, TContext>`, and `DbSetExtensions`.
 - `concurrent-insert-consistency`: a row inserted between `COUNT` (returning `0`) and the page step under `READ COMMITTED` cannot produce `TotalItems == 0` with `Items.Count > 0` for either overload (`sql == 1`, `items == 0`).
 - `nonzero-threshold-1`: a specification matching `1` row executes 2 SQL commands (`COUNT` + `SELECT`) and returns the matched item with `TotalItems = 1, Page = 1, TotalPages = 1`.
 - `invalid-specs-empty-table`: invalid specifications (`DuplicateOrderChainException`, `SelectorNotFoundException`, `ConcurrentSelectorsException`, entity `OrderBy` + `Distinct`, `PostProcessingAction`, and separate `Skip` and `Take` rejections across repository, context-factory repository, and `DbSet` via typed `PagingRejectionEntryPoint` cases) still throw on empty tables with `0` SQL commands.
@@ -13,7 +13,7 @@ Since #180, both `PagedQuery.ToPagedResultAsync` overloads in `OpenSpecification
 
 ## How to get to it (user POV)
 
-- Call `await repository.PagedListAsync(spec, filter)` on `RepositoryBase<T>` or `ContextFactoryRepositoryBaseOfT<TEntity, TContext>`, or `await dbContext.Set<T>().ToPagedListAsync(spec, filter)` when no rows/groups/flattened elements match.
+- Call `await repository.PagedListAsync(spec, filter)` on `RepositoryBase<T>` or `ContextFactoryRepositoryBase<TEntity, TContext>`, or `await dbContext.Set<T>().ToPagedListAsync(spec, filter)` when no rows/groups/flattened elements match.
 
 ## Driving it with verify
 

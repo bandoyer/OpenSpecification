@@ -595,7 +595,7 @@ public sealed class SimpleFactory(DbContextOptions<DistinctContext> options) : I
 }
 
 public sealed class ProductRepository(DistinctContext context) : RepositoryBase<Product>(context);
-public sealed class ProductFactoryRepository(IDbContextFactory<DistinctContext> factory) : ContextFactoryRepositoryBaseOfT<Product, DistinctContext>(factory);
+public sealed class ProductFactoryRepository(IDbContextFactory<DistinctContext> factory) : ContextFactoryRepositoryBase<Product, DistinctContext>(factory);
 
 public sealed class AlphaTenantProductRepository(DistinctContext context) : RepositoryBase<Product>(context)
 {

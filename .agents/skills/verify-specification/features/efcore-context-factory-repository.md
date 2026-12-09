@@ -1,6 +1,6 @@
 # EF Core context-factory repository
 
-A developer registers an `IDbContextFactory<TContext>` and derives a repository from `ContextFactoryRepositoryBaseOfT<TEntity, TContext>`. Each call makes a context from the factory and disposes it when the call is done. `AsAsyncEnumerable` returns a sequence that the caller reads later with `await foreach`, so its context must stay open until that enumeration ends. `SingleOrDefaultAsync` returns the one match or `null`, and throws `InvalidOperationException` when two rows match, as `RepositoryBase<T>` does.
+A developer registers an `IDbContextFactory<TContext>` and derives a repository from `ContextFactoryRepositoryBase<TEntity, TContext>`. Each call makes a context from the factory and disposes it when the call is done. `AsAsyncEnumerable` returns a sequence that the caller reads later with `await foreach`, so its context must stay open until that enumeration ends. `SingleOrDefaultAsync` returns the one match or `null`, and throws `InvalidOperationException` when two rows match, as `RepositoryBase<T>` does.
 
 ## Sub-features
 
@@ -18,7 +18,7 @@ Each ID is a label the EF Core consumer prints. An `async-enumerable` line lists
 
 ## How to get to it (user POV)
 
-- Register a context factory, such as with `AddDbContextFactory<TContext>()`, and derive a repository from `ContextFactoryRepositoryBaseOfT<TEntity, TContext>`.
+- Register a context factory, such as with `AddDbContextFactory<TContext>()`, and derive a repository from `ContextFactoryRepositoryBase<TEntity, TContext>`.
 - Call `AsAsyncEnumerable(spec)` and read it with `await foreach`, with or without `.WithCancellation(token)`.
 - Call `SingleOrDefaultAsync(spec)` with a `Specification<T>` or a `Specification<T, TResult>` (or `SingleResultSpecification<T>` on pre-v11 trees), or `FirstOrDefaultAsync(spec)`.
 

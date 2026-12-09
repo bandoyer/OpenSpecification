@@ -1,6 +1,6 @@
 // Self-checking EF Core + In-Memory verification driver for #178:
 // 1. DeleteRangeAsync(ISpecification<T>) executes SELECT asynchronously (0 sync ReaderExecuting calls) and observes
-//    CancellationToken across RepositoryBase<T>, ContextFactoryRepositoryBaseOfT<TEntity, TContext>, and InMemoryRepository<T>.
+//    CancellationToken across RepositoryBase<T>, ContextFactoryRepositoryBase<TEntity, TContext>, and InMemoryRepository<T>.
 // 2. DeleteRangeAsync(ISpecification<T>) rejects projection specifications (Select, SelectMany, GroupBy, custom
 //    ISpecification<T, TResult>) with NotSupportedException (0 SQL, 0 factory contexts, 0 deletions), preserves
 //    PostProcessingAction guard precedence, and still accepts cross-entity Specification<T> + ISpecification<TOther, TResult>.
@@ -126,7 +126,7 @@ async Task VerifyAsyncDeleteRangeAsync()
     }
     CheckCondition("repo-delete-range-remaining", await CountWidgetsAsync() == 1, $"remaining={await CountWidgetsAsync()}");
 
-    // ContextFactoryRepositoryBaseOfT
+    // ContextFactoryRepositoryBase
     await ResetAndSeedAsync();
     var factory = new RecordingContextFactory(options);
     interceptor.Reset();
@@ -174,7 +174,7 @@ async Task VerifyCanceledDeleteRangeAsync()
     }
     CheckCondition("repo-delete-range-canceled-rows", await CountWidgetsAsync() == 3, $"remaining={await CountWidgetsAsync()}");
 
-    // ContextFactoryRepositoryBaseOfT
+    // ContextFactoryRepositoryBase
     var factory = new RecordingContextFactory(options);
     var factoryRepo = new WidgetFactoryRepository(factory);
     interceptor.Reset();
@@ -254,7 +254,7 @@ async Task VerifyProjectionGuardDeleteRangeAsync()
                 $"ex={caught?.GetType().Name ?? "none"}, sql={interceptor.TotalSqlCommands}, msg={caught?.Message}");
         }
 
-        // ContextFactoryRepositoryBaseOfT
+        // ContextFactoryRepositoryBase
         factory.Made.Clear();
         interceptor.Reset();
         Exception? factoryCaught = null;
@@ -393,7 +393,7 @@ async Task VerifyAddRangeMaterializationAsync()
             $"enumItems={deferredAutoSaveCount}, ids=[{string.Join(",", firstPass.Select(w => w.Id))}]");
     }
 
-    // ContextFactoryRepositoryBaseOfT with deferred Select + ICollection<T> identity
+    // ContextFactoryRepositoryBase with deferred Select + ICollection<T> identity
     var factory = new RecordingContextFactory(options);
     var factoryRepo = new WidgetFactoryRepository(factory);
     var facEnumCount = 0;
@@ -462,7 +462,7 @@ async Task VerifyAddRangeNullGuardAsync()
             $"param={caught?.ParamName ?? "none"}, sql={interceptor.TotalSqlCommands}");
     }
 
-    // ContextFactoryRepositoryBaseOfT
+    // ContextFactoryRepositoryBase
     var factory = new RecordingContextFactory(options);
     var factoryRepo = new WidgetFactoryRepository(factory);
     interceptor.Reset();
@@ -599,7 +599,7 @@ sealed class WidgetRepository(AuditDbContext dbContext, bool autoSaveChanges = t
 }
 
 sealed class WidgetFactoryRepository(IDbContextFactory<AuditDbContext> factory)
-    : ContextFactoryRepositoryBaseOfT<Widget, AuditDbContext>(factory)
+    : ContextFactoryRepositoryBase<Widget, AuditDbContext>(factory)
 {
     public int SaveCalls { get; private set; }
 

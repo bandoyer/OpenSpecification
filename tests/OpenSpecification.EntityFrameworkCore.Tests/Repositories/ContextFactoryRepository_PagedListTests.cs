@@ -170,5 +170,5 @@ public class ContextFactoryRepository_PagedListTests(TestFactory factory) : Inte
     ]);
 
     private sealed class ContextFactoryRepository(IDbContextFactory<TestDbContext> dbContextFactory)
-        : ContextFactoryRepositoryBaseOfT<Country, TestDbContext>(dbContextFactory);
+        : ContextFactoryRepositoryBase<Country, TestDbContext>(dbContextFactory);
 }

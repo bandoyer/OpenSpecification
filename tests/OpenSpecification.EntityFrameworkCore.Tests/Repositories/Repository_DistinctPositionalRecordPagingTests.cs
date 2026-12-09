@@ -401,10 +401,10 @@ public class Repository_DistinctPositionalRecordPagingTests(TestFactory factory)
     }
 
     private sealed class StoreFactoryRepository(IDbContextFactory<TestDbContext> dbContextFactory)
-        : ContextFactoryRepositoryBaseOfT<Store, TestDbContext>(dbContextFactory);
+        : ContextFactoryRepositoryBase<Store, TestDbContext>(dbContextFactory);
 
     private sealed class CompanyFactoryRepository(IDbContextFactory<TestDbContext> dbContextFactory)
-        : ContextFactoryRepositoryBaseOfT<Company, TestDbContext>(dbContextFactory);
+        : ContextFactoryRepositoryBase<Company, TestDbContext>(dbContextFactory);
 
     private sealed class AlphaCompanyStoreRepository(TestDbContext context) : RepositoryBase<Store>(context)
     {

@@ -16,7 +16,7 @@ Since #99, #100, #101, and #96, `Query.GroupBy(keySelector)` and the 2-argument 
 
 ## How to get to it (user POV)
 
-- Call `Query.GroupBy(x => ...)` (with optional `.Having(...)`, `.OrderBy(...)/.OrderByDescending(...)`, `.ThenBy(...)/.ThenByDescending(...)`, `.Skip(...)/.Take(...)`, and `.Select(g => ...)`) or the 2-argument shorthand `Query.GroupBy(x => ..., g => ...)` (plus optional `.Distinct(...)`, `.Skip(...)/.Take(...)`, or `.PostProcessingAction(...)`) on a `Specification<T, TResult>`, and run it through `RepositoryBase<T>`, `ContextFactoryRepositoryBaseOfT<TEntity, TContext>`, `DbSetExtensions`, `PagedListAsync`/`ToPagedListAsync`, `WithSpecification`, or `Evaluate`.
+- Call `Query.GroupBy(x => ...)` (with optional `.Having(...)`, `.OrderBy(...)/.OrderByDescending(...)`, `.ThenBy(...)/.ThenByDescending(...)`, `.Skip(...)/.Take(...)`, and `.Select(g => ...)`) or the 2-argument shorthand `Query.GroupBy(x => ..., g => ...)` (plus optional `.Distinct(...)`, `.Skip(...)/.Take(...)`, or `.PostProcessingAction(...)`) on a `Specification<T, TResult>`, and run it through `RepositoryBase<T>`, `ContextFactoryRepositoryBase<TEntity, TContext>`, `DbSetExtensions`, `PagedListAsync`/`ToPagedListAsync`, `WithSpecification`, or `Evaluate`.
 
 ## Driving it with verify
 

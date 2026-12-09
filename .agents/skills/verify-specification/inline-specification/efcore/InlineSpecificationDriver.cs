@@ -1,6 +1,6 @@
 // Self-checking verification driver for #133 (Specification.For<T> and Specification.For<T, TResult>):
 // - pair-*: each query runs twice, once with a named Specification<T> / Specification<T, TResult> subclass and once with
-//   the same query built inline by Specification.For, through RepositoryBase<T>, ContextFactoryRepositoryBaseOfT,
+//   the same query built inline by Specification.For, through RepositoryBase<T>, ContextFactoryRepositoryBase,
 //   DbSetExtensions, InMemoryRepository<T> and Evaluate/EvaluatePaged, printed side by side as `named=` and `inline=`.
 // - failure-*: the null guard, an exception thrown inside configure, a projection without Select, and a
 //   PostProcessingAction passed to CountAsync (with the SQL commands it ran).
@@ -159,7 +159,7 @@ async Task VerifyPairsAsync()
             Rows(await repo.AsAsyncEnumerable(InlineLargeWithCities()).ToListAsync()));
     }
 
-    // ContextFactoryRepositoryBaseOfT
+    // ContextFactoryRepositoryBase
     var factoryRepo = new FactoryCountryRepository(new AtlasContextFactory(options));
     Pair("pair-factory-list", Rows(await factoryRepo.ListAsync(new LargeWithCities())), Rows(await factoryRepo.ListAsync(InlineLargeWithCities())));
     Pair("pair-factory-first", Show(await factoryRepo.FirstOrDefaultAsync(new LargeWithCities())), Show(await factoryRepo.FirstOrDefaultAsync(InlineLargeWithCities())));
@@ -340,7 +340,7 @@ public sealed class AtlasContextFactory(DbContextOptions<AtlasContext> options) 
 public sealed class CountryRepository(AtlasContext context) : RepositoryBase<Country>(context);
 
 public sealed class FactoryCountryRepository(IDbContextFactory<AtlasContext> factory)
-    : ContextFactoryRepositoryBaseOfT<Country, AtlasContext>(factory);
+    : ContextFactoryRepositoryBase<Country, AtlasContext>(factory);
 
 public sealed class CommandCounter : DbCommandInterceptor
 {

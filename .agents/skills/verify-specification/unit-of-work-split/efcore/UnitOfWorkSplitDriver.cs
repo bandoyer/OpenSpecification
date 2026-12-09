@@ -1,8 +1,8 @@
 // Self-checking EF Core verification driver for #128 (v11 unit-of-work split and context-factory repository contract):
 // - RepositoryBase<T> commits deferred writes through IUnitOfWork and through a composite IRepository<T>.
-// - ContextFactoryRepositoryBaseOfT<TEntity, TContext> is an IRepositoryBase<T> but not an IUnitOfWork, saves each write
+// - ContextFactoryRepositoryBase<TEntity, TContext> is an IRepositoryBase<T> but not an IUnitOfWork, saves each write
 //   on its own context, and disposes every context it makes, on success and on failure.
-// - Every public method of ContextFactoryRepositoryBaseOfT is virtual and reachable through an override, and the
+// - Every public method of ContextFactoryRepositoryBase is virtual and reachable through an override, and the
 //   per-call save helper SaveChangesAsync(TContext, CancellationToken) is a protected virtual hook.
 // - Reflection: IRepositoryBase<T> has no SaveChangesAsync, IUnitOfWork's shape, and EFRepositoryFactory /
 //   IRepositoryFactory are gone.
@@ -128,7 +128,7 @@ async Task VerifyFactoryRepositoryContractAsync()
     Check("factory-add-contexts", factory.Tally, "1 context made, 1 disposed");
 }
 
-// Criterion 4: every public method of ContextFactoryRepositoryBaseOfT reaches its override and returns the base result.
+// Criterion 4: every public method of ContextFactoryRepositoryBase reaches its override and returns the base result.
 async Task VerifyFactoryOverridesAsync()
 {
     await ResetAsync(new Country { Id = 1, Name = "Albania" }, new Country { Id = 2, Name = "Andorra" }, new Country { Id = 3, Name = "Austria" });
@@ -180,7 +180,7 @@ async Task VerifyFactoryOverridesAsync()
     Check("override-contexts", factory.AllDisposed ? "all disposed" : factory.Tally, "all disposed");
 }
 
-// Criterion 4 (reflection): methods declared on ContextFactoryRepositoryBaseOfT<,> only, as inherited Object members
+// Criterion 4 (reflection): methods declared on ContextFactoryRepositoryBase<,> only, as inherited Object members
 // such as GetType are not the repository's.
 void VerifyFactoryReflection()
 {
@@ -189,7 +189,7 @@ void VerifyFactoryReflection()
     var nonVirtual = declared.Where(m => !m.IsVirtual || m.IsFinal).Select(Describe).ToList();
     Check("reflection-non-virtual-or-sealed", nonVirtual.Count == 0 ? "0" : $"{nonVirtual.Count}: {string.Join("; ", nonVirtual)}", "0");
 
-    var openType = typeof(ContextFactoryRepositoryBaseOfT<,>);
+    var openType = typeof(ContextFactoryRepositoryBase<,>);
     var hook = openType.GetMethods(BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
         .Where(m => m.Name == "SaveChangesAsync")
         .Select(m => $"{(m.IsFamily ? "protected" : m.IsPublic ? "public" : "other")}{(m.IsVirtual && !m.IsFinal ? " virtual" : "")} SaveChangesAsync({string.Join(", ", m.GetParameters().Select(p => p.ParameterType.Name))})")
@@ -258,7 +258,7 @@ void VerifyInterfaceReflection()
     Check("reflection-iunitofwork-member", $"{save.ReturnType.Name}<{string.Join(",", save.ReturnType.GetGenericArguments().Select(a => a.Name))}> {save.Name}({string.Join(", ", save.GetParameters().Select(p => $"{p.ParameterType.Name} {p.Name}{(p.HasDefaultValue ? " = default" : "")}"))})", "Task`1<Int32> SaveChangesAsync(CancellationToken cancellationToken = default)");
 
     Check("reflection-repositorybase-is-iunitofwork", typeof(IUnitOfWork).IsAssignableFrom(typeof(RepositoryBase<Country>)).ToString(), "True");
-    Check("reflection-factory-is-iunitofwork", typeof(IUnitOfWork).IsAssignableFrom(typeof(ContextFactoryRepositoryBaseOfT<Country, UowContext>)).ToString(), "False");
+    Check("reflection-factory-is-iunitofwork", typeof(IUnitOfWork).IsAssignableFrom(typeof(ContextFactoryRepositoryBase<Country, UowContext>)).ToString(), "False");
 
     var removed = new[] { typeof(IUnitOfWork).Assembly, typeof(RepositoryBase<>).Assembly }
         .SelectMany(a => a.GetTypes())
@@ -285,7 +285,7 @@ async Task VerifyMigrationPathAsync()
     Check("migration-contexts", counting.Tally, "1 context made, 1 disposed");
 }
 
-static List<MethodInfo> PublicDeclaredMethods() => typeof(ContextFactoryRepositoryBaseOfT<,>)
+static List<MethodInfo> PublicDeclaredMethods() => typeof(ContextFactoryRepositoryBase<,>)
     .GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
     .Where(m => !m.IsSpecialName)
     .ToList();
@@ -377,7 +377,7 @@ public sealed class DeferredCountryRepository(UowContext context) : RepositoryBa
 }
 
 public sealed class FactoryCountryRepository(IDbContextFactory<UowContext> factory)
-    : ContextFactoryRepositoryBaseOfT<Country, UowContext>(factory);
+    : ContextFactoryRepositoryBase<Country, UowContext>(factory);
 
 public sealed class CountriesStartingWith : Specification<Country>
 {
@@ -394,7 +394,7 @@ public sealed class CountryNamesStartingWith : Specification<Country, string>
 }
 
 public sealed class AuditingFactoryRepository(IDbContextFactory<UowContext> factory)
-    : ContextFactoryRepositoryBaseOfT<Country, UowContext>(factory)
+    : ContextFactoryRepositoryBase<Country, UowContext>(factory)
 {
     public List<UowContext> HookContexts { get; } = [];
 
@@ -406,15 +406,15 @@ public sealed class AuditingFactoryRepository(IDbContextFactory<UowContext> fact
 }
 
 public sealed class ThrowingHookFactoryRepository(IDbContextFactory<UowContext> factory)
-    : ContextFactoryRepositoryBaseOfT<Country, UowContext>(factory)
+    : ContextFactoryRepositoryBase<Country, UowContext>(factory)
 {
     protected override Task<int> SaveChangesAsync(UowContext dbContext, CancellationToken cancellationToken = default)
         => throw new InvalidOperationException("audit failed");
 }
 
-// Overrides every public method of ContextFactoryRepositoryBaseOfT, recording each one it reaches before calling base.
+// Overrides every public method of ContextFactoryRepositoryBase, recording each one it reaches before calling base.
 public sealed class OverridingFactoryRepository(IDbContextFactory<UowContext> factory)
-    : ContextFactoryRepositoryBaseOfT<Country, UowContext>(factory)
+    : ContextFactoryRepositoryBase<Country, UowContext>(factory)
 {
     public HashSet<string> Hits { get; } = [];
 
