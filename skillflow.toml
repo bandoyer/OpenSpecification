@@ -29,7 +29,7 @@ never-delegate = [
   "Posting anything outside bandoyer/OpenSpecification, such as an issue, comment or pull request on ardalis/Specification.",
   "Publishing a release or a NuGet package, or changing a package's version (including 11.0.0 or 11.0.0-preview.1).",
   "A genuine public API shape or naming choice at Align that the issue body and [chief.standing] do not settle.",
-  "A gate repair-cap extra round.",
+  "A gate repair-cap extra round whose fix changes src/, or a second extra round on one gate.",
   "A public API breaking change outside milestone 11.0.0 and audit-wave issues (#125, #75, #126, #127, #128, #129, #84, #95, #131, #132, #172, #178, #181, #182, #184, #186) or not covered by [chief.standing].",
 ]
 stop = [
