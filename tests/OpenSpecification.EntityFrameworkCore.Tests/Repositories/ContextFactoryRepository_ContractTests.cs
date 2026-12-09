@@ -298,6 +298,29 @@ public class ContextFactoryRepository_ContractTests(TestFactory factory) : Integ
         sqlCounter.TotalCommands.Should().Be(0);
     }
 
+    [Fact]
+    public async Task DeleteRangeAsync_Spec_CancelsInsideCreateDbContextAsync_WithZeroSqlAndZeroLeakedContexts_WhenCanceledMidCreation()
+    {
+        await SeedAsync(new Country { Name = "seeded" });
+        var sqlCounter = new SqlCountingInterceptor();
+        var options = new DbContextOptionsBuilder<TestDbContext>(_factory.DbContextOptions)
+            .AddInterceptors(sqlCounter)
+            .Options;
+        using var cts = new CancellationTokenSource();
+        var asyncFactory = new AsyncOnlyContextFactory(options, onCreateAsync: () => cts.Cancel());
+        var repo = new ContextFactoryRepository(asyncFactory);
+
+        var act = () => repo.DeleteRangeAsync(NameIs("seeded"), cts.Token);
+
+        await act.Should().ThrowAsync<OperationCanceledException>();
+        asyncFactory.SyncCallCount.Should().Be(0);
+        asyncFactory.AsyncCallCount.Should().Be(1);
+        asyncFactory.Tokens.Should().ContainSingle().Which.Should().Be(cts.Token);
+        asyncFactory.Made.Should().BeEmpty();
+        sqlCounter.TotalCommands.Should().Be(0);
+        (await DbContext.Countries.CountAsync()).Should().Be(1);
+    }
+
     private static async Task InvokeMethodAsync(ContextFactoryRepository repo, string method, int seededId, CancellationToken ct)
     {
         var detached = new Country { Id = seededId, Name = "updated" };
@@ -465,7 +488,7 @@ public class ContextFactoryRepository_ContractTests(TestFactory factory) : Integ
         }
     }
 
-    private sealed class AsyncOnlyContextFactory(DbContextOptions options) : IDbContextFactory<TestDbContext>
+    private sealed class AsyncOnlyContextFactory(DbContextOptions options, Action? onCreateAsync = null) : IDbContextFactory<TestDbContext>
     {
         public int SyncCallCount { get; private set; }
         public int AsyncCallCount { get; private set; }
@@ -483,6 +506,7 @@ public class ContextFactoryRepository_ContractTests(TestFactory factory) : Integ
             AsyncCallCount++;
             Tokens.Add(cancellationToken);
             await Task.Yield();
+            onCreateAsync?.Invoke();
             cancellationToken.ThrowIfCancellationRequested();
             var context = new TrackedDbContext(options);
             Made.Add(context);

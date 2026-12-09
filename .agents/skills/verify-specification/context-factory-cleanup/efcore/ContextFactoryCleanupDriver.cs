@@ -299,6 +299,34 @@ try
         Check(label, ok, $"ex={caught?.GetType().Name ?? "<none>"}, sync={factory.SyncCallCount}, async={factory.AsyncCallCount}, made={factory.Made.Count}, sql={sqlRecorder.TotalCommands}");
     }
 
+    // 2b. Mid-creation cancellation inside CreateDbContextAsync for DeleteRangeAsync(spec, ct).
+    {
+        using var cts = new CancellationTokenSource();
+        var factory = new AsyncRecordingContextFactory(options, onCreateAsync: () => cts.Cancel());
+        var repo = new AuditingCountryRepository(factory);
+        sqlRecorder.Reset();
+
+        Exception? caught = null;
+        try
+        {
+            await repo.DeleteRangeAsync(NameIs("Alpha"), cts.Token);
+        }
+        catch (Exception ex)
+        {
+            caught = ex;
+        }
+
+        var ok = caught is OperationCanceledException
+            && factory.SyncCallCount == 0
+            && factory.AsyncCallCount == 1
+            && factory.Tokens.Count == 1
+            && factory.Tokens[0] == cts.Token
+            && factory.Made.Count == 0
+            && sqlRecorder.TotalCommands == 0
+            && repo.SavedOn.Count == 0;
+        Check("cancel-mid-creation-delete-range-spec", ok, $"ex={caught?.GetType().Name ?? "<none>"}, sync={factory.SyncCallCount}, async={factory.AsyncCallCount}, made={factory.Made.Count}, sql={sqlRecorder.TotalCommands}");
+    }
+
     // 3. Protected get-only DbContextFactory and SpecificationEvaluator properties & constructor null checks.
     {
         var baseType = typeof(ContextFactoryRepositoryBase<,>);
@@ -497,7 +525,7 @@ public sealed class CleanupContext(DbContextOptions<CleanupContext> options) : D
     }
 }
 
-public sealed class AsyncRecordingContextFactory(DbContextOptions<CleanupContext> options) : IDbContextFactory<CleanupContext>
+public sealed class AsyncRecordingContextFactory(DbContextOptions<CleanupContext> options, Action? onCreateAsync = null) : IDbContextFactory<CleanupContext>
 {
     public int SyncCallCount { get; private set; }
     public int AsyncCallCount { get; private set; }
@@ -515,6 +543,7 @@ public sealed class AsyncRecordingContextFactory(DbContextOptions<CleanupContext
         AsyncCallCount++;
         Tokens.Add(cancellationToken);
         await Task.Yield();
+        onCreateAsync?.Invoke();
         cancellationToken.ThrowIfCancellationRequested();
         var context = new CleanupContext(options);
         Made.Add(context);
