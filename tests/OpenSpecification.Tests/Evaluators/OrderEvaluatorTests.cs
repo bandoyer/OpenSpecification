@@ -77,17 +77,29 @@ public class OrderEvaluatorTests
         Assert(spec, input, expected);
     }
 
-    [Fact]
-    public void DoesNothing_GivenInvalidRootChain()
+    [Theory]
+    [InlineData(OrderTypeEnum.ThenBy)]
+    [InlineData(OrderTypeEnum.ThenByDescending)]
+    public void ThrowsArgumentException_GivenSingleClauseThenBy(OrderTypeEnum orderType)
     {
         List<Customer> input = [new(3), new(1), new(2), new(5), new(4)];
-        List<Customer> expected = [new(3), new(1), new(2), new(5), new(4)];
 
         var spec = new Specification<Customer>();
-        var expr = OrderExpressionInfo<Customer>.Create(x => x.Id, OrderTypeEnum.ThenBy);
-        spec.Add(expr);
+        spec.Add(OrderExpressionInfo<Customer>.Create(x => x.Id, orderType));
 
-        Assert(spec, input, expected);
+        const string expected = "Specification 'Specification<Customer>' starts its OrderExpressions with ThenBy or ThenByDescending. " +
+            "An order chain needs a leading OrderBy or OrderByDescending step before any ThenBy or ThenByDescending step.*";
+
+        FluentActions.Invoking(() => _evaluator.Evaluate(input, spec))
+            .Should().Throw<ArgumentException>()
+            .Where(ex => ex.GetType() == typeof(ArgumentException))
+            .WithParameterName("specification")
+            .WithMessage(expected);
+        FluentActions.Invoking(() => _evaluator.GetQuery(input.AsQueryable(), spec))
+            .Should().Throw<ArgumentException>()
+            .Where(ex => ex.GetType() == typeof(ArgumentException))
+            .WithParameterName("specification")
+            .WithMessage(expected);
     }
 
     [Fact]

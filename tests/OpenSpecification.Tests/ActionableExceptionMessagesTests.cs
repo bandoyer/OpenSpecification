@@ -1,4 +1,6 @@
+using System.Threading.Tasks;
 using OpenSpecification.Paging;
+using OpenSpecification.Testing;
 
 namespace Tests;
 
@@ -144,6 +146,100 @@ public class ActionableExceptionMessagesTests
         }
     }
 
+    private sealed class CustomProjectedOrder(
+        bool isDistinct,
+        OrderExpressionInfo<Customer>[] entityOrders,
+        OrderExpressionInfo<string>[] resultOrders,
+        int skip = -1) : ISpecification<Customer, string>
+    {
+        public Expression<Func<Customer, string>>? Selector => c => c.Name;
+        public Expression<Func<Customer, IEnumerable<string>>>? SelectorMany => null;
+        public Func<IEnumerable<string>, IEnumerable<string>>? PostProcessingAction => null;
+        Func<IEnumerable<Customer>, IEnumerable<Customer>>? ISpecification<Customer>.PostProcessingAction => null;
+        public IEnumerable<OrderExpressionInfo<string>> ResultOrderExpressions => resultOrders;
+        public int ResultSkip => -1;
+        public int ResultTake => -1;
+        public bool IsGrouped => false;
+        public Dictionary<string, object> Items { get; } = [];
+        public IEnumerable<WhereExpressionInfo<Customer>> WhereExpressions => [];
+        public IEnumerable<OrderExpressionInfo<Customer>> OrderExpressions => entityOrders;
+        public IEnumerable<IncludeExpressionInfo<Customer>> IncludeExpressions => [];
+        public IEnumerable<string> IncludeStrings => [];
+        public IEnumerable<SearchExpressionInfo<Customer>> SearchCriterias => [];
+        public int Take => -1;
+        public int Skip => skip;
+        public IEnumerable<string> QueryTags => [];
+        public bool AsTracking => false;
+        public bool AsNoTracking => false;
+        public bool AsSplitQuery => false;
+        public bool AsNoTrackingWithIdentityResolution => false;
+        public bool IgnoreQueryFilters => false;
+        public bool IgnoreAutoIncludes => false;
+        public IEnumerable<string> IgnoredQueryFilters => [];
+        public bool IsDistinct => isDistinct;
+        public IEnumerable<string> Evaluate(IEnumerable<Customer> entities) => InMemorySpecificationEvaluator.Default.Evaluate(entities, this);
+        IEnumerable<Customer> ISpecification<Customer>.Evaluate(IEnumerable<Customer> entities) => InMemorySpecificationEvaluator.Default.Evaluate(entities, (ISpecification<Customer>)this);
+        public bool IsSatisfiedBy(Customer entity) => true;
+        public PagedResult<string> EvaluatePaged(IEnumerable<Customer> entities, IPagingFilter filter) => InMemorySpecificationEvaluator.Default.EvaluatePaged(entities, this, filter);
+        public PagedResult<string> EvaluatePaged(IEnumerable<Customer> entities, IPagingFilter filter, PaginationSettings settings) => InMemorySpecificationEvaluator.Default.EvaluatePaged(entities, this, filter, settings);
+        PagedResult<Customer> ISpecification<Customer>.EvaluatePaged(IEnumerable<Customer> entities, IPagingFilter filter) => InMemorySpecificationEvaluator.Default.EvaluatePaged(entities, (ISpecification<Customer>)this, filter);
+        PagedResult<Customer> ISpecification<Customer>.EvaluatePaged(IEnumerable<Customer> entities, IPagingFilter filter, PaginationSettings settings) => InMemorySpecificationEvaluator.Default.EvaluatePaged(entities, (ISpecification<Customer>)this, filter, settings);
+    }
+
+    private sealed class ReimplResultOrderSpec : Specification<Customer, string>, ISpecification<Customer, string>
+    {
+        private readonly OrderTypeEnum[] _steps;
+
+        public ReimplResultOrderSpec(params OrderTypeEnum[] steps)
+        {
+            _steps = steps;
+            Query.Select(c => c.Name);
+        }
+
+        IEnumerable<OrderExpressionInfo<string>> ISpecification<Customer, string>.ResultOrderExpressions
+            => _steps.Select(s => OrderExpressionInfo<string>.Create(n => n, s));
+    }
+
+    private sealed class GroupedReimplResultOrderSpec : Specification<Customer, string>, ISpecification<Customer, string>
+    {
+        private readonly OrderTypeEnum[] _steps;
+
+        public GroupedReimplResultOrderSpec(bool withGroupOrder, params OrderTypeEnum[] steps)
+        {
+            _steps = steps;
+            if (withGroupOrder)
+            {
+                Query.GroupBy(c => c.City).OrderBy(g => g.Key).Select(g => g.Key);
+            }
+            else
+            {
+                Query.GroupBy(c => c.City).Select(g => g.Key);
+            }
+        }
+
+        IEnumerable<OrderExpressionInfo<string>> ISpecification<Customer, string>.ResultOrderExpressions
+            => _steps.Select(s => OrderExpressionInfo<string>.Create(n => n, s));
+    }
+
+    private sealed class GroupedSpecWithInjectedOrder : Specification<Customer, string>
+    {
+        public GroupedSpecWithInjectedOrder(bool isDistinct, params OrderTypeEnum[] groupOrders)
+        {
+            var grouped = Query.GroupBy(c => c.City);
+            var plan = (GroupingStagePlan<Customer, string, string>)GroupByPlan!;
+            foreach (var orderType in groupOrders)
+            {
+                plan.AddOrderStep(g => g.Key, orderType);
+            }
+
+            var selected = grouped.Select(g => g.Key);
+            if (isDistinct)
+            {
+                selected.Distinct();
+            }
+        }
+    }
+
     [Fact]
     public void ResultOrderExpressions_AreReadOnce_SoASinglePassSequenceStillOrders()
     {
@@ -239,6 +335,142 @@ public class ActionableExceptionMessagesTests
             OrderExpressionInfo<Customer>.Create(c => c.Name, OrderTypeEnum.ThenBy));
 
         spec.Evaluate(_customers).Select(c => c.Name).Should().Equal("bob", "ann");
+    }
+
+    [Theory]
+    [InlineData(false, new[] { OrderTypeEnum.ThenBy })]
+    [InlineData(false, new[] { OrderTypeEnum.ThenByDescending })]
+    [InlineData(false, new[] { OrderTypeEnum.ThenBy, OrderTypeEnum.OrderBy })]
+    [InlineData(false, new[] { OrderTypeEnum.ThenBy, OrderTypeEnum.ThenByDescending })]
+    [InlineData(true, new[] { OrderTypeEnum.ThenBy })]
+    public async Task LeadingThenBy_CustomResultOrderExpressions_ThrowsArgumentException_OnAllPaths(bool isDistinct, OrderTypeEnum[] steps)
+    {
+        var orderInfos = steps.Select(s => OrderExpressionInfo<string>.Create(n => n, s)).ToArray();
+        var spec = new CustomProjectedOrder(isDistinct, [], orderInfos);
+        var filter = new PagingFilter { Page = 1, PageSize = 5 };
+        var repo = new InMemoryRepository<Customer>(_customers);
+        const string expected = "Specification 'CustomProjectedOrder' starts its ResultOrderExpressions with ThenBy or ThenByDescending. " +
+            "An order chain needs a leading OrderBy or OrderByDescending step before any ThenBy or ThenByDescending step.*";
+
+        FluentActions.Invoking(() => spec.Evaluate(_customers).ToList()).Should().Throw<ArgumentException>()
+            .Where(ex => ex.GetType() == typeof(ArgumentException)).WithParameterName("specification").WithMessage(expected);
+        FluentActions.Invoking(() => spec.EvaluatePaged(_customers, filter)).Should().Throw<ArgumentException>()
+            .Where(ex => ex.GetType() == typeof(ArgumentException)).WithParameterName("specification").WithMessage(expected);
+        (await FluentActions.Awaiting(() => repo.ListAsync(spec)).Should().ThrowAsync<ArgumentException>()
+                .WithParameterName("specification").WithMessage(expected))
+            .Which.GetType().Should().Be<ArgumentException>();
+
+        var oneOrMany = ResultOrderHelper.GetSteps(spec);
+        FluentActions.Invoking(() => ResultOrderHelper.Apply(_customers.Select(c => c.Name).AsQueryable(), oneOrMany, spec))
+            .Should().Throw<ArgumentException>()
+            .Where(ex => ex.GetType() == typeof(ArgumentException)).WithParameterName("specification").WithMessage(expected);
+    }
+
+    [Theory]
+    [InlineData(new[] { OrderTypeEnum.ThenBy })]
+    [InlineData(new[] { OrderTypeEnum.ThenByDescending, OrderTypeEnum.OrderBy })]
+    public void LeadingThenBy_ReimplementedResultOrderExpressions_ThrowsArgumentException(OrderTypeEnum[] steps)
+    {
+        var spec = new ReimplResultOrderSpec(steps);
+        var filter = new PagingFilter { Page = 1, PageSize = 5 };
+        const string expected = "Specification 'ReimplResultOrderSpec' starts its ResultOrderExpressions with ThenBy or ThenByDescending. " +
+            "An order chain needs a leading OrderBy or OrderByDescending step before any ThenBy or ThenByDescending step.*";
+
+        FluentActions.Invoking(() => spec.Evaluate(_customers).ToList()).Should().Throw<ArgumentException>()
+            .Where(ex => ex.GetType() == typeof(ArgumentException)).WithParameterName("specification").WithMessage(expected);
+        FluentActions.Invoking(() => spec.EvaluatePaged(_customers, filter)).Should().Throw<ArgumentException>()
+            .Where(ex => ex.GetType() == typeof(ArgumentException)).WithParameterName("specification").WithMessage(expected);
+        FluentActions.Invoking(() => ResultOrderHelper.Apply(_customers.Select(c => c.Name).AsQueryable(), ResultOrderHelper.GetSteps(spec), spec))
+            .Should().Throw<ArgumentException>()
+            .Where(ex => ex.GetType() == typeof(ArgumentException)).WithParameterName("specification").WithMessage(expected);
+    }
+
+    [Fact]
+    public void LeadingThenBy_GroupedReimplementedResultOrderExpressions_ThrowsArgumentException()
+    {
+        var spec = new GroupedReimplResultOrderSpec(withGroupOrder: false, OrderTypeEnum.ThenBy);
+        var filter = new PagingFilter { Page = 1, PageSize = 5 };
+        const string expected = "Specification 'GroupedReimplResultOrderSpec' starts its ResultOrderExpressions with ThenBy or ThenByDescending. " +
+            "An order chain needs a leading OrderBy or OrderByDescending step before any ThenBy or ThenByDescending step.*";
+
+        FluentActions.Invoking(() => spec.Evaluate(_customers).ToList()).Should().Throw<ArgumentException>()
+            .Where(ex => ex.GetType() == typeof(ArgumentException)).WithParameterName("specification").WithMessage(expected);
+        FluentActions.Invoking(() => spec.EvaluatePaged(_customers, filter)).Should().Throw<ArgumentException>()
+            .Where(ex => ex.GetType() == typeof(ArgumentException)).WithParameterName("specification").WithMessage(expected);
+        FluentActions.Invoking(() => spec.GroupByPlan!.Apply(_customers.AsQueryable(), false, ResultOrderHelper.GetSteps(spec), spec))
+            .Should().Throw<ArgumentException>()
+            .Where(ex => ex.GetType() == typeof(ArgumentException)).WithParameterName("specification").WithMessage(expected);
+    }
+
+    [Fact]
+    public async Task ResultOrderHelper_HasOrdering_DoesNotMaskThenByOnly_OnConflicts()
+    {
+        var repo = new InMemoryRepository<Customer>(_customers);
+
+        var entityOrderPlusThenBy = new CustomProjectedOrder(
+            isDistinct: false,
+            entityOrders: [OrderExpressionInfo<Customer>.Create(c => c.Id, OrderTypeEnum.OrderBy)],
+            resultOrders: [OrderExpressionInfo<string>.Create(n => n, OrderTypeEnum.ThenBy)]);
+
+        var entitySkipPlusThenBy = new CustomProjectedOrder(
+            isDistinct: false,
+            entityOrders: [],
+            resultOrders: [OrderExpressionInfo<string>.Create(n => n, OrderTypeEnum.ThenByDescending)],
+            skip: 1);
+
+        var groupOrderPlusThenBy = new GroupedReimplResultOrderSpec(withGroupOrder: true, OrderTypeEnum.ThenBy);
+
+        ResultOrderHelper.HasOrdering(entityOrderPlusThenBy).Should().BeTrue();
+        ResultOrderHelper.HasOrdering(entitySkipPlusThenBy).Should().BeTrue();
+        ResultOrderHelper.HasOrdering(groupOrderPlusThenBy).Should().BeTrue();
+
+        FluentActions.Invoking(() => entityOrderPlusThenBy.Evaluate(_customers).ToList())
+            .Should().Throw<NotSupportedException>().WithMessage("*combines entity OrderBy with post-projection OrderBy*");
+        await FluentActions.Awaiting(() => repo.CountAsync(entityOrderPlusThenBy))
+            .Should().ThrowAsync<NotSupportedException>().WithMessage("*combines entity OrderBy with post-projection OrderBy*");
+        await FluentActions.Awaiting(() => repo.AnyAsync(entityOrderPlusThenBy))
+            .Should().ThrowAsync<NotSupportedException>().WithMessage("*combines entity OrderBy with post-projection OrderBy*");
+
+        FluentActions.Invoking(() => entitySkipPlusThenBy.Evaluate(_customers).ToList())
+            .Should().Throw<NotSupportedException>().WithMessage("*applies entity Skip or Take before post-projection OrderBy*");
+        await FluentActions.Awaiting(() => repo.CountAsync(entitySkipPlusThenBy))
+            .Should().ThrowAsync<NotSupportedException>().WithMessage("*applies entity Skip or Take before post-projection OrderBy*");
+
+        FluentActions.Invoking(() => groupOrderPlusThenBy.Evaluate(_customers).ToList())
+            .Should().Throw<NotSupportedException>().WithMessage("*combines group OrderBy with post-select OrderBy*");
+        await FluentActions.Awaiting(() => repo.CountAsync(groupOrderPlusThenBy))
+            .Should().ThrowAsync<NotSupportedException>().WithMessage("*combines group OrderBy with post-select OrderBy*");
+    }
+
+    [Theory]
+    [InlineData(new[] { OrderTypeEnum.ThenBy })]
+    [InlineData(new[] { OrderTypeEnum.ThenByDescending })]
+    [InlineData(new[] { OrderTypeEnum.ThenBy, OrderTypeEnum.OrderBy })]
+    [InlineData(new[] { OrderTypeEnum.ThenBy, OrderTypeEnum.ThenByDescending })]
+    public void LeadingThenBy_GroupingStagePlan_ThrowsArgumentException_OnQueryableAndEnumerable(OrderTypeEnum[] steps)
+    {
+        var spec = new GroupedSpecWithInjectedOrder(isDistinct: false, steps);
+        var filter = new PagingFilter { Page = 1, PageSize = 5 };
+        const string expected = "Specification 'GroupedSpecWithInjectedOrder' starts its group ordering with ThenBy or ThenByDescending. " +
+            "An order chain needs a leading OrderBy or OrderByDescending step before any ThenBy or ThenByDescending step.*";
+
+        FluentActions.Invoking(() => spec.Evaluate(_customers).ToList()).Should().Throw<ArgumentException>()
+            .Where(ex => ex.GetType() == typeof(ArgumentException)).WithParameterName("specification").WithMessage(expected);
+        FluentActions.Invoking(() => spec.EvaluatePaged(_customers, filter)).Should().Throw<ArgumentException>()
+            .Where(ex => ex.GetType() == typeof(ArgumentException)).WithParameterName("specification").WithMessage(expected);
+        FluentActions.Invoking(() => spec.GroupByPlan!.Apply(_customers.AsQueryable(), false, default, spec))
+            .Should().Throw<ArgumentException>()
+            .Where(ex => ex.GetType() == typeof(ArgumentException)).WithParameterName("specification").WithMessage(expected);
+    }
+
+    [Fact]
+    public void GroupingStagePlan_HasOrdering_DoesNotMaskThenByOnly()
+    {
+        var spec = new GroupedSpecWithInjectedOrder(isDistinct: true, OrderTypeEnum.ThenBy);
+
+        spec.GroupByPlan!.HasOrdering.Should().BeTrue();
+        FluentActions.Invoking(() => spec.Evaluate(_customers).ToList())
+            .Should().Throw<NotSupportedException>().WithMessage("*orders groups before a distinct grouped projection*");
     }
 
     [Fact]
