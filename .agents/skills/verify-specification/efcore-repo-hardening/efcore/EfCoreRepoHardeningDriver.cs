@@ -232,6 +232,36 @@ try
             ReferenceEquals(rArrRes, arr) && ReferenceEquals(rSetRes, set)
             && ReferenceEquals(fArrRes, fArrIn) && ReferenceEquals(fSetRes, fSetIn),
             "AddRangeAsync did not preserve collection reference identity");
+
+        // Non-ICollection IReadOnlyList<T> views are snapshotted (v12.0.0 parity).
+        await ResetSeedAsync();
+        await using var snapDb = new HardeningContext(options);
+        var snapRepo = new ScopedRepository<Country>(snapDb);
+        var buffer = new List<Country> { new() { Name = "Selected" } };
+        var view = new ReadOnlyListView<Country>(buffer);
+        var savedView = await snapRepo.AddRangeAsync(view);
+        var keepEntity = new Country { Name = "Keep" };
+        buffer[0] = keepEntity;
+        snapDb.Countries.Add(keepEntity);
+        await snapDb.SaveChangesAsync();
+        var selectedEntity = await snapDb.Countries.SingleAsync(c => c.Name == "Selected");
+        buffer[0] = selectedEntity;
+
+        var pausedFactory = new PausedFactory(options);
+        var pausedRepo = new FactoryRepository<Country>(pausedFactory);
+        var deleteTask = pausedRepo.DeleteRangeAsync(view);
+        await pausedFactory.CreationRequested.Task;
+        buffer[0] = keepEntity;
+        pausedFactory.AllowCreation.SetResult();
+        await deleteTask;
+
+        await using var verifySnap = new HardeningContext(options);
+        var survivors = await verifySnap.Countries.AsNoTracking().OrderBy(c => c.Name).Select(c => c.Name).ToListAsync();
+        Check("readonlylist-view-snapshot",
+            !ReferenceEquals(savedView, view)
+            && savedView.Single().Name == "Selected"
+            && survivors.SequenceEqual(["Keep", "North"]),
+            $"saved={savedView.Single().Name}, survivors=[{string.Join(",", survivors)}]");
     }
 
     // 3. CancellationToken checks across all 9 write methods on both repositories (AutoSave true/false, empty ranges, precedence)
@@ -608,6 +638,30 @@ public sealed class RecordingFactory(DbContextOptions<HardeningContext> options)
         var ctx = new HardeningContext(options);
         Made.Add(ctx);
         return ctx;
+    }
+}
+
+public sealed class ReadOnlyListView<T>(List<T> inner) : IReadOnlyList<T>
+{
+    public int Count => inner.Count;
+    public T this[int index] => inner[index];
+    public IEnumerator<T> GetEnumerator() => inner.GetEnumerator();
+    System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+}
+
+public sealed class PausedFactory(DbContextOptions<HardeningContext> options) : IDbContextFactory<HardeningContext>
+{
+    public TaskCompletionSource CreationRequested { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    public TaskCompletionSource AllowCreation { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public HardeningContext CreateDbContext() => new(options);
+
+    public async Task<HardeningContext> CreateDbContextAsync(CancellationToken cancellationToken = default)
+    {
+        CreationRequested.SetResult();
+        await AllowCreation.Task;
+        cancellationToken.ThrowIfCancellationRequested();
+        return new HardeningContext(options);
     }
 }
 

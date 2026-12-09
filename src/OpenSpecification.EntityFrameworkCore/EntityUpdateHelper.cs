@@ -22,27 +22,26 @@ internal static class EntityUpdateHelper
     {
         ArgumentNullException.ThrowIfNull(entities);
 
-        if (entities is IReadOnlyList<T> readOnlyList)
-        {
-            for (var i = 0; i < readOnlyList.Count; i++)
-            {
-                if (readOnlyList[i] is null)
-                {
-                    throw NullElementException(nameof(entities));
-                }
-            }
-
-            count = readOnlyList.Count;
-            return readOnlyList;
-        }
-
         if (entities is ICollection<T> collection)
         {
-            foreach (var entity in collection)
+            if (collection is IReadOnlyList<T> readOnlyList)
             {
-                if (entity is null)
+                for (var i = 0; i < readOnlyList.Count; i++)
                 {
-                    throw NullElementException(nameof(entities));
+                    if (readOnlyList[i] is null)
+                    {
+                        throw NullElementException(nameof(entities));
+                    }
+                }
+            }
+            else
+            {
+                foreach (var entity in collection)
+                {
+                    if (entity is null)
+                    {
+                        throw NullElementException(nameof(entities));
+                    }
                 }
             }
 
@@ -77,6 +76,18 @@ internal static class EntityUpdateHelper
 
     private static List<T> MaterializeAndValidate<T>(IEnumerable<T> entities) where T : class
     {
+        if (entities is IReadOnlyList<T> readOnlyList)
+        {
+            var snapshot = new List<T>(readOnlyList.Count);
+            for (var i = 0; i < readOnlyList.Count; i++)
+            {
+                var entity = readOnlyList[i] ?? throw NullElementException(nameof(entities));
+                snapshot.Add(entity);
+            }
+
+            return snapshot;
+        }
+
         var list = entities is ICollection<T> collection ? new List<T>(collection.Count) : new List<T>();
         foreach (var entity in entities)
         {

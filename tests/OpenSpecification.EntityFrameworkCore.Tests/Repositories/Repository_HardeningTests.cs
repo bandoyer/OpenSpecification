@@ -327,6 +327,78 @@ public class Repository_HardeningTests(TestFactory factory) : IntegrationTest(fa
         inspectingRepo.SawModifiedBeforeBaseSave.Should().BeTrue();
     }
 
+    [Fact]
+    public async Task AddRangeAndFactoryDeleteRange_SnapshotNonCollectionReadOnlyListViews_BeforeAsyncAwaitAndReturn()
+    {
+        await using var context = new TestDbContext(_factory.DbContextOptions);
+        var scopedRepo = new InstrumentedRepository<Country>(context);
+
+        // Non-ICollection IReadOnlyList<T> view over a reusable caller buffer.
+        var buffer = new List<Country> { new() { Name = "Selected" } };
+        var view = new ReadOnlyListView<Country>(buffer);
+
+        var saved = await scopedRepo.AddRangeAsync(view);
+        var keep = new Country { Name = "Keep" };
+        buffer[0] = keep;
+
+        saved.Should().NotBeSameAs(view);
+        saved.Should().ContainSingle().Which.Name.Should().Be("Selected");
+
+        context.Countries.Add(keep);
+        await context.SaveChangesAsync();
+
+        var selectedRow = await context.Countries.SingleAsync(c => c.Name == "Selected");
+        buffer[0] = selectedRow;
+
+        var pausedFactory = new PausedContextFactory(_factory.DbContextOptions);
+        var factoryRepo = new InstrumentedFactoryRepository<Country>(pausedFactory);
+        var deleteTask = factoryRepo.DeleteRangeAsync(view);
+
+        await pausedFactory.CreationRequested.Task;
+        buffer[0] = keep;
+        pausedFactory.AllowCreation.SetResult();
+
+        var deleted = await deleteTask;
+        deleted.Should().Be(1);
+
+        await using var verifyDb = new TestDbContext(_factory.DbContextOptions);
+        (await verifyDb.Countries.AsNoTracking().Select(c => c.Name).ToListAsync()).Should().Equal("Keep");
+
+        // Null elements inside a non-ICollection IReadOnlyList<T> view still fail atomically with 0 factory calls.
+        var nullView = new ReadOnlyListView<Country>([new Country { Name = "X" }, null!]);
+        var (trackingFactory, _) = CreateInterceptedFactory();
+        var guardedFactoryRepo = new InstrumentedFactoryRepository<Country>(trackingFactory);
+        (await FluentActions.Awaiting(() => guardedFactoryRepo.AddRangeAsync(nullView))
+            .Should().ThrowAsync<ArgumentNullException>()).WithParameterName("entities");
+        (await FluentActions.Awaiting(() => guardedFactoryRepo.DeleteRangeAsync(nullView))
+            .Should().ThrowAsync<ArgumentNullException>()).WithParameterName("entities");
+        trackingFactory.AsyncCalls.Should().Be(0);
+    }
+
+    private sealed class ReadOnlyListView<T>(List<T> inner) : IReadOnlyList<T>
+    {
+        public int Count => inner.Count;
+        public T this[int index] => inner[index];
+        public IEnumerator<T> GetEnumerator() => inner.GetEnumerator();
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
+    private sealed class PausedContextFactory(DbContextOptions options) : IDbContextFactory<TestDbContext>
+    {
+        public TaskCompletionSource CreationRequested { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource AllowCreation { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public TestDbContext CreateDbContext() => new(options);
+
+        public async Task<TestDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default)
+        {
+            CreationRequested.SetResult();
+            await AllowCreation.Task;
+            cancellationToken.ThrowIfCancellationRequested();
+            return new TrackedDbContext(options);
+        }
+    }
+
     private static Specification<Country> NameSpec(string name)
     {
         var spec = new Specification<Country>();
