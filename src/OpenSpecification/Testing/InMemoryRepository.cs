@@ -23,8 +23,7 @@ public class InMemoryRepository<[DynamicallyAccessedMembers(DynamicallyAccessedM
 {
     private readonly InMemorySpecificationEvaluator _evaluator;
     private readonly Func<T, object?>? _keySelector;
-    private readonly List<Action<List<T>>> _pendingWrites = [];
-    private int _pendingEntries;
+    private readonly List<PendingWrite> _pendingWrites = [];
 
     // Saved entities. A commit writes a new list and swaps it in, so a query that is still enumerating never sees a
     // write, and a write that fails leaves the saved entities as they were.
@@ -46,7 +45,7 @@ public class InMemoryRepository<[DynamicallyAccessedMembers(DynamicallyAccessedM
     /// <param name="evaluator">The evaluator that runs specifications. Defaults to <see cref="InMemorySpecificationEvaluator.Default"/>.</param>
     public InMemoryRepository(IEnumerable<T>? seed = null, Func<T, object?>? keySelector = null, InMemorySpecificationEvaluator? evaluator = null)
     {
-        _entities = seed is null ? [] : ToListOrThrow(seed);
+        _entities = seed is null ? [] : ToListOrThrow(seed, nameof(seed));
         _keySelector = keySelector ?? ConventionKeySelector;
         _evaluator = evaluator ?? InMemorySpecificationEvaluator.Default;
     }
@@ -65,94 +64,140 @@ public class InMemoryRepository<[DynamicallyAccessedMembers(DynamicallyAccessedM
     public PaginationSettings PaginationSettings { get; init; } = PaginationSettings.Default;
 
     /// <inheritdoc/>
-    public virtual async Task<T> AddAsync(T entity, CancellationToken cancellationToken = default)
+    public virtual Task<T> AddAsync(T entity, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(entity);
-        await WriteAsync(1, entities => entities.Add(entity), cancellationToken);
-        return entity;
+        try
+        {
+            ArgumentNullException.ThrowIfNull(entity);
+            _ = Write(new PendingWrite(PendingWriteKind.Add, entity), cancellationToken);
+            return Task.FromResult(entity);
+        }
+        catch (Exception ex)
+        {
+            return FromException<T>(ex);
+        }
     }
 
     /// <inheritdoc/>
-    public virtual async Task<IEnumerable<T>> AddRangeAsync(IEnumerable<T> entities, CancellationToken cancellationToken = default)
+    public virtual Task<IEnumerable<T>> AddRangeAsync(IEnumerable<T> entities, CancellationToken cancellationToken = default)
     {
-        var added = ToListOrThrow(entities);
-        await WriteAsync(added.Count, saved => saved.AddRange(added), cancellationToken);
-        return added;
+        try
+        {
+            var added = ToListOrThrow(entities, nameof(entities));
+            _ = WriteRange(PendingWriteKind.Add, added, cancellationToken);
+            return Task.FromResult<IEnumerable<T>>(added);
+        }
+        catch (Exception ex)
+        {
+            return FromException<IEnumerable<T>>(ex);
+        }
     }
 
     /// <inheritdoc/>
     /// <exception cref="InvalidOperationException">When it saves, if the repository holds neither <paramref name="entity"/> nor an entity with its key.</exception>
     public virtual Task<int> UpdateAsync(T entity, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(entity);
-        return WriteAsync(1, saved => saved[IndexOf(saved, entity, "update")] = entity, cancellationToken);
+        try
+        {
+            ArgumentNullException.ThrowIfNull(entity);
+            return Task.FromResult(Write(new PendingWrite(PendingWriteKind.Update, entity), cancellationToken));
+        }
+        catch (Exception ex)
+        {
+            return FromException<int>(ex);
+        }
     }
 
     /// <inheritdoc/>
     /// <exception cref="InvalidOperationException">When it saves, if the repository holds neither an entity nor an entity with its key.</exception>
     public virtual Task<int> UpdateRangeAsync(IEnumerable<T> entities, CancellationToken cancellationToken = default)
     {
-        var updated = ToListOrThrow(entities);
-        return WriteAsync(updated.Count, saved =>
+        try
         {
-            foreach (var entity in updated)
-            {
-                saved[IndexOf(saved, entity, "update")] = entity;
-            }
-        }, cancellationToken);
+            var updated = ToListOrThrow(entities, nameof(entities));
+            return Task.FromResult(WriteRange(PendingWriteKind.Update, updated, cancellationToken));
+        }
+        catch (Exception ex)
+        {
+            return FromException<int>(ex);
+        }
     }
 
     /// <inheritdoc/>
     /// <exception cref="InvalidOperationException">When it saves, if the repository holds neither <paramref name="entity"/> nor an entity with its key.</exception>
     public virtual Task<int> DeleteAsync(T entity, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(entity);
-        return WriteAsync(1, saved => saved.RemoveAt(IndexOf(saved, entity, "delete")), cancellationToken);
+        try
+        {
+            ArgumentNullException.ThrowIfNull(entity);
+            return Task.FromResult(Write(new PendingWrite(PendingWriteKind.Delete, entity), cancellationToken));
+        }
+        catch (Exception ex)
+        {
+            return FromException<int>(ex);
+        }
     }
 
     /// <inheritdoc/>
     /// <exception cref="InvalidOperationException">When it saves, if the repository holds neither an entity nor an entity with its key.</exception>
     public virtual Task<int> DeleteRangeAsync(IEnumerable<T> entities, CancellationToken cancellationToken = default)
     {
-        var deleted = ToListOrThrow(entities);
-        return WriteAsync(deleted.Count, saved =>
+        try
         {
-            foreach (var entity in deleted)
-            {
-                saved.RemoveAt(IndexOf(saved, entity, "delete"));
-            }
-        }, cancellationToken);
+            var deleted = ToListOrThrow(entities, nameof(entities));
+            return Task.FromResult(WriteRange(PendingWriteKind.Delete, deleted, cancellationToken));
+        }
+        catch (Exception ex)
+        {
+            return FromException<int>(ex);
+        }
     }
 
     /// <inheritdoc/>
     public virtual Task<int> DeleteRangeAsync(ISpecification<T> specification, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(specification);
-        PostProcessingGuard.EnsureNotSet(specification, nameof(DeleteRangeAsync));
-        BulkSpecificationGuard.EnsureEntitySpecification(specification);
-        cancellationToken.ThrowIfCancellationRequested();
-        return DeleteRangeAsync(_evaluator.Evaluate(Saved, specification).ToList(), cancellationToken);
+        try
+        {
+            ArgumentNullException.ThrowIfNull(specification);
+            PostProcessingGuard.EnsureNotSet(specification, nameof(DeleteRangeAsync));
+            BulkSpecificationGuard.EnsureEntitySpecification(specification);
+            cancellationToken.ThrowIfCancellationRequested();
+            return DeleteRangeAsync(_evaluator.Evaluate(Saved, specification).ToList(), cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            return FromException<int>(ex);
+        }
     }
 
     /// <inheritdoc/>
     public virtual Task<int> ExecuteDeleteAsync(ISpecification<T> specification, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(specification);
-        PostProcessingGuard.EnsureNotSet(specification, nameof(ExecuteDeleteAsync));
-        BulkSpecificationGuard.EnsureEntitySpecification(specification);
-
-        cancellationToken.ThrowIfCancellationRequested();
-
-        // One removal per evaluated entity, so Take(n) removes n entries even when an instance is stored twice.
-        var deleted = _evaluator.Evaluate(Saved, specification).ToList();
-        Commit([saved =>
+        try
         {
-            foreach (var entity in deleted)
+            ArgumentNullException.ThrowIfNull(specification);
+            PostProcessingGuard.EnsureNotSet(specification, nameof(ExecuteDeleteAsync));
+            BulkSpecificationGuard.EnsureEntitySpecification(specification);
+            cancellationToken.ThrowIfCancellationRequested();
+
+            // One removal per evaluated entity, so Take(n) removes n entries even when an instance is stored twice.
+            var deleted = _evaluator.Evaluate(Saved, specification).ToList();
+            if (deleted.Count > 0)
             {
-                saved.RemoveAt(saved.FindIndex(stored => ReferenceEquals(stored, entity)));
+                var saved = new List<T>(_entities);
+                foreach (var entity in deleted)
+                {
+                    saved.RemoveAt(saved.FindIndex(stored => ReferenceEquals(stored, entity)));
+                }
+                _entities = saved;
             }
-        }]);
-        return Task.FromResult(deleted.Count);
+
+            return Task.FromResult(deleted.Count);
+        }
+        catch (Exception ex)
+        {
+            return FromException<int>(ex);
+        }
     }
 
     /// <summary>
@@ -163,202 +208,436 @@ public class InMemoryRepository<[DynamicallyAccessedMembers(DynamicallyAccessedM
     /// <exception cref="InvalidOperationException">If a staged update or delete names an entity the repository doesn't hold.</exception>
     public virtual Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
     {
-        cancellationToken.ThrowIfCancellationRequested();
-        Commit(_pendingWrites);
-        var entries = _pendingEntries;
-        _pendingWrites.Clear();
-        _pendingEntries = 0;
-        return Task.FromResult(entries);
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var entries = Commit(_pendingWrites);
+            _pendingWrites.Clear();
+            return Task.FromResult(entries);
+        }
+        catch (Exception ex)
+        {
+            return FromException<int>(ex);
+        }
     }
 
     /// <inheritdoc/>
     /// <exception cref="InvalidOperationException">If no key selector was passed and <typeparamref name="T"/> has neither an <c>Id</c> nor a <c>&lt;TypeName&gt;Id</c> property.</exception>
     public virtual Task<T?> GetByIdAsync<TId>(TId id, CancellationToken cancellationToken = default) where TId : notnull
     {
-        cancellationToken.ThrowIfCancellationRequested();
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
 
-        var keySelector = _keySelector ?? throw new InvalidOperationException(
-            $"InMemoryRepository<{typeof(T).Name}> can't find an entity by id: {typeof(T).Name} has no public 'Id' or '{typeof(T).Name}Id' property. " +
-            "Pass a keySelector to the InMemoryRepository constructor, such as 'entity => entity.Code'.");
+            var keySelector = _keySelector ?? throw new InvalidOperationException(
+                $"InMemoryRepository<{typeof(T).Name}> can't find an entity by id: {typeof(T).Name} has no public 'Id' or '{ConventionTypeName}Id' property. " +
+                "Pass a keySelector to the InMemoryRepository constructor, such as 'entity => entity.Code'.");
 
-        return Task.FromResult(_entities.FirstOrDefault(entity => Equals(keySelector(entity), id)));
+            if (id is null)
+            {
+                return Task.FromResult<T?>(null);
+            }
+
+            return Task.FromResult(_entities.FirstOrDefault(entity => Equals(keySelector(entity), id)));
+        }
+        catch (Exception ex)
+        {
+            return FromException<T?>(ex);
+        }
     }
 
     /// <inheritdoc/>
     public virtual Task<T?> FirstOrDefaultAsync(ISpecification<T> specification, CancellationToken cancellationToken = default)
     {
-        PostProcessingGuard.EnsureNotSet(specification, nameof(FirstOrDefaultAsync));
-        cancellationToken.ThrowIfCancellationRequested();
-        return Task.FromResult(_evaluator.Evaluate(Saved, specification).FirstOrDefault());
+        try
+        {
+            PostProcessingGuard.EnsureNotSet(specification, nameof(FirstOrDefaultAsync));
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult(_evaluator.Evaluate(Saved, specification).FirstOrDefault());
+        }
+        catch (Exception ex)
+        {
+            return FromException<T?>(ex);
+        }
     }
 
     /// <inheritdoc/>
     public virtual Task<TResult?> FirstOrDefaultAsync<TResult>(ISpecification<T, TResult> specification, CancellationToken cancellationToken = default)
     {
-        PostProcessingGuard.EnsureNotSet(specification, nameof(FirstOrDefaultAsync));
-        cancellationToken.ThrowIfCancellationRequested();
-        return Task.FromResult(_evaluator.Evaluate(Saved, specification).FirstOrDefault());
+        try
+        {
+            PostProcessingGuard.EnsureNotSet(specification, nameof(FirstOrDefaultAsync));
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult(_evaluator.Evaluate(Saved, specification).FirstOrDefault());
+        }
+        catch (Exception ex)
+        {
+            return FromException<TResult?>(ex);
+        }
     }
 
     /// <inheritdoc/>
     /// <exception cref="InvalidOperationException">If more than one entity matches.</exception>
     public virtual Task<T?> SingleOrDefaultAsync(ISpecification<T> specification, CancellationToken cancellationToken = default)
     {
-        PostProcessingGuard.EnsureNotSet(specification, nameof(SingleOrDefaultAsync));
-        cancellationToken.ThrowIfCancellationRequested();
-        return Task.FromResult(_evaluator.Evaluate(Saved, specification).SingleOrDefault());
+        try
+        {
+            PostProcessingGuard.EnsureNotSet(specification, nameof(SingleOrDefaultAsync));
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult(_evaluator.Evaluate(Saved, specification).SingleOrDefault());
+        }
+        catch (Exception ex)
+        {
+            return FromException<T?>(ex);
+        }
     }
 
     /// <inheritdoc/>
     /// <exception cref="InvalidOperationException">If more than one result matches.</exception>
     public virtual Task<TResult?> SingleOrDefaultAsync<TResult>(ISpecification<T, TResult> specification, CancellationToken cancellationToken = default)
     {
-        PostProcessingGuard.EnsureNotSet(specification, nameof(SingleOrDefaultAsync));
-        cancellationToken.ThrowIfCancellationRequested();
-        return Task.FromResult(_evaluator.Evaluate(Saved, specification).SingleOrDefault());
+        try
+        {
+            PostProcessingGuard.EnsureNotSet(specification, nameof(SingleOrDefaultAsync));
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult(_evaluator.Evaluate(Saved, specification).SingleOrDefault());
+        }
+        catch (Exception ex)
+        {
+            return FromException<TResult?>(ex);
+        }
     }
 
     /// <inheritdoc/>
     public virtual Task<List<T>> ListAsync(CancellationToken cancellationToken = default)
     {
-        cancellationToken.ThrowIfCancellationRequested();
-        return Task.FromResult(_entities.ToList());
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult(_entities.ToList());
+        }
+        catch (Exception ex)
+        {
+            return FromException<List<T>>(ex);
+        }
     }
 
     /// <inheritdoc/>
     public virtual Task<List<T>> ListAsync(ISpecification<T> specification, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(specification);
-        cancellationToken.ThrowIfCancellationRequested();
-        return Task.FromResult(_evaluator.Evaluate(Saved, specification).ToList());
+        try
+        {
+            ArgumentNullException.ThrowIfNull(specification);
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult(_evaluator.Evaluate(Saved, specification).ToList());
+        }
+        catch (Exception ex)
+        {
+            return FromException<List<T>>(ex);
+        }
     }
 
     /// <inheritdoc/>
     public virtual Task<List<TResult>> ListAsync<TResult>(ISpecification<T, TResult> specification, CancellationToken cancellationToken = default)
     {
-        PostProcessingGuard.EnsureEntityActionNotSet(specification, nameof(ListAsync));
-        cancellationToken.ThrowIfCancellationRequested();
-        return Task.FromResult(_evaluator.Evaluate(Saved, specification).ToList());
+        try
+        {
+            PostProcessingGuard.EnsureEntityActionNotSet(specification, nameof(ListAsync));
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult(_evaluator.Evaluate(Saved, specification).ToList());
+        }
+        catch (Exception ex)
+        {
+            return FromException<List<TResult>>(ex);
+        }
     }
 
     /// <inheritdoc/>
     public virtual Task<int> CountAsync(ISpecification<T> specification, CancellationToken cancellationToken = default)
     {
-        PostProcessingGuard.EnsureNotSet(specification, nameof(CountAsync));
-        cancellationToken.ThrowIfCancellationRequested();
-        return Task.FromResult(_evaluator.EvaluateCriteria(Saved, specification).Count());
+        try
+        {
+            PostProcessingGuard.EnsureNotSet(specification, nameof(CountAsync));
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult(_evaluator.EvaluateCriteria(Saved, specification).Count());
+        }
+        catch (Exception ex)
+        {
+            return FromException<int>(ex);
+        }
     }
 
     /// <inheritdoc/>
     public virtual Task<int> CountAsync(CancellationToken cancellationToken = default)
     {
-        cancellationToken.ThrowIfCancellationRequested();
-        return Task.FromResult(_entities.Count);
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult(_entities.Count);
+        }
+        catch (Exception ex)
+        {
+            return FromException<int>(ex);
+        }
     }
 
     /// <inheritdoc/>
     public virtual Task<int> CountAsync<TResult>(ISpecification<T, TResult> specification, CancellationToken cancellationToken = default)
     {
-        PostProcessingGuard.EnsureNotSet(specification, nameof(CountAsync));
-        cancellationToken.ThrowIfCancellationRequested();
-        return Task.FromResult(_evaluator.CountProjected(Saved, specification));
+        try
+        {
+            PostProcessingGuard.EnsureNotSet(specification, nameof(CountAsync));
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult(_evaluator.CountProjected(Saved, specification));
+        }
+        catch (Exception ex)
+        {
+            return FromException<int>(ex);
+        }
     }
 
     /// <inheritdoc/>
     public virtual Task<bool> AnyAsync(ISpecification<T> specification, CancellationToken cancellationToken = default)
     {
-        PostProcessingGuard.EnsureNotSet(specification, nameof(AnyAsync));
-        cancellationToken.ThrowIfCancellationRequested();
-        return Task.FromResult(_evaluator.EvaluateCriteria(Saved, specification).Any());
+        try
+        {
+            PostProcessingGuard.EnsureNotSet(specification, nameof(AnyAsync));
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult(_evaluator.EvaluateCriteria(Saved, specification).Any());
+        }
+        catch (Exception ex)
+        {
+            return FromException<bool>(ex);
+        }
     }
 
     /// <inheritdoc/>
     public virtual Task<bool> AnyAsync(CancellationToken cancellationToken = default)
     {
-        cancellationToken.ThrowIfCancellationRequested();
-        return Task.FromResult(_entities.Count > 0);
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult(_entities.Count > 0);
+        }
+        catch (Exception ex)
+        {
+            return FromException<bool>(ex);
+        }
     }
 
     /// <inheritdoc/>
     public virtual Task<bool> AnyAsync<TResult>(ISpecification<T, TResult> specification, CancellationToken cancellationToken = default)
     {
-        PostProcessingGuard.EnsureNotSet(specification, nameof(AnyAsync));
-        cancellationToken.ThrowIfCancellationRequested();
-        return Task.FromResult(_evaluator.AnyProjected(Saved, specification));
+        try
+        {
+            PostProcessingGuard.EnsureNotSet(specification, nameof(AnyAsync));
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult(_evaluator.AnyProjected(Saved, specification));
+        }
+        catch (Exception ex)
+        {
+            return FromException<bool>(ex);
+        }
     }
 
     /// <inheritdoc/>
     /// <remarks>The default page size and the page size limit are <see cref="PaginationSettings"/>'s.</remarks>
     public virtual Task<PagedResult<T>> PagedListAsync(ISpecification<T> specification, IPagingFilter filter, CancellationToken cancellationToken = default)
     {
-        specification.EnsurePageable(filter, PaginationSettings, nameof(PagedListAsync));
-        cancellationToken.ThrowIfCancellationRequested();
-        var result = _evaluator.GetType() == typeof(InMemorySpecificationEvaluator)
-            ? _evaluator.EvaluatePagedCore(Saved, specification, filter, PaginationSettings)
-            : _evaluator.EvaluatePaged(Saved, specification, filter, PaginationSettings);
-        return Task.FromResult(result);
+        try
+        {
+            specification.EnsurePageable(filter, PaginationSettings, nameof(PagedListAsync));
+            cancellationToken.ThrowIfCancellationRequested();
+            var result = _evaluator.GetType() == typeof(InMemorySpecificationEvaluator)
+                ? _evaluator.EvaluatePagedCore(Saved, specification, filter, PaginationSettings)
+                : _evaluator.EvaluatePaged(Saved, specification, filter, PaginationSettings);
+            return Task.FromResult(result);
+        }
+        catch (Exception ex)
+        {
+            return FromException<PagedResult<T>>(ex);
+        }
     }
 
     /// <inheritdoc/>
     /// <remarks>The default page size and the page size limit are <see cref="PaginationSettings"/>'s.</remarks>
     public virtual Task<PagedResult<TResult>> PagedListAsync<TResult>(ISpecification<T, TResult> specification, IPagingFilter filter, CancellationToken cancellationToken = default)
     {
-        specification.EnsurePageable(filter, PaginationSettings, nameof(PagedListAsync));
-        cancellationToken.ThrowIfCancellationRequested();
-        var result = _evaluator.GetType() == typeof(InMemorySpecificationEvaluator)
-            ? _evaluator.EvaluatePagedCore(Saved, specification, filter, PaginationSettings)
-            : _evaluator.EvaluatePaged(Saved, specification, filter, PaginationSettings);
-        return Task.FromResult(result);
+        try
+        {
+            specification.EnsurePageable(filter, PaginationSettings, nameof(PagedListAsync));
+            cancellationToken.ThrowIfCancellationRequested();
+            var result = _evaluator.GetType() == typeof(InMemorySpecificationEvaluator)
+                ? _evaluator.EvaluatePagedCore(Saved, specification, filter, PaginationSettings)
+                : _evaluator.EvaluatePaged(Saved, specification, filter, PaginationSettings);
+            return Task.FromResult(result);
+        }
+        catch (Exception ex)
+        {
+            return FromException<PagedResult<TResult>>(ex);
+        }
     }
 
     /// <inheritdoc/>
     public virtual IAsyncEnumerable<T> AsAsyncEnumerable(ISpecification<T> specification)
     {
         PostProcessingGuard.EnsureNotSet(specification, nameof(AsAsyncEnumerable));
-        return _evaluator.Evaluate(Saved, specification).ToAsyncEnumerable();
+        return new CancellableAsyncEnumerable<T>(_evaluator.Evaluate(Saved, specification));
     }
 
     /// <inheritdoc/>
     public virtual IAsyncEnumerable<TResult> AsAsyncEnumerable<TResult>(ISpecification<T, TResult> specification)
     {
         PostProcessingGuard.EnsureNotSet(specification, nameof(AsAsyncEnumerable));
-        return _evaluator.Evaluate(Saved, specification).ToAsyncEnumerable();
+        return new CancellableAsyncEnumerable<TResult>(_evaluator.Evaluate(Saved, specification));
     }
 
-    private Task<int> WriteAsync(int entries, Action<List<T>> write, CancellationToken cancellationToken)
+    private int Write(PendingWrite write, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
         if (!AutoSaveChanges)
         {
             _pendingWrites.Add(write);
-            _pendingEntries += entries;
-            return Task.FromResult(0);
+            return 0;
         }
 
-        Commit([write]);
-        return Task.FromResult(entries);
+        return Commit([write]);
     }
 
-    private void Commit(IEnumerable<Action<List<T>>> writes)
+    private int WriteRange(PendingWriteKind kind, List<T> entities, CancellationToken cancellationToken)
     {
-        var saved = new List<T>(_entities);
-        foreach (var write in writes)
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (entities.Count == 0)
         {
-            write(saved);
+            return 0;
         }
-        _entities = saved;
-    }
 
-    private int IndexOf(List<T> saved, T entity, string operation)
-    {
-        var index = saved.FindIndex(stored => ReferenceEquals(stored, entity));
-        if (index < 0 && _keySelector is { } keySelector)
+        if (!AutoSaveChanges)
         {
-            // A null key identifies nothing, so it never matches another entity's null key.
-            if (keySelector(entity) is { } key)
+            for (var i = 0; i < entities.Count; i++)
             {
-                index = saved.FindIndex(stored => Equals(keySelector(stored), key));
+                _pendingWrites.Add(new PendingWrite(kind, entities[i]));
+            }
+            return 0;
+        }
+
+        var batch = new List<PendingWrite>(entities.Count);
+        for (var i = 0; i < entities.Count; i++)
+        {
+            batch.Add(new PendingWrite(kind, entities[i]));
+        }
+
+        return Commit(batch);
+    }
+
+    private int Commit(IReadOnlyList<PendingWrite> writes)
+    {
+        if (writes.Count == 0)
+        {
+            return 0;
+        }
+
+        var slots = new List<CommitSlot>(_entities.Count + writes.Count);
+        for (var i = 0; i < _entities.Count; i++)
+        {
+            slots.Add(new CommitSlot(_entities[i], SlotState.Unchanged));
+        }
+
+        for (var i = 0; i < writes.Count; i++)
+        {
+            var write = writes[i];
+            switch (write.Kind)
+            {
+                case PendingWriteKind.Add:
+                    if (!HasAddedReference(slots, write.Entity))
+                    {
+                        slots.Add(new CommitSlot(write.Entity, SlotState.Added));
+                    }
+                    break;
+
+                case PendingWriteKind.Update:
+                {
+                    var index = FindSlotIndex(slots, write.Entity, "update");
+                    var slot = slots[index];
+                    if (slot.State != SlotState.Deleted)
+                    {
+                        slot.Entity = write.Entity;
+                        if (slot.State == SlotState.Unchanged)
+                        {
+                            slot.State = SlotState.Modified;
+                        }
+                        slots[index] = slot;
+                    }
+                    break;
+                }
+
+                case PendingWriteKind.Delete:
+                {
+                    var index = FindSlotIndex(slots, write.Entity, "delete");
+                    var slot = slots[index];
+                    if (slot.State == SlotState.Added)
+                    {
+                        slots.RemoveAt(index);
+                    }
+                    else if (slot.State != SlotState.Deleted)
+                    {
+                        slot.State = SlotState.Deleted;
+                        slots[index] = slot;
+                    }
+                    break;
+                }
+            }
+        }
+
+        var saved = new List<T>(slots.Count);
+        var affected = 0;
+        for (var i = 0; i < slots.Count; i++)
+        {
+            var slot = slots[i];
+            if (slot.State != SlotState.Unchanged)
+            {
+                affected++;
+            }
+
+            if (slot.State != SlotState.Deleted)
+            {
+                saved.Add(slot.Entity);
+            }
+        }
+
+        _entities = saved;
+        return affected;
+    }
+
+    private static bool HasAddedReference(List<CommitSlot> slots, T entity)
+    {
+        for (var i = 0; i < slots.Count; i++)
+        {
+            if (slots[i].State == SlotState.Added && ReferenceEquals(slots[i].Entity, entity))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private int FindSlotIndex(List<CommitSlot> slots, T entity, string operation)
+    {
+        var index = FindByReference(slots, entity, deleted: false);
+        if (index < 0)
+        {
+            index = FindByReference(slots, entity, deleted: true);
+        }
+
+        if (index < 0 && _keySelector is { } keySelector && keySelector(entity) is { } key)
+        {
+            index = FindByKey(slots, keySelector, key, deleted: false);
+            if (index < 0)
+            {
+                index = FindByKey(slots, keySelector, key, deleted: true);
             }
         }
 
@@ -369,24 +648,75 @@ public class InMemoryRepository<[DynamicallyAccessedMembers(DynamicallyAccessedM
                 "Add it first, or seed the repository with it.");
     }
 
-    private static List<T> ToListOrThrow(IEnumerable<T> entities)
+    private static int FindByReference(List<CommitSlot> slots, T entity, bool deleted)
     {
-        ArgumentNullException.ThrowIfNull(entities);
+        for (var i = 0; i < slots.Count; i++)
+        {
+            if ((slots[i].State == SlotState.Deleted) == deleted && ReferenceEquals(slots[i].Entity, entity))
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+
+    private static int FindByKey(List<CommitSlot> slots, Func<T, object?> keySelector, object key, bool deleted)
+    {
+        for (var i = 0; i < slots.Count; i++)
+        {
+            if ((slots[i].State == SlotState.Deleted) == deleted && Equals(keySelector(slots[i].Entity), key))
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+
+    private static Task<TResult> FromException<TResult>(Exception ex)
+    {
+        if (ex is OperationCanceledException oce)
+        {
+            if (oce.CancellationToken.IsCancellationRequested)
+            {
+                return Task.FromCanceled<TResult>(oce.CancellationToken);
+            }
+
+            var tcs = new TaskCompletionSource<TResult>();
+            tcs.SetCanceled();
+            return tcs.Task;
+        }
+
+        return Task.FromException<TResult>(ex);
+    }
+
+    private static List<T> ToListOrThrow(IEnumerable<T> entities, string paramName)
+    {
+        ArgumentNullException.ThrowIfNull(entities, paramName);
         var list = entities.ToList();
         if (list.Contains(null!))
         {
-            throw new ArgumentNullException(nameof(entities), "The entities can't contain null.");
+            throw new ArgumentNullException(paramName, $"The {paramName} can't contain null.");
         }
         return list;
     }
 
+    private static readonly string ConventionTypeName = GetConventionTypeName();
     private static readonly Func<T, object?>? ConventionKeySelector = FindConventionKey();
+
+    private static string GetConventionTypeName()
+    {
+        var name = typeof(T).Name;
+        var backtick = name.IndexOf('`');
+        return backtick >= 0 ? name[..backtick] : name;
+    }
 
     private static Func<T, object?>? FindConventionKey()
     {
         // GetProperties on T keeps to the members [DynamicallyAccessedMembers] preserves.
         var properties = typeof(T).GetProperties(BindingFlags.Public | BindingFlags.Instance);
-        var typeIdName = typeof(T).Name + "Id";
+        var typeIdName = ConventionTypeName + "Id";
         var property = Readable(properties, "Id", StringComparison.Ordinal)
             ?? Readable(properties, "Id", StringComparison.OrdinalIgnoreCase)
             ?? Readable(properties, typeIdName, StringComparison.Ordinal)
@@ -404,6 +734,86 @@ public class InMemoryRepository<[DynamicallyAccessedMembers(DynamicallyAccessedM
             var depth = 0;
             for (var type = typeof(T); type is not null && type != declaringType; type = type.BaseType) depth++;
             return depth;
+        }
+    }
+
+    private enum PendingWriteKind : byte
+    {
+        Add,
+        Update,
+        Delete,
+    }
+
+    private readonly record struct PendingWrite(PendingWriteKind Kind, T Entity);
+
+    private enum SlotState : byte
+    {
+        Unchanged,
+        Added,
+        Modified,
+        Deleted,
+    }
+
+    private struct CommitSlot(T entity, SlotState state)
+    {
+        public T Entity = entity;
+        public SlotState State = state;
+    }
+
+    private sealed class CancellableAsyncEnumerable<TItem>(IEnumerable<TItem> source) : IAsyncEnumerable<TItem>
+    {
+        public IAsyncEnumerator<TItem> GetAsyncEnumerator(CancellationToken cancellationToken = default)
+            => new Enumerator(source, cancellationToken);
+
+        private sealed class Enumerator(IEnumerable<TItem> source, CancellationToken cancellationToken) : IAsyncEnumerator<TItem>
+        {
+            private IEnumerator<TItem>? _enumerator;
+            private bool _disposed;
+
+            public TItem Current => _enumerator is null ? default! : _enumerator.Current;
+
+            public ValueTask<bool> MoveNextAsync()
+            {
+                if (_disposed)
+                {
+                    return ValueTask.FromResult(false);
+                }
+
+                if (cancellationToken.IsCancellationRequested)
+                {
+                    return ValueTask.FromCanceled<bool>(cancellationToken);
+                }
+
+                try
+                {
+                    _enumerator ??= source.GetEnumerator();
+                    return ValueTask.FromResult(_enumerator.MoveNext());
+                }
+                catch (Exception ex)
+                {
+                    return new ValueTask<bool>(FromException<bool>(ex));
+                }
+            }
+
+            public ValueTask DisposeAsync()
+            {
+                _disposed = true;
+                var enumerator = _enumerator;
+                _enumerator = null;
+                if (enumerator is not null)
+                {
+                    try
+                    {
+                        enumerator.Dispose();
+                    }
+                    catch (Exception ex)
+                    {
+                        return ValueTask.FromException(ex);
+                    }
+                }
+
+                return ValueTask.CompletedTask;
+            }
         }
     }
 }
