@@ -84,7 +84,7 @@ try
             CheckZeroResult("repo-entity-empty-table", res, interceptor.Commands);
         }
 
-        async Task CheckInvalid<TEx>(string name, Func<Task> act) where TEx : Exception
+        async Task CheckInvalid<TEx>(string name, Func<Task> act, Func<TEx, bool>? predicate = null) where TEx : Exception
         {
             interceptor.Clear();
             try
@@ -94,7 +94,8 @@ try
             }
             catch (TEx ex)
             {
-                Check(name, interceptor.Commands.Count == 0, $"threw {ex.GetType().Name} with sql={interceptor.Commands.Count}");
+                var predicateOk = predicate is null || predicate(ex);
+                Check(name, interceptor.Commands.Count == 0 && predicateOk, $"threw {ex.GetType().Name} with sql={interceptor.Commands.Count}");
             }
             catch (Exception ex)
             {
@@ -138,12 +139,38 @@ try
             await factoryRepo.PagedListAsync(spec, new PagingFilter { Page = 1, PageSize = 10 });
         });
 
-        await CheckInvalid<ArgumentException>("invalid-skip-take-empty", async () =>
+        var skipSpec = new Specification<Country>();
+        skipSpec.Query.OrderBy(c => c.Name).Skip(5);
+        var takeSpec = new Specification<Country>();
+        takeSpec.Query.OrderBy(c => c.Name).Take(5);
+
+        PagingRejectionEntryPoint[] pagingRejectionEntryPoints =
+        [
+            new(
+                "repo",
+                () => repo.PagedListAsync(skipSpec, new PagingFilter { Page = 1, PageSize = 10 }),
+                () => repo.PagedListAsync(takeSpec, new PagingFilter { Page = 1, PageSize = 10 })),
+            new(
+                "factory",
+                () => factoryRepo.PagedListAsync(skipSpec, new PagingFilter { Page = 1, PageSize = 10 }),
+                () => factoryRepo.PagedListAsync(takeSpec, new PagingFilter { Page = 1, PageSize = 10 })),
+            new(
+                "dbset",
+                () => ctx.Countries.ToPagedListAsync(skipSpec, new PagingFilter { Page = 1, PageSize = 10 }),
+                () => ctx.Countries.ToPagedListAsync(takeSpec, new PagingFilter { Page = 1, PageSize = 10 })),
+        ];
+
+        foreach (var entryPoint in pagingRejectionEntryPoints)
         {
-            var spec = new Specification<Country>();
-            spec.Query.OrderBy(c => c.Name).Take(5);
-            await repo.PagedListAsync(spec, new PagingFilter { Page = 1, PageSize = 10 });
-        });
+            await CheckInvalid<ArgumentException>(
+                $"invalid-skip-{entryPoint.Name}-empty",
+                entryPoint.SkipCall,
+                ex => ex.ParamName == "specification");
+            await CheckInvalid<ArgumentException>(
+                $"invalid-take-{entryPoint.Name}-empty",
+                entryPoint.TakeCall,
+                ex => ex.ParamName == "specification");
+        }
     }
 
     // 2. Seed rows: Alpha (0 cities) and Beta (1 city)
@@ -294,6 +321,7 @@ if (failed)
 Console.WriteLine("ALL CHECKS PASSED");
 return 0;
 
+public sealed record PagingRejectionEntryPoint(string Name, Func<Task> SkipCall, Func<Task> TakeCall);
 public record GroupRow(string Region, int Count);
 public record RegionRecord(string Region);
 
