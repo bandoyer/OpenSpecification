@@ -182,35 +182,30 @@ async Task VerifyNamedSubclassParityAndZeroAllocAsync()
         $"zero=[{string.Join(",", namedZeroFilter.Select(r => r.Code))}], two=[{string.Join(",", namedTwoFilters.Select(r => r.Code))}], all=[{string.Join(",", namedAllFilters.Select(r => r.Code))}]");
 
     // 1d. Zero T[1] OneOrMany<T>.GetValues allocation on first vs second Describe() and GetQuery()
-    // Warm up JIT and per-Type caches on throwaway instances first.
-    _ = new AllSingleClausesNamedSpec().Describe();
-    _ = SpecificationEvaluator.Default.GetQuery(db.Parents, new AllSingleClausesNoFilterNamedSpec());
-    _ = SpecificationEvaluator.Default.GetQuery(db.Parents, CreateExactAllSingleClausesNoFilter());
-    _ = new SingleResultOrderNamedSpec().Describe();
-    _ = SpecificationEvaluator.Default.GetQuery(db.Parents, new SingleResultOrderNamedSpec());
-
-    var entityDescribeDelta = MeasureFirstVsSecondDelta(10, () => new AllSingleClausesNamedSpec(), s => _ = s.Describe());
+    // Warm up past tiered-JIT promotion before measuring median per-instance deltas.
+    var entityDescribeDelta = MeasureMedianFirstVsSecondDelta(() => new AllSingleClausesNamedSpec(), s => _ = s.Describe());
     Check("named-entity-describe-zero-oneormany-t1-alloc",
         entityDescribeDelta == 0,
-        $"firstMinusSecondBytes={entityDescribeDelta}");
+        $"medianFirstMinusSecondBytes={entityDescribeDelta}");
 
-    // Compare named vs exact Specification<Parent> first-vs-second GetQuery delta so lazy Expression.Parameters
+    // Compare named vs exact Specification<Parent> median first-vs-second GetQuery delta so lazy Expression.Parameters
     // caching inside System.Linq.Expressions cancels out while any OneOrMany<T>.GetValues T[1] allocation shows up.
-    var namedEntityEvalDelta = MeasureFirstVsSecondDelta(10, () => new AllSingleClausesNoFilterNamedSpec(), s => _ = SpecificationEvaluator.Default.GetQuery(db.Parents, s));
-    var exactEntityEvalDelta = MeasureFirstVsSecondDelta(10, CreateExactAllSingleClausesNoFilter, s => _ = SpecificationEvaluator.Default.GetQuery(db.Parents, s));
+    var namedEntityEvalDelta = MeasureMedianFirstVsSecondDelta(() => new AllSingleClausesNoFilterNamedSpec(), s => _ = SpecificationEvaluator.Default.GetQuery(db.Parents, s));
+    var exactEntityEvalDelta = MeasureMedianFirstVsSecondDelta(CreateExactAllSingleClausesNoFilter, s => _ = SpecificationEvaluator.Default.GetQuery(db.Parents, s));
     Check("named-entity-getquery-zero-oneormany-t1-alloc",
         namedEntityEvalDelta == exactEntityEvalDelta,
-        $"namedDelta={namedEntityEvalDelta}, exactDelta={exactEntityEvalDelta}");
+        $"namedMedianDelta={namedEntityEvalDelta}, exactMedianDelta={exactEntityEvalDelta}");
 
-    var projDescribeDelta = MeasureFirstVsSecondDelta(10, () => new SingleResultOrderNamedSpec(), s => _ = s.Describe());
+    var projDescribeDelta = MeasureMedianFirstVsSecondDelta(() => new SingleResultOrderNamedSpec(), s => _ = s.Describe());
     Check("named-projection-describe-zero-oneormany-t1-alloc",
         projDescribeDelta == 0,
-        $"firstMinusSecondBytes={projDescribeDelta}");
+        $"medianFirstMinusSecondBytes={projDescribeDelta}");
 
-    var projEvalDelta = MeasureFirstVsSecondDelta(10, () => new SingleResultOrderNamedSpec(), s => _ = SpecificationEvaluator.Default.GetQuery(db.Parents, s));
+    var namedProjEvalDelta = MeasureMedianFirstVsSecondDelta(() => new SingleResultOrderNamedSpec(), s => _ = SpecificationEvaluator.Default.GetQuery(db.Parents, s));
+    var exactProjEvalDelta = MeasureMedianFirstVsSecondDelta(CreateExactSingleResultOrder, s => _ = SpecificationEvaluator.Default.GetQuery(db.Parents, s));
     Check("named-projection-getquery-zero-oneormany-t1-alloc",
-        projEvalDelta == 0,
-        $"firstMinusSecondBytes={projEvalDelta}");
+        namedProjEvalDelta == exactProjEvalDelta,
+        $"namedMedianDelta={namedProjEvalDelta}, exactMedianDelta={exactProjEvalDelta}");
 }
 
 static Specification<Parent> CreateExactAllSingleClausesNoFilter()
@@ -226,11 +221,28 @@ static Specification<Parent> CreateExactAllSingleClausesNoFilter()
     return spec;
 }
 
-long MeasureFirstVsSecondDelta<TSpec>(int iterations, Func<TSpec> factory, Action<TSpec> action)
+static Specification<Parent, string> CreateExactSingleResultOrder()
 {
-    long firstTotal = 0;
-    long secondTotal = 0;
-    for (var i = 0; i < iterations; i++)
+    var spec = new Specification<Parent, string>();
+    spec.Query
+        .Where(p => p.Code > 0)
+        .Select(p => p.Name)
+        .OrderBy(n => n);
+    return spec;
+}
+
+long MeasureMedianFirstVsSecondDelta<TSpec>(Func<TSpec> factory, Action<TSpec> action)
+{
+    for (var w = 0; w < 64; w++)
+    {
+        var warm = factory();
+        action(warm);
+        action(warm);
+    }
+
+    const int samples = 15;
+    var deltas = new long[samples];
+    for (var i = 0; i < samples; i++)
     {
         var spec = factory();
         var b0 = GC.GetAllocatedBytesForCurrentThread();
@@ -238,11 +250,11 @@ long MeasureFirstVsSecondDelta<TSpec>(int iterations, Func<TSpec> factory, Actio
         var b1 = GC.GetAllocatedBytesForCurrentThread();
         action(spec);
         var b2 = GC.GetAllocatedBytesForCurrentThread();
-        firstTotal += b1 - b0;
-        secondTotal += b2 - b1;
+        deltas[i] = (b1 - b0) - (b2 - b1);
     }
 
-    return firstTotal - secondTotal;
+    Array.Sort(deltas);
+    return deltas[samples / 2];
 }
 
 async Task VerifyLazyProbingAsync()
@@ -275,7 +287,7 @@ async Task VerifyReimplementationsAndFailurePathsAsync()
     var partial = new PartialReimplOrderOnlySpec();
     var efPartial = (await repo.ListAsync(partial)).Select(p => p.Code).ToArray();
     var memPartial = InMemorySpecificationEvaluator.Default.Evaluate(allRows.Where(p => !p.IsDeleted && p.TenantId == 1), partial).Select(p => p.Code).ToArray();
-    var partialWhereAllocDelta = MeasureFirstVsSecondDelta(10, () => new PartialReimplOrderOnlySpec(), s => _ = WhereEvaluator.Instance.GetQuery(db.Parents, s));
+    var partialWhereAllocDelta = MeasureMedianFirstVsSecondDelta(() => new PartialReimplOrderOnlySpec(), s => _ = WhereEvaluator.Instance.GetQuery(db.Parents, s));
     Check("partial-reimpl-order-honored-and-where-zero-alloc",
         efPartial.SequenceEqual([2, 1]) && memPartial.SequenceEqual([2, 1]) && partialWhereAllocDelta == 0,
         $"ef=[{string.Join(",", efPartial)}], mem=[{string.Join(",", memPartial)}], whereDelta={partialWhereAllocDelta}");

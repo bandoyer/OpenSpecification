@@ -112,12 +112,21 @@ public class NamedSubclassFastPathTests
     [Fact]
     public void NamedSubclass_FirstVsSecondDescribeCall_AllocatesZeroExtraBytes()
     {
-        _ = new AllSingleClausesEntitySpec().Describe();
-        _ = new AllSingleClausesProjectedSpec().Describe();
+        for (var w = 0; w < 64; w++)
+        {
+            var we = new AllSingleClausesEntitySpec();
+            _ = we.Describe();
+            _ = we.Describe();
 
-        long entityDelta = 0;
-        long projDelta = 0;
-        for (var i = 0; i < 10; i++)
+            var wp = new AllSingleClausesProjectedSpec();
+            _ = wp.Describe();
+            _ = wp.Describe();
+        }
+
+        const int samples = 15;
+        var entityDeltas = new long[samples];
+        var projDeltas = new long[samples];
+        for (var i = 0; i < samples; i++)
         {
             var e = new AllSingleClausesEntitySpec();
             var b0 = GC.GetAllocatedBytesForCurrentThread();
@@ -125,7 +134,7 @@ public class NamedSubclassFastPathTests
             var b1 = GC.GetAllocatedBytesForCurrentThread();
             _ = e.Describe();
             var b2 = GC.GetAllocatedBytesForCurrentThread();
-            entityDelta += (b1 - b0) - (b2 - b1);
+            entityDeltas[i] = (b1 - b0) - (b2 - b1);
 
             var p = new AllSingleClausesProjectedSpec();
             var p0 = GC.GetAllocatedBytesForCurrentThread();
@@ -133,11 +142,13 @@ public class NamedSubclassFastPathTests
             var p1 = GC.GetAllocatedBytesForCurrentThread();
             _ = p.Describe();
             var p2 = GC.GetAllocatedBytesForCurrentThread();
-            projDelta += (p1 - p0) - (p2 - p1);
+            projDeltas[i] = (p1 - p0) - (p2 - p1);
         }
 
-        entityDelta.Should().Be(0);
-        projDelta.Should().Be(0);
+        Array.Sort(entityDeltas);
+        Array.Sort(projDeltas);
+        entityDeltas[samples / 2].Should().Be(0);
+        projDeltas[samples / 2].Should().Be(0);
     }
 
     private sealed class LazyUnusedGettersSpec : Specification<Customer>, ISpecification<Customer>
