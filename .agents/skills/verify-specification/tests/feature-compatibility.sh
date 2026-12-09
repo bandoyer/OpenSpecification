@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 # Compile-checks every verify-specification feature driver listed in feature-drivers.tsv against
 # HEAD and any declared historical baselines, and fails if any */efcore or */inmemory driver folder
-# is missing from the manifest. Runs automatically via tests/check.sh. Needs a .NET SDK, no SQL Server.
-# Usage: feature-compatibility.sh [--driver <name>] [--manifest <file>] [--source-dir <dir>] [--helper <verify>]
+# is missing from the manifest. When SPECIFICATION_TEST_SQL_SERVER is set, any manifest driver whose
+# paths differ from the merge base with --base (default: origin/main, else origin/HEAD, else main)
+# or carry working-tree edits is also executed via `verify run` on net10.0 and net11.0, failing on
+# any non-zero exit. Runs automatically via tests/check.sh.
+# Usage: feature-compatibility.sh [--driver <name>] [--base <ref>] [--manifest <file>] [--source-dir <dir>] [--helper <verify>]
 set -uo pipefail
 
 HERE=$(cd "$(dirname "$(realpath "${BASH_SOURCE[0]}")")" && pwd)
@@ -11,15 +14,17 @@ V="$SKILL_DIR/bin/verify"
 MANIFEST="$HERE/feature-drivers.tsv"
 SOURCE_DIR="$SKILL_DIR"
 FILTER_DRIVER=""
+BASE_REF=""
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --driver) [[ $# -ge 2 ]] || { echo "error: --driver requires a name" >&2; exit 2; }; FILTER_DRIVER=$2; shift 2 ;;
+        --base) [[ $# -ge 2 ]] || { echo "error: --base requires a git ref" >&2; exit 2; }; BASE_REF=$2; shift 2 ;;
         --manifest) [[ $# -ge 2 ]] || { echo "error: --manifest requires a path" >&2; exit 2; }; MANIFEST=$2; shift 2 ;;
         --source-dir) [[ $# -ge 2 ]] || { echo "error: --source-dir requires a path" >&2; exit 2; }; SOURCE_DIR=$2; shift 2 ;;
         --helper) [[ $# -ge 2 ]] || { echo "error: --helper requires a path" >&2; exit 2; }; V=$2; shift 2 ;;
         -h|--help)
-            echo "Usage: feature-compatibility.sh [--driver <name>] [--manifest <file>] [--source-dir <dir>] [--helper <verify>]"
+            echo "Usage: feature-compatibility.sh [--driver <name>] [--base <ref>] [--manifest <file>] [--source-dir <dir>] [--helper <verify>]"
             exit 0
             ;;
         *)
@@ -32,6 +37,29 @@ done
 
 [[ -f $MANIFEST ]] || { echo "FAIL: manifest not found: $MANIFEST" >&2; exit 1; }
 [[ -d $SOURCE_DIR ]] || { echo "FAIL: source dir not found: $SOURCE_DIR" >&2; exit 1; }
+
+REPO_ROOT=""
+SKILL_REL=""
+MERGE_BASE=""
+if REPO_ROOT=$(git -C "$SOURCE_DIR" rev-parse --show-toplevel 2>/dev/null); then
+    SKILL_REL=$(realpath --relative-to="$REPO_ROOT" "$SOURCE_DIR")
+    if [[ $SKILL_REL == ..* ]]; then
+        SKILL_REL=""
+    fi
+fi
+
+if [[ -n $BASE_REF ]]; then
+    [[ -n $REPO_ROOT && -n $SKILL_REL ]] \
+        || { echo "error: --base requires $SOURCE_DIR to be inside a git checkout" >&2; exit 2; }
+    MERGE_BASE=$(git -C "$REPO_ROOT" merge-base "$BASE_REF" HEAD 2>/dev/null) \
+        || { echo "error: cannot resolve merge base for --base $BASE_REF" >&2; exit 2; }
+elif [[ -n $REPO_ROOT && -n $SKILL_REL ]]; then
+    for candidate in origin/main origin/HEAD main; do
+        if MERGE_BASE=$(git -C "$REPO_ROOT" merge-base "$candidate" HEAD 2>/dev/null); then
+            break
+        fi
+    done
+fi
 
 SCRATCH=$(mktemp -d /tmp/verify-specification-compat.XXXXXX)
 export VERIFY_SPECIFICATION_SCRATCH=$SCRATCH
@@ -72,12 +100,17 @@ if [[ -z $FILTER_DRIVER ]]; then
     fi
 fi
 
+PREPARED_TREE=""
 ensure_tree() {
-    local ref=$1
+    local ref=$1 out
     if [[ -z ${TREE_CACHE["$ref"]+x} ]]; then
-        TREE_CACHE["$ref"]=$("$V" tree "$ref") || return 1
+        if ! out=$("$V" tree "$ref" 2>&1); then
+            PREPARED_TREE=$out
+            return 1
+        fi
+        TREE_CACHE["$ref"]=$out
     fi
-    printf '%s\n' "${TREE_CACHE["$ref"]}"
+    PREPARED_TREE=${TREE_CACHE["$ref"]}
 }
 
 add_packages() {
@@ -91,28 +124,131 @@ add_packages() {
     done
 }
 
-# Reuse one consumer directory per (ref, mode, packages) to avoid redundant restores.
+# Reuse one consumer directory per (ref, mode, packages, framework) to avoid redundant restores.
 declare -A CONSUMER_CACHE=()
 declare -A TEMPLATE_SNAPSHOT=()
+PREPARED_CONSUMER=""
+PREPARED_SNAP=""
 
 prepare_consumer() {
-    local ref=$1 mode=$2 packages=$3 key tree c snap
-    key="${ref}|${mode}|${packages}"
+    local ref=$1 mode=$2 packages=$3 fw=${4:-net11.0} key tree c snap safe_name
+    key="${ref}|${mode}|${packages}|${fw}"
     if [[ -z ${CONSUMER_CACHE["$key"]+x} ]]; then
-        tree=$(ensure_tree "$ref") || return 1
-        local safe_name
+        if ! ensure_tree "$ref"; then
+            PREPARED_CONSUMER=$PREPARED_TREE
+            return 1
+        fi
+        tree=$PREPARED_TREE
         safe_name=$(printf '%s' "$key" | tr -c 'A-Za-z0-9._-' '-')
-        c=$("$V" efcore-consumer "$tree" "compat-$safe_name") || return 1
+        if ! c=$("$V" efcore-consumer --framework "$fw" "$tree" "compat-$safe_name" 2>&1); then
+            PREPARED_CONSUMER=$c
+            return 1
+        fi
         add_packages "$c/Consumer.csproj" "$packages"
         snap="$SCRATCH/snap-$safe_name"
-        mkdir -p "$snap"
-        cp "$c"/*.cs "$snap/"
+        if [[ ! -d $snap ]]; then
+            mkdir -p "$snap"
+            cp "$c"/*.cs "$snap/"
+        fi
         CONSUMER_CACHE["$key"]=$c
         TEMPLATE_SNAPSHOT["$key"]=$snap
-    else
-        c=${CONSUMER_CACHE["$key"]}
     fi
-    printf '%s\n' "$c"
+    PREPARED_CONSUMER=${CONSUMER_CACHE["$key"]}
+    PREPARED_SNAP=${TEMPLATE_SNAPSHOT["$key"]}
+}
+
+driver_paths_changed() {
+    local paths_csv=$1 p repo_path
+    [[ -n $MERGE_BASE && -n $SKILL_REL ]] || return 1
+    local -a dpaths=()
+    IFS=',' read -ra dpaths <<<"$paths_csv"
+    for p in "${dpaths[@]}"; do
+        repo_path="$SKILL_REL/$p"
+        if [[ -n $(git -C "$REPO_ROOT" diff --name-only "$MERGE_BASE" -- "$repo_path" 2>/dev/null) ]] \
+            || [[ -n $(git -C "$REPO_ROOT" ls-files --others --exclude-standard -- "$repo_path" 2>/dev/null) ]]; then
+            return 0
+        fi
+    done
+    return 1
+}
+
+LAST_BUILT_CONSUMER=""
+build_driver() {
+    local label=$1 ref=$2 mode=$3 paths_csv=$4 packages=$5 fw=$6
+    local c snap p src out bad_probes bad_cs_warns diag copy_ok=1
+    local -a dpaths=() sources=()
+    LAST_BUILT_CONSUMER=""
+
+    if ! prepare_consumer "$ref" "$mode" "$packages" "$fw"; then
+        fail "$label: consumer setup failed: ${PREPARED_CONSUMER//$'\n'/ | }"
+        return 1
+    fi
+    c=$PREPARED_CONSUMER
+    snap=$PREPARED_SNAP
+
+    # The consumer's code goes through `verify replace-sources`: replace mode takes the listed paths alone, and
+    # overlay mode takes them beside the template's files from the snapshot.
+    if [[ $mode == overlay ]]; then
+        sources+=("$snap"/*.cs)
+    fi
+    IFS=',' read -ra dpaths <<<"$paths_csv"
+    for p in "${dpaths[@]}"; do
+        src="$SOURCE_DIR/$p"
+        if [[ -d $src ]]; then
+            sources+=("$src"/*.cs)
+        elif [[ -f $src ]]; then
+            sources+=("$src")
+        else
+            fail "$label: missing path $src"
+            copy_ok=0
+        fi
+    done
+    [[ $copy_ok -eq 1 ]] || return 1
+
+    if ! out=$("$V" replace-sources "$c" "${sources[@]}" 2>&1); then
+        fail "$label: replace-sources failed: ${out//$'\n'/ | }"
+        return 1
+    fi
+
+    if out=$("$V" build "$c" 2>&1); then
+        bad_probes=$(grep '^probe ' <<<"$out" | grep -vE '^probe [^ ]+ \([^)]+\): got (.*); an annotated provider gives \1$' || true)
+        bad_cs_warns=$(grep -E '^warning .*: CS[0-9]+' <<<"$out" | grep -v 'Probes\.cs:' || true)
+        if [[ -n $bad_probes ]]; then
+            fail "$label: probe mismatch: $bad_probes"
+            return 1
+        elif [[ -n $bad_cs_warns ]]; then
+            fail "$label: unexpected C# warnings: $bad_cs_warns"
+            return 1
+        fi
+        LAST_BUILT_CONSUMER=$c
+        return 0
+    else
+        diag=$(grep -E 'error [A-Z]+[0-9]+:|build: exit' <<<"$out" | head -5)
+        fail "$label: build failed: ${diag//$'\n'/ | }"
+        return 1
+    fi
+}
+
+run_changed_driver() {
+    local name=$1 mode=$2 paths_csv=$3 packages=$4 fw=$5 consumer=${6:-}
+    local run_label="$name on HEAD ($mode, run $fw)" out diag
+
+    if [[ -z $consumer ]]; then
+        if ! build_driver "$run_label" HEAD "$mode" "$paths_csv" "$packages" "$fw"; then
+            return 1
+        fi
+        consumer=$LAST_BUILT_CONSUMER
+    fi
+
+    if out=$("$V" run "$consumer" 2>&1); then
+        pass "$run_label"
+        return 0
+    else
+        diag=$(grep -E '^FAIL |^FAILED|^Unhandled|Exception|run: exit' <<<"$out" | head -5 || true)
+        [[ -n $diag ]] || diag=$(tail -n 5 <<<"$out")
+        fail "$run_label: ${diag//$'\n'/ | }"
+        return 1
+    fi
 }
 
 for row in "${ROWS[@]}"; do
@@ -121,56 +257,19 @@ for row in "${ROWS[@]}"; do
         continue
     fi
 
-    IFS=',' read -ra path_list <<<"$paths"
     IFS=',' read -ra ref_list <<<"$baselines"
 
     for ref in "${ref_list[@]}"; do
         case_label="$name on $ref ($mode)"
         checked=$((checked + 1))
 
-        if ! c=$(prepare_consumer "$ref" "$mode" "$packages" 2>&1); then
-            fail "$case_label: consumer setup failed: $c"
-            continue
-        fi
-
-        # The consumer's code goes through `verify replace-sources`: replace mode takes the listed paths alone, and
-        # overlay mode takes them beside the template's files from the snapshot.
-        sources=()
-        if [[ $mode == overlay ]]; then
-            # prepare_consumer runs in a subshell, so its caches don't reach here; the snapshot's path is fixed.
-            sources+=("$SCRATCH/snap-$(printf '%s' "${ref}|${mode}|${packages}" | tr -c 'A-Za-z0-9._-' '-')"/*.cs)
-        fi
-        copy_ok=1
-        for p in "${path_list[@]}"; do
-            src="$SOURCE_DIR/$p"
-            if [[ -d $src ]]; then
-                sources+=("$src"/*.cs)
-            elif [[ -f $src ]]; then
-                sources+=("$src")
-            else
-                fail "$case_label: missing path $src"
-                copy_ok=0
+        if build_driver "$case_label" "$ref" "$mode" "$paths" "$packages" net11.0; then
+            head_consumer=$LAST_BUILT_CONSUMER
+            pass "$case_label"
+            if [[ $ref == HEAD && -n ${SPECIFICATION_TEST_SQL_SERVER:-} ]] && driver_paths_changed "$paths"; then
+                run_changed_driver "$name" "$mode" "$paths" "$packages" net10.0 "" || true
+                run_changed_driver "$name" "$mode" "$paths" "$packages" net11.0 "$head_consumer" || true
             fi
-        done
-        [[ $copy_ok -eq 1 ]] || continue
-        if ! out=$("$V" replace-sources "$c" "${sources[@]}" 2>&1); then
-            fail "$case_label: replace-sources failed: ${out//$'\n'/ | }"
-            continue
-        fi
-
-        if out=$("$V" build "$c" 2>&1); then
-            bad_probes=$(grep '^probe ' <<<"$out" | grep -vE '^probe [^ ]+ \([^)]+\): got (.*); an annotated provider gives \1$' || true)
-            bad_cs_warns=$(grep -E '^warning .*: CS[0-9]+' <<<"$out" | grep -v 'Probes\.cs:' || true)
-            if [[ -n $bad_probes ]]; then
-                fail "$case_label: probe mismatch: $bad_probes"
-            elif [[ -n $bad_cs_warns ]]; then
-                fail "$case_label: unexpected C# warnings: $bad_cs_warns"
-            else
-                pass "$case_label"
-            fi
-        else
-            diag=$(grep -E 'error [A-Z]+[0-9]+:|build: exit' <<<"$out" | head -5)
-            fail "$case_label: build failed: $diag"
         fi
     done
 done
