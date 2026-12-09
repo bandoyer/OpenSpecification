@@ -20,7 +20,7 @@ public sealed class LegacyRepo(CheckContext context) : RepositoryBase<DeclItem>(
         => base.ApplySpecification(specification);
 }
 
-public sealed class LegacyFactoryRepo(IDbContextFactory<CheckContext> factory) : ContextFactoryRepositoryBaseOfT<DeclItem, CheckContext>(factory)
+public sealed class LegacyFactoryRepo(IDbContextFactory<CheckContext> factory) : ContextFactoryRepositoryBase<DeclItem, CheckContext>(factory)
 {
     protected override IQueryable<DeclItem> ApplySpecification(ISpecification<DeclItem> specification, CheckContext dbContext, bool evaluateCriteriaOnly = false) // LEGACY_APPLYSPEC_BOOL_FACTORY
         => base.ApplySpecification(specification, dbContext);

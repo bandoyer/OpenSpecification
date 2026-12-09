@@ -1,5 +1,5 @@
 // Self-checking EF Core SQL Server driver for #180: PagedQuery.ToPagedResultAsync zero-count short-circuit.
-// Verifies RepositoryBase<T>.PagedListAsync, ContextFactoryRepositoryBaseOfT.PagedListAsync, and
+// Verifies RepositoryBase<T>.PagedListAsync, ContextFactoryRepositoryBase.PagedListAsync, and
 // DbSetExtensions.ToPagedListAsync across entity, Select, SelectMany, Distinct (including positional records),
 // and GroupBy+Having specifications, plus READ COMMITTED concurrent-insert consistency, count == 1 control,
 // and eager invalid-specification rejection (0 SQL) on empty tables.
@@ -350,7 +350,7 @@ public sealed class ZeroCountContext(DbContextOptions<ZeroCountContext> options)
 public sealed class CountryRepository(ZeroCountContext dbContext) : RepositoryBase<Country>(dbContext);
 
 public sealed class FactoryCountryRepository(IDbContextFactory<ZeroCountContext> factory)
-    : ContextFactoryRepositoryBaseOfT<Country, ZeroCountContext>(factory);
+    : ContextFactoryRepositoryBase<Country, ZeroCountContext>(factory);
 
 public sealed class ZeroCountContextFactory(DbContextOptions<ZeroCountContext> options) : IDbContextFactory<ZeroCountContext>
 {

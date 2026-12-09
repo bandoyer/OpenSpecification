@@ -45,7 +45,7 @@ public class Repository_UpdateTrackingTests(TestFactory factory) : IntegrationTe
     }
 
     private sealed class FactoryCompanyRepository(IDbContextFactory<TestDbContext> contextFactory)
-        : ContextFactoryRepositoryBaseOfT<Company, TestDbContext>(contextFactory);
+        : ContextFactoryRepositoryBase<Company, TestDbContext>(contextFactory);
 
     private (TestDbContext Context, SqlCaptureInterceptor Interceptor) CreateCapturedContext()
     {
@@ -438,7 +438,7 @@ public class Repository_UpdateTrackingTests(TestFactory factory) : IntegrationTe
     private sealed class InMemoryItemRepository(InMemoryUpdateDbContext context) : RepositoryBase<InMemoryItem>(context);
 
     private sealed class InMemoryItemFactoryRepository(IDbContextFactory<InMemoryUpdateDbContext> contextFactory)
-        : ContextFactoryRepositoryBaseOfT<InMemoryItem, InMemoryUpdateDbContext>(contextFactory);
+        : ContextFactoryRepositoryBase<InMemoryItem, InMemoryUpdateDbContext>(contextFactory);
 
     private sealed class InMemoryContextFactory(DbContextOptions<InMemoryUpdateDbContext> options)
         : IDbContextFactory<InMemoryUpdateDbContext>
@@ -515,7 +515,7 @@ public class Repository_UpdateTrackingTests(TestFactory factory) : IntegrationTe
     private sealed class BoundaryDepotRepository(BoundaryDbContext context) : RepositoryBase<BoundaryDepot>(context);
 
     private sealed class BoundaryDepotFactoryRepository(IDbContextFactory<BoundaryDbContext> contextFactory)
-        : ContextFactoryRepositoryBaseOfT<BoundaryDepot, BoundaryDbContext>(contextFactory);
+        : ContextFactoryRepositoryBase<BoundaryDepot, BoundaryDbContext>(contextFactory);
 
     private sealed class BoundaryContextFactory(DbContextOptions<BoundaryDbContext> options)
         : IDbContextFactory<BoundaryDbContext>
@@ -618,7 +618,7 @@ public class Repository_UpdateTrackingTests(TestFactory factory) : IntegrationTe
     }
 
     private sealed class FactoryCountryRepository(IDbContextFactory<TestDbContext> contextFactory)
-        : ContextFactoryRepositoryBaseOfT<Country, TestDbContext>(contextFactory);
+        : ContextFactoryRepositoryBase<Country, TestDbContext>(contextFactory);
 
     [Fact]
     public async Task RepositoryBase_UpdateRangeAsync_TrackedSharedPrincipalThresholdTwo_DetectsPrincipalOnceDuringStaging()

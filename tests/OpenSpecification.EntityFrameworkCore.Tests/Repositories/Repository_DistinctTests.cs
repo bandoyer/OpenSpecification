@@ -258,10 +258,10 @@ public class Repository_DistinctTests(TestFactory factory) : IntegrationTest(fac
     }
 
     private sealed class CountryFactoryRepository(IDbContextFactory<TestDbContext> dbContextFactory)
-        : ContextFactoryRepositoryBaseOfT<Country, TestDbContext>(dbContextFactory);
+        : ContextFactoryRepositoryBase<Country, TestDbContext>(dbContextFactory);
 
     private sealed class CompanyFactoryRepository(IDbContextFactory<TestDbContext> dbContextFactory)
-        : ContextFactoryRepositoryBaseOfT<Company, TestDbContext>(dbContextFactory);
+        : ContextFactoryRepositoryBase<Company, TestDbContext>(dbContextFactory);
 
     private sealed class DPrefixCountryRepository(TestDbContext context) : RepositoryBase<Country>(context)
     {

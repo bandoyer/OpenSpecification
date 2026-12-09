@@ -7,7 +7,7 @@ Since #182, post-projection `Skip` and `Take` on `IProjectedSpecificationBuilder
 Case definitions and the full entry-point conflict/paging matrices live in `post-projection-paging-and-guards/efcore/PostProjectionPagingDriver.cs`:
 
 - Stage isolation between post-projection `ResultSkip`/`ResultTake` and entity `Skip`/`Take` (including conditional post-projection `OrderBy(..., false).Take(n)`, entity `OrderBy` + post-projection `Take(n)`, and hand-written `ISpecification<T, TResult>`).
-- Builder duplicate guards (`DuplicateSkipException`/`DuplicateTakeException`) and evaluation conflict matrix (`NotSupportedException` with 0 SQL and 0 source enumerations across every List, Count, Any, and Paged entry point for EF Core `RepositoryBase<T>`, `DbSetExtensions`, `ContextFactoryRepositoryBaseOfT`, in-memory `Evaluate`/`EvaluatePaged`, and `InMemoryRepository<T>`).
+- Builder duplicate guards (`DuplicateSkipException`/`DuplicateTakeException`) and evaluation conflict matrix (`NotSupportedException` with 0 SQL and 0 source enumerations across every List, Count, Any, and Paged entry point for EF Core `RepositoryBase<T>`, `DbSetExtensions`, `ContextFactoryRepositoryBase`, in-memory `Evaluate`/`EvaluatePaged`, and `InMemoryRepository<T>`).
 - Paged query rejection of `ResultSkip > 0` and `ResultTake >= 0` (`ArgumentException` with 0 SQL and 0 enumerations across all paged entry points, while `ResultSkip(0)` succeeds).
 - Atomic negative `Skip`/`Take` `ArgumentOutOfRangeException` guards and `condition: false` no-op/stripping across entity, projected, and grouped builders.
 - `WithProjectionOf` null guards, isolated `ResultSkip`/`ResultTake` and duplicate-guard copying, and conflict fail-fast.

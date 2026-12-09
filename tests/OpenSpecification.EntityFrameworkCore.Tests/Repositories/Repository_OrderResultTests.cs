@@ -20,10 +20,10 @@ public class Repository_OrderResultTests(TestFactory factory) : IntegrationTest(
     }
 
     private sealed class StoreFactoryRepository(IDbContextFactory<TestDbContext> factory)
-        : ContextFactoryRepositoryBaseOfT<Store, TestDbContext>(factory);
+        : ContextFactoryRepositoryBase<Store, TestDbContext>(factory);
 
     private sealed class CompanyFactoryRepository(IDbContextFactory<TestDbContext> factory)
-        : ContextFactoryRepositoryBaseOfT<Company, TestDbContext>(factory);
+        : ContextFactoryRepositoryBase<Company, TestDbContext>(factory);
 
     [Fact]
     public async Task SelectAndSelectDistinct_ProjectedOrderByAndPaging_ProduceDeterministicResultsAcrossSurfaces()

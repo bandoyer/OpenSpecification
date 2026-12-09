@@ -1,6 +1,6 @@
 // The EF Core provider's consumer. It seeds a database of its own on SQL Server, then enumerates AsAsyncEnumerable
-// through RepositoryBase<T> and through ContextFactoryRepositoryBaseOfT, whose factory counts the contexts it makes and
-// how many of them are disposed. It also reads single results through ContextFactoryRepositoryBaseOfT. Then it queries a
+// through RepositoryBase<T> and through ContextFactoryRepositoryBase, whose factory counts the contexts it makes and
+// how many of them are disposed. It also reads single results through ContextFactoryRepositoryBase. Then it queries a
 // shop through the DbSet extensions (Shop.cs), and streams a projection through both repositories and the DbSet
 // (Projected.cs). It prints one "label: result" line per query, and drops the database.
 // `verify run` runs it. The output holds no ids or paths, so two trees' outputs compare with diff.
@@ -216,5 +216,10 @@ public sealed class CountingFactory(DbContextOptions<AtlasContext> options) : ID
 
 public sealed class CountryRepository(AtlasContext context) : RepositoryBase<Country>(context);
 
+#if HAS_CONTEXT_FACTORY_REPO_BASE_OF_T
 public sealed class FactoryCountryRepository(IDbContextFactory<AtlasContext> factory)
     : ContextFactoryRepositoryBaseOfT<Country, AtlasContext>(factory);
+#else
+public sealed class FactoryCountryRepository(IDbContextFactory<AtlasContext> factory)
+    : ContextFactoryRepositoryBase<Country, AtlasContext>(factory);
+#endif

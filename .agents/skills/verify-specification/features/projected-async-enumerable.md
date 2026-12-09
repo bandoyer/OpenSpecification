@@ -1,6 +1,6 @@
 # Projected AsAsyncEnumerable
 
-A developer streams the results of a projection specification, a `Specification<T, TResult>` with a `Select`, with `AsAsyncEnumerable` and `await foreach`. In the EF Core provider the call works through `IReadRepositoryBase<T>` over `RepositoryBase<T>` and over `ContextFactoryRepositoryBaseOfT`, and on a `DbSet<T>`, and returns `IAsyncEnumerable<TResult>`. #16 added the overload. Before it, the same call bound to the entity overload, ignored the `Select`, and returned the entities.
+A developer streams the results of a projection specification, a `Specification<T, TResult>` with a `Select`, with `AsAsyncEnumerable` and `await foreach`. In the EF Core provider the call works through `IReadRepositoryBase<T>` over `RepositoryBase<T>` and over `ContextFactoryRepositoryBase`, and on a `DbSet<T>`, and returns `IAsyncEnumerable<TResult>`. #16 added the overload. Before it, the same call bound to the entity overload, ignored the `Select`, and returned the entities.
 
 ## Sub-features
 
@@ -11,7 +11,7 @@ The EF Core consumer streams `CountryNames`, the countries starting with A, orde
 - `projected-repository`, `projected-repository-typed`, `projected-repository-cancel`: through `IReadRepositoryBase<Country>` over `RepositoryBase<T>`, every row, then every row read with `await foreach (string name in ...)`, then a `WithCancellation` token cancelled after the first row.
 - `projected-repository-post-processing`: a `PostProcessingAction` that drops every name, which the stream ignores. The line ends with what `ListAsync` returns for the same specification.
 - `projected-repository-no-select`, `projected-repository-null`: a `Specification<Country, string>` with no `Select`, and `AsAsyncEnumerable<string>(null!)`.
-- `projected-factory`, `projected-factory-break`, `projected-factory-cancel`, `projected-factory-twice`, `projected-factory-unenumerated`: through `IReadRepositoryBase<Country>` over `ContextFactoryRepositoryBaseOfT`, every row, a `break` after the first row, a cancel after the first row, two passes over one returned sequence with ` | ` between them, and a sequence never enumerated.
+- `projected-factory`, `projected-factory-break`, `projected-factory-cancel`, `projected-factory-twice`, `projected-factory-unenumerated`: through `IReadRepositoryBase<Country>` over `ContextFactoryRepositoryBase`, every row, a `break` after the first row, a cancel after the first row, two passes over one returned sequence with ` | ` between them, and a sequence never enumerated.
 - `projected-factory-post-processing`, `projected-factory-no-select`, `projected-factory-null`: the same three cases as the repository's.
 - `projected-dbset`, `projected-dbset-cancel`, `projected-dbset-post-processing`, `projected-dbset-no-select`, `projected-dbset-null`: through `db.Countries.AsAsyncEnumerable`, the same cases, with `AsAsyncEnumerable<Country, string>(null!)` for the null.
 

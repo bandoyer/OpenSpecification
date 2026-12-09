@@ -18,7 +18,7 @@ public sealed class CheckContext(DbContextOptions<CheckContext> options) : DbCon
 
 public sealed class ScopedRepo(CheckContext context) : RepositoryBase<Country>(context);
 
-public sealed class FactoryRepo(IDbContextFactory<CheckContext> factory) : ContextFactoryRepositoryBaseOfT<Country, CheckContext>(factory);
+public sealed class FactoryRepo(IDbContextFactory<CheckContext> factory) : ContextFactoryRepositoryBase<Country, CheckContext>(factory);
 
 public interface IRepository<T> : IRepositoryBase<T>, IUnitOfWork where T : class;
 

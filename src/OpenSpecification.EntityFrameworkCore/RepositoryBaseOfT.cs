@@ -432,6 +432,7 @@ public abstract class RepositoryBase<T> : IRepositoryBase<T>, IUnitOfWork where 
     /// <typeparam name="TResult">The type of the value returned by the projection.</typeparam>
     /// <param name="specification">The encapsulated query logic.</param>
     /// <returns>The filtered projected entities as an <see cref="IQueryable{T}"/>.</returns>
+    /// <exception cref="ArgumentNullException">If <paramref name="specification"/> is <see langword="null"/>.</exception>
     /// <remarks>
     /// Delegates directly to <see cref="ISpecificationEvaluator.GetQuery{T, TResult}(IQueryable{T}, ISpecification{T, TResult})"/>
     /// rather than calling the entity <see cref="ApplySpecification(ISpecification{T}, SpecificationEvaluationStage)"/> overload.
@@ -440,6 +441,7 @@ public abstract class RepositoryBase<T> : IRepositoryBase<T>, IUnitOfWork where 
     /// </remarks>
     protected virtual IQueryable<TResult> ApplySpecification<TResult>(ISpecification<T, TResult> specification)
     {
+        ArgumentNullException.ThrowIfNull(specification);
         return SpecificationEvaluator.GetQuery(DbContext.Set<T>().AsQueryable(), specification);
     }
 }

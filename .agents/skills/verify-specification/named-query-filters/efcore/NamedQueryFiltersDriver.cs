@@ -398,7 +398,7 @@ sealed class SimpleContextFactory(DbContextOptions<NamedFiltersContext> options)
 }
 
 sealed class TenantItemFactoryRepo(IDbContextFactory<NamedFiltersContext> factory)
-    : ContextFactoryRepositoryBaseOfT<TenantItem, NamedFiltersContext>(factory);
+    : ContextFactoryRepositoryBase<TenantItem, NamedFiltersContext>(factory);
 
 class PlainCustomSpec : ISpecification<TenantItem>
 {

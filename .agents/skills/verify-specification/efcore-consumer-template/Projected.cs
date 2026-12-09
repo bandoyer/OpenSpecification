@@ -1,5 +1,5 @@
 // The EF Core consumer's projection streams (#16). Its lines stream a Specification<Country, string> with
-// AsAsyncEnumerable through IReadRepositoryBase<Country>, over RepositoryBase<T> and over ContextFactoryRepositoryBaseOfT,
+// AsAsyncEnumerable through IReadRepositoryBase<Country>, over RepositoryBase<T> and over ContextFactoryRepositoryBase,
 // and through the DbSet extension. Each call is written with var, so it also builds against a tree from before #16,
 // where it binds to the entity overload. Each read ends with the element type the call returned, (String) or (Country),
 // so a diff of the two trees shows which overload each call bound to. The PROJECTED_ASYNC_ENUMERABLE lines need #16's

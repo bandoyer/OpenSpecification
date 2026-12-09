@@ -59,7 +59,7 @@ public class Repository_NamedQueryFiltersTests(TestFactory factory) : Integratio
             }
             streamed.Should().Equal("T1-A1", "T1-A2", "T1-A3", "T1-D1", "T1-D2");
 
-            // Multi-page PagedListAsync & ContextFactoryRepositoryBaseOfT & DbSetExtensions
+            // Multi-page PagedListAsync & ContextFactoryRepositoryBase & DbSetExtensions
             var p1 = await repo.PagedListAsync(softDeleteSpec, new PagingFilter { Page = 1, PageSize = 2 });
             var p2 = await repo.PagedListAsync(softDeleteSpec, new PagingFilter { Page = 2, PageSize = 2 });
             var p3 = await repo.PagedListAsync(softDeleteSpec, new PagingFilter { Page = 3, PageSize = 2 });
@@ -221,7 +221,7 @@ public class Repository_NamedQueryFiltersTests(TestFactory factory) : Integratio
     }
 
     private sealed class TenantItemFactoryRepository(IDbContextFactory<NamedFiltersDbContext> dbContextFactory)
-        : ContextFactoryRepositoryBaseOfT<TenantItem, NamedFiltersDbContext>(dbContextFactory);
+        : ContextFactoryRepositoryBase<TenantItem, NamedFiltersDbContext>(dbContextFactory);
 
     private sealed class CustomNamedFiltersSpec(IEnumerable<string> keys) : ISpecification<TenantItem>
     {

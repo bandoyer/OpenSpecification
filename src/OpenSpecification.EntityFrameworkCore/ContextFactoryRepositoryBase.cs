@@ -14,29 +14,49 @@ namespace OpenSpecification.EntityFrameworkCore;
 /// </summary>
 /// <typeparam name="TEntity">The type of entity being operated on by this repository.</typeparam>
 /// <typeparam name="TContext">The <see cref="DbContext"/> the factory creates.</typeparam>
-public abstract class ContextFactoryRepositoryBaseOfT<TEntity, TContext> : IRepositoryBase<TEntity>
+public abstract class ContextFactoryRepositoryBase<TEntity, TContext> : IRepositoryBase<TEntity>
   where TEntity : class
   where TContext : DbContext
 {
-    private readonly IDbContextFactory<TContext> _dbContextFactory;
-    private readonly ISpecificationEvaluator _specificationEvaluator;
+    /// <summary>
+    /// Gets the <see cref="IDbContextFactory{TContext}"/> used to create a <typeparamref name="TContext"/> per operation.
+    /// </summary>
+    protected IDbContextFactory<TContext> DbContextFactory { get; }
 
-    public ContextFactoryRepositoryBaseOfT(IDbContextFactory<TContext> dbContextFactory)
-      : this(dbContextFactory, SpecificationEvaluator.Default)
+    /// <summary>
+    /// Gets the <see cref="ISpecificationEvaluator"/> used to evaluate specifications against the database.
+    /// </summary>
+    protected ISpecificationEvaluator SpecificationEvaluator { get; }
+
+    /// <summary>
+    /// Initializes a new instance using <see cref="EntityFrameworkCore.SpecificationEvaluator.Default"/>.
+    /// </summary>
+    /// <param name="dbContextFactory">The factory used to create a <typeparamref name="TContext"/> per call.</param>
+    /// <exception cref="ArgumentNullException">If <paramref name="dbContextFactory"/> is <see langword="null"/>.</exception>
+    public ContextFactoryRepositoryBase(IDbContextFactory<TContext> dbContextFactory)
+      : this(dbContextFactory, EntityFrameworkCore.SpecificationEvaluator.Default)
     {
     }
 
-    public ContextFactoryRepositoryBaseOfT(IDbContextFactory<TContext> dbContextFactory,
+    /// <summary>
+    /// Initializes a new instance with the given <paramref name="dbContextFactory"/> and <paramref name="specificationEvaluator"/>.
+    /// </summary>
+    /// <param name="dbContextFactory">The factory used to create a <typeparamref name="TContext"/> per call.</param>
+    /// <param name="specificationEvaluator">The evaluator used to apply specifications to queries.</param>
+    /// <exception cref="ArgumentNullException">If <paramref name="dbContextFactory"/> or <paramref name="specificationEvaluator"/> is <see langword="null"/>.</exception>
+    public ContextFactoryRepositoryBase(IDbContextFactory<TContext> dbContextFactory,
       ISpecificationEvaluator specificationEvaluator)
     {
-        _dbContextFactory = dbContextFactory;
-        _specificationEvaluator = specificationEvaluator;
+        ArgumentNullException.ThrowIfNull(dbContextFactory);
+        ArgumentNullException.ThrowIfNull(specificationEvaluator);
+        DbContextFactory = dbContextFactory;
+        SpecificationEvaluator = specificationEvaluator;
     }
 
     /// <inheritdoc/>
     public virtual async Task<TEntity?> GetByIdAsync<TId>(TId id, CancellationToken cancellationToken = default) where TId : notnull
     {
-        await using var dbContext = _dbContextFactory.CreateDbContext();
+        await using var dbContext = await DbContextFactory.CreateDbContextAsync(cancellationToken);
         return await dbContext.Set<TEntity>().FindAsync(new object[] { id }, cancellationToken: cancellationToken);
     }
 
@@ -45,7 +65,7 @@ public abstract class ContextFactoryRepositoryBaseOfT<TEntity, TContext> : IRepo
     {
         ArgumentNullException.ThrowIfNull(specification);
         PostProcessingGuard.EnsureNotSet(specification, nameof(FirstOrDefaultAsync));
-        await using var dbContext = _dbContextFactory.CreateDbContext();
+        await using var dbContext = await DbContextFactory.CreateDbContextAsync(cancellationToken);
         return await ApplySpecification(specification, dbContext).FirstOrDefaultAsync(cancellationToken);
     }
 
@@ -54,7 +74,7 @@ public abstract class ContextFactoryRepositoryBaseOfT<TEntity, TContext> : IRepo
     {
         ArgumentNullException.ThrowIfNull(specification);
         PostProcessingGuard.EnsureNotSet(specification, nameof(FirstOrDefaultAsync));
-        await using var dbContext = _dbContextFactory.CreateDbContext();
+        await using var dbContext = await DbContextFactory.CreateDbContextAsync(cancellationToken);
         return await ApplySpecification(specification, dbContext).FirstOrDefaultAsync(cancellationToken);
     }
 
@@ -63,7 +83,7 @@ public abstract class ContextFactoryRepositoryBaseOfT<TEntity, TContext> : IRepo
     {
         ArgumentNullException.ThrowIfNull(specification);
         PostProcessingGuard.EnsureNotSet(specification, nameof(SingleOrDefaultAsync));
-        await using var dbContext = _dbContextFactory.CreateDbContext();
+        await using var dbContext = await DbContextFactory.CreateDbContextAsync(cancellationToken);
         return await ApplySpecification(specification, dbContext).SingleOrDefaultAsync(cancellationToken);
     }
 
@@ -73,14 +93,14 @@ public abstract class ContextFactoryRepositoryBaseOfT<TEntity, TContext> : IRepo
     {
         ArgumentNullException.ThrowIfNull(specification);
         PostProcessingGuard.EnsureNotSet(specification, nameof(SingleOrDefaultAsync));
-        await using var dbContext = _dbContextFactory.CreateDbContext();
+        await using var dbContext = await DbContextFactory.CreateDbContextAsync(cancellationToken);
         return await ApplySpecification(specification, dbContext).SingleOrDefaultAsync(cancellationToken);
     }
 
     /// <inheritdoc/>
     public virtual async Task<List<TEntity>> ListAsync(CancellationToken cancellationToken = default)
     {
-        await using var dbContext = _dbContextFactory.CreateDbContext();
+        await using var dbContext = await DbContextFactory.CreateDbContextAsync(cancellationToken);
         return await dbContext.Set<TEntity>().ToListAsync(cancellationToken);
     }
 
@@ -88,7 +108,7 @@ public abstract class ContextFactoryRepositoryBaseOfT<TEntity, TContext> : IRepo
     public virtual async Task<List<TEntity>> ListAsync(ISpecification<TEntity> specification, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(specification);
-        await using var dbContext = _dbContextFactory.CreateDbContext();
+        await using var dbContext = await DbContextFactory.CreateDbContextAsync(cancellationToken);
         var queryResult = await ApplySpecification(specification, dbContext).ToListAsync(cancellationToken);
 
         return specification.PostProcessingAction is null
@@ -101,7 +121,7 @@ public abstract class ContextFactoryRepositoryBaseOfT<TEntity, TContext> : IRepo
     {
         ArgumentNullException.ThrowIfNull(specification);
         PostProcessingGuard.EnsureEntityActionNotSet(specification, nameof(ListAsync));
-        await using var dbContext = _dbContextFactory.CreateDbContext();
+        await using var dbContext = await DbContextFactory.CreateDbContextAsync(cancellationToken);
         var queryResult = await ApplySpecification(specification, dbContext).ToListAsync(cancellationToken);
 
         return specification.PostProcessingAction is null
@@ -114,14 +134,14 @@ public abstract class ContextFactoryRepositoryBaseOfT<TEntity, TContext> : IRepo
     {
         ArgumentNullException.ThrowIfNull(specification);
         PostProcessingGuard.EnsureNotSet(specification, nameof(CountAsync));
-        await using var dbContext = _dbContextFactory.CreateDbContext();
+        await using var dbContext = await DbContextFactory.CreateDbContextAsync(cancellationToken);
         return await ApplySpecification(specification, dbContext, SpecificationEvaluationStage.CriteriaOnly).CountAsync(cancellationToken);
     }
 
     /// <inheritdoc/>
     public virtual async Task<int> CountAsync(CancellationToken cancellationToken = default)
     {
-        await using var dbContext = _dbContextFactory.CreateDbContext();
+        await using var dbContext = await DbContextFactory.CreateDbContextAsync(cancellationToken);
         return await dbContext.Set<TEntity>().CountAsync(cancellationToken);
     }
 
@@ -130,14 +150,14 @@ public abstract class ContextFactoryRepositoryBaseOfT<TEntity, TContext> : IRepo
     {
         ArgumentNullException.ThrowIfNull(specification);
         PostProcessingGuard.EnsureNotSet(specification, nameof(AnyAsync));
-        await using var dbContext = _dbContextFactory.CreateDbContext();
+        await using var dbContext = await DbContextFactory.CreateDbContextAsync(cancellationToken);
         return await ApplySpecification(specification, dbContext, SpecificationEvaluationStage.CriteriaOnly).AnyAsync(cancellationToken);
     }
 
     /// <inheritdoc/>
     public virtual async Task<bool> AnyAsync(CancellationToken cancellationToken = default)
     {
-        await using var dbContext = _dbContextFactory.CreateDbContext();
+        await using var dbContext = await DbContextFactory.CreateDbContextAsync(cancellationToken);
         return await dbContext.Set<TEntity>().AnyAsync(cancellationToken);
     }
 
@@ -150,7 +170,7 @@ public abstract class ContextFactoryRepositoryBaseOfT<TEntity, TContext> : IRepo
     {
         ArgumentNullException.ThrowIfNull(specification);
         PostProcessingGuard.EnsureNotSet(specification, nameof(CountAsync));
-        await using var dbContext = _dbContextFactory.CreateDbContext();
+        await using var dbContext = await DbContextFactory.CreateDbContextAsync(cancellationToken);
         return await PagedQuery.CountAsync(ApplySpecification(specification, dbContext, SpecificationEvaluationStage.CriteriaOnly), specification, cancellationToken);
     }
 
@@ -163,7 +183,7 @@ public abstract class ContextFactoryRepositoryBaseOfT<TEntity, TContext> : IRepo
     {
         ArgumentNullException.ThrowIfNull(specification);
         PostProcessingGuard.EnsureNotSet(specification, nameof(AnyAsync));
-        await using var dbContext = _dbContextFactory.CreateDbContext();
+        await using var dbContext = await DbContextFactory.CreateDbContextAsync(cancellationToken);
         return await PagedQuery.AnyAsync(ApplySpecification(specification, dbContext, SpecificationEvaluationStage.CriteriaOnly), specification, cancellationToken);
     }
 
@@ -189,7 +209,7 @@ public abstract class ContextFactoryRepositoryBaseOfT<TEntity, TContext> : IRepo
     public virtual async Task<PagedResult<TEntity>> PagedListAsync(ISpecification<TEntity> specification, IPagingFilter filter, CancellationToken cancellationToken = default)
     {
         specification.EnsurePageable(filter, PaginationSettings, nameof(PagedListAsync));
-        await using var dbContext = _dbContextFactory.CreateDbContext();
+        await using var dbContext = await DbContextFactory.CreateDbContextAsync(cancellationToken);
         return await PagedQuery.ToPagedResultAsync(ApplySpecification(specification, dbContext, SpecificationEvaluationStage.CriteriaOnly), ApplySpecification(specification, dbContext), filter, PaginationSettings, cancellationToken);
     }
 
@@ -219,7 +239,7 @@ public abstract class ContextFactoryRepositoryBaseOfT<TEntity, TContext> : IRepo
     public virtual async Task<PagedResult<TResult>> PagedListAsync<TResult>(ISpecification<TEntity, TResult> specification, IPagingFilter filter, CancellationToken cancellationToken = default)
     {
         specification.EnsurePageable(filter, PaginationSettings, nameof(PagedListAsync));
-        await using var dbContext = _dbContextFactory.CreateDbContext();
+        await using var dbContext = await DbContextFactory.CreateDbContextAsync(cancellationToken);
         return await PagedQuery.ToPagedResultAsync(ApplySpecification(specification, dbContext, SpecificationEvaluationStage.CriteriaOnly), ApplySpecification(specification, dbContext), specification, filter, PaginationSettings, cancellationToken);
     }
 
@@ -246,7 +266,7 @@ public abstract class ContextFactoryRepositoryBaseOfT<TEntity, TContext> : IRepo
     private async IAsyncEnumerable<TResult> AsAsyncEnumerableCore<TResult>(Func<TContext, IQueryable<TResult>> query,
       [EnumeratorCancellation] CancellationToken cancellationToken)
     {
-        await using var dbContext = _dbContextFactory.CreateDbContext();
+        await using var dbContext = await DbContextFactory.CreateDbContextAsync(cancellationToken);
         await foreach (var item in query(dbContext).AsAsyncEnumerable().WithCancellation(cancellationToken))
         {
             yield return item;
@@ -256,7 +276,7 @@ public abstract class ContextFactoryRepositoryBaseOfT<TEntity, TContext> : IRepo
     /// <inheritdoc/>
     public virtual async Task<TEntity> AddAsync(TEntity entity, CancellationToken cancellationToken = default)
     {
-        await using var dbContext = _dbContextFactory.CreateDbContext();
+        await using var dbContext = await DbContextFactory.CreateDbContextAsync(cancellationToken);
         dbContext.Set<TEntity>().Add(entity);
 
         await SaveChangesAsync(dbContext, cancellationToken);
@@ -269,8 +289,12 @@ public abstract class ContextFactoryRepositoryBaseOfT<TEntity, TContext> : IRepo
     {
         ArgumentNullException.ThrowIfNull(entities);
         var materialized = entities as ICollection<TEntity> ?? entities.ToList();
+        if (materialized.Count == 0)
+        {
+            return materialized;
+        }
 
-        await using var dbContext = _dbContextFactory.CreateDbContext();
+        await using var dbContext = await DbContextFactory.CreateDbContextAsync(cancellationToken);
         dbContext.Set<TEntity>().AddRange(materialized);
 
         await SaveChangesAsync(dbContext, cancellationToken);
@@ -296,7 +320,7 @@ public abstract class ContextFactoryRepositoryBaseOfT<TEntity, TContext> : IRepo
     public virtual async Task<int> UpdateAsync(TEntity entity, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(entity);
-        await using var dbContext = _dbContextFactory.CreateDbContext();
+        await using var dbContext = await DbContextFactory.CreateDbContextAsync(cancellationToken);
         EntityUpdateHelper.StageUpdate(dbContext, entity);
 
         var result = await SaveChangesAsync(dbContext, cancellationToken);
@@ -326,7 +350,7 @@ public abstract class ContextFactoryRepositoryBaseOfT<TEntity, TContext> : IRepo
             return 0;
         }
 
-        await using var dbContext = _dbContextFactory.CreateDbContext();
+        await using var dbContext = await DbContextFactory.CreateDbContextAsync(cancellationToken);
         EntityUpdateHelper.StageUpdateRange(dbContext, validated);
 
         var result = await SaveChangesAsync(dbContext, cancellationToken);
@@ -336,7 +360,7 @@ public abstract class ContextFactoryRepositoryBaseOfT<TEntity, TContext> : IRepo
     /// <inheritdoc/>
     public virtual async Task<int> DeleteAsync(TEntity entity, CancellationToken cancellationToken = default)
     {
-        await using var dbContext = _dbContextFactory.CreateDbContext();
+        await using var dbContext = await DbContextFactory.CreateDbContextAsync(cancellationToken);
         dbContext.Set<TEntity>().Remove(entity);
 
         var result = await SaveChangesAsync(dbContext, cancellationToken);
@@ -346,8 +370,15 @@ public abstract class ContextFactoryRepositoryBaseOfT<TEntity, TContext> : IRepo
     /// <inheritdoc/>
     public virtual async Task<int> DeleteRangeAsync(IEnumerable<TEntity> entities, CancellationToken cancellationToken = default)
     {
-        await using var dbContext = _dbContextFactory.CreateDbContext();
-        dbContext.Set<TEntity>().RemoveRange(entities);
+        ArgumentNullException.ThrowIfNull(entities);
+        var materialized = entities as ICollection<TEntity> ?? entities.ToList();
+        if (materialized.Count == 0)
+        {
+            return 0;
+        }
+
+        await using var dbContext = await DbContextFactory.CreateDbContextAsync(cancellationToken);
+        dbContext.Set<TEntity>().RemoveRange(materialized);
 
         var result = await SaveChangesAsync(dbContext, cancellationToken);
         return result;
@@ -360,7 +391,7 @@ public abstract class ContextFactoryRepositoryBaseOfT<TEntity, TContext> : IRepo
         PostProcessingGuard.EnsureNotSet(specification, nameof(DeleteRangeAsync));
         BulkSpecificationGuard.EnsureEntitySpecification(specification);
         cancellationToken.ThrowIfCancellationRequested();
-        await using var dbContext = _dbContextFactory.CreateDbContext();
+        await using var dbContext = await DbContextFactory.CreateDbContextAsync(cancellationToken);
         var entities = await ApplySpecification(specification, dbContext).ToListAsync(cancellationToken);
         dbContext.Set<TEntity>().RemoveRange(entities);
 
@@ -390,7 +421,7 @@ public abstract class ContextFactoryRepositoryBaseOfT<TEntity, TContext> : IRepo
         ArgumentNullException.ThrowIfNull(specification);
         PostProcessingGuard.EnsureNotSet(specification, nameof(ExecuteDeleteAsync));
         BulkSpecificationGuard.EnsureEntitySpecification(specification);
-        await using var dbContext = _dbContextFactory.CreateDbContext();
+        await using var dbContext = await DbContextFactory.CreateDbContextAsync(cancellationToken);
         return await ApplySpecification(specification, dbContext).ExecuteDeleteAsync(cancellationToken);
     }
 
@@ -421,7 +452,7 @@ public abstract class ContextFactoryRepositoryBaseOfT<TEntity, TContext> : IRepo
         ArgumentNullException.ThrowIfNull(setPropertyCalls);
         PostProcessingGuard.EnsureNotSet(specification, nameof(ExecuteUpdateAsync));
         BulkSpecificationGuard.EnsureEntitySpecification(specification);
-        await using var dbContext = _dbContextFactory.CreateDbContext();
+        await using var dbContext = await DbContextFactory.CreateDbContextAsync(cancellationToken);
         return await ApplySpecification(specification, dbContext).ExecuteUpdateAsync(setPropertyCalls, cancellationToken);
     }
 
@@ -429,7 +460,8 @@ public abstract class ContextFactoryRepositoryBaseOfT<TEntity, TContext> : IRepo
     /// Saves the changes a write method staged on <paramref name="dbContext"/>, the context it created for that call.
     /// <c>AddAsync</c>, <c>AddRangeAsync</c>, <c>UpdateAsync</c>, <c>UpdateRangeAsync</c>, <c>DeleteAsync</c>, and both
     /// <c>DeleteRangeAsync</c> overloads each call it once when they reach their save step, before disposing the context.
-    /// <c>UpdateRangeAsync</c> with no entities returns 0 without creating a context, and a failure while staging the
+    /// <c>AddRangeAsync</c>, <c>UpdateRangeAsync</c>, and <c>DeleteRangeAsync(IEnumerable&lt;TEntity&gt;)</c> with no
+    /// entities return without creating a context or calling this hook, and a failure while staging the
     /// changes disposes the context without calling it. <c>ExecuteDeleteAsync</c> and
     /// <c>ExecuteUpdateAsync</c> send their SQL directly and don't call it. Override it to run code around each save, such
     /// as auditing; an exception it throws reaches the write's caller, and the context is still disposed.
@@ -463,8 +495,8 @@ public abstract class ContextFactoryRepositoryBaseOfT<TEntity, TContext> : IRepo
     protected virtual IQueryable<TEntity> ApplySpecification(ISpecification<TEntity> specification, TContext dbContext, SpecificationEvaluationStage stage = SpecificationEvaluationStage.Full)
     {
         ArgumentNullException.ThrowIfNull(specification);
-        SpecificationEvaluator.ThrowIfInvalidStage(stage);
-        return _specificationEvaluator.GetQuery(dbContext.Set<TEntity>().AsQueryable(), specification, stage);
+        EntityFrameworkCore.SpecificationEvaluator.ThrowIfInvalidStage(stage);
+        return SpecificationEvaluator.GetQuery(dbContext.Set<TEntity>().AsQueryable(), specification, stage);
     }
 
     /// <summary>
@@ -478,14 +510,16 @@ public abstract class ContextFactoryRepositoryBaseOfT<TEntity, TContext> : IRepo
     /// <param name="specification">The encapsulated query logic.</param>
     /// <param name="dbContext">The DbContext instance.</param>
     /// <returns>The filtered projected entities as an <see cref="IQueryable{T}"/>.</returns>
+    /// <exception cref="ArgumentNullException">If <paramref name="specification"/> is <see langword="null"/>.</exception>
     /// <remarks>
     /// Delegates directly to <see cref="ISpecificationEvaluator.GetQuery{T, TResult}(IQueryable{T}, ISpecification{T, TResult})"/>
     /// rather than calling the entity <see cref="ApplySpecification(ISpecification{TEntity}, TContext, SpecificationEvaluationStage)"/> overload.
     /// Subclasses that scope queries (for example, by tenant) across projected results should override both
-    /// <c>ApplySpecification</c> overloads or override <see cref="SpecificationEvaluator.GetQuery{T}(IQueryable{T}, ISpecification{T}, SpecificationEvaluationStage)"/>.
+    /// <c>ApplySpecification</c> overloads or override <see cref="EntityFrameworkCore.SpecificationEvaluator.GetQuery{T}(IQueryable{T}, ISpecification{T}, SpecificationEvaluationStage)"/>.
     /// </remarks>
     protected virtual IQueryable<TResult> ApplySpecification<TResult>(ISpecification<TEntity, TResult> specification, TContext dbContext)
     {
-        return _specificationEvaluator.GetQuery(dbContext.Set<TEntity>().AsQueryable(), specification);
+        ArgumentNullException.ThrowIfNull(specification);
+        return SpecificationEvaluator.GetQuery(dbContext.Set<TEntity>().AsQueryable(), specification);
     }
 }

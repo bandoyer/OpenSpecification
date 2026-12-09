@@ -98,7 +98,7 @@ public class Reversed : Specification<Product>
 var count = await repository.CountAsync(new Reversed()); // OSPEC004
 ```
 
-Fix: remove the `PostProcessingAction` (express a filter in `Where`), or call `ListAsync`, `ToListAsync`, `ToEnumerableAsync` or `Evaluate`. The rule checks direct creations, `Specification.For` calls, single-assignment locals initialized from `Specification.For(...)` or `new Spec(...)`, and concrete specification variables (following `this(...)`, `base(...)`, implicit `base()`, and C# 12 primary-constructor `base(...)` chains). It matches any method with these names that takes an `ISpecification<T>` or `ISpecification<T, TResult>`: `RepositoryBase<T>`, `ContextFactoryRepositoryBaseOfT<TEntity, TContext>`, `InMemoryRepository<T>`, the `DbSet` extensions, and repositories of your own.
+Fix: remove the `PostProcessingAction` (express a filter in `Where`), or call `ListAsync`, `ToListAsync`, `ToEnumerableAsync` or `Evaluate`. The rule checks direct creations, `Specification.For` calls, single-assignment locals initialized from `Specification.For(...)` or `new Spec(...)`, and concrete specification variables (following `this(...)`, `base(...)`, implicit `base()`, and C# 12 primary-constructor `base(...)` chains). It matches any method with these names that takes an `ISpecification<T>` or `ISpecification<T, TResult>`: `RepositoryBase<T>`, `ContextFactoryRepositoryBase<TEntity, TContext>`, `InMemoryRepository<T>`, the `DbSet` extensions, and repositories of your own.
 
 ## OSPEC005
 

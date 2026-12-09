@@ -120,7 +120,7 @@ static class StageDriver
         var repoApply = typeof(RepositoryBase<Product>)
             .GetMethods(BindingFlags.NonPublic | BindingFlags.Instance)
             .SingleOrDefault(m => m.Name == "ApplySpecification" && !m.IsGenericMethod);
-        var factoryApply = typeof(ContextFactoryRepositoryBaseOfT<Product, StageContext>)
+        var factoryApply = typeof(ContextFactoryRepositoryBase<Product, StageContext>)
             .GetMethods(BindingFlags.NonPublic | BindingFlags.Instance)
             .SingleOrDefault(m => m.Name == "ApplySpecification" && !m.IsGenericMethod);
 
@@ -344,7 +344,7 @@ static class StageDriver
             $"stages=[{observedOuterAndInner}]; names=[{string.Join(",", nestedNames)}]; skipAfterProj={nestedSqlHasSkipAfterProjection}",
             "stages=[ProjectionInput,Full,CriteriaOnly]; names=[P02,P03]; skipAfterProj=True");
 
-        // 4. RepositoryBase<T> and ContextFactoryRepositoryBaseOfT ApplySpecification overrides observe exact stages
+        // 4. RepositoryBase<T> and ContextFactoryRepositoryBase ApplySpecification overrides observe exact stages
         var alphaRepo = new StageTrackingRepository(db);
         var pagedSpec = new Specification<Product>();
         pagedSpec.Query.OrderBy(p => p.Name);
@@ -442,7 +442,7 @@ public sealed class SimpleContextFactory(DbContextOptions<StageContext> options)
 public sealed class ProductRepository(StageContext context) : RepositoryBase<Product>(context);
 
 public sealed class ProductFactoryRepository(IDbContextFactory<StageContext> factory)
-    : ContextFactoryRepositoryBaseOfT<Product, StageContext>(factory);
+    : ContextFactoryRepositoryBase<Product, StageContext>(factory);
 
 public sealed class StageRecordingEvaluator(string name, Func<SpecificationEvaluationStage, bool> predicate, List<string> calls) : IEvaluator
 {
@@ -501,7 +501,7 @@ public sealed class StageTrackingRepository(StageContext context) : RepositoryBa
 }
 
 public sealed class StageTrackingFactoryRepository(IDbContextFactory<StageContext> factory)
-    : ContextFactoryRepositoryBaseOfT<Product, StageContext>(factory)
+    : ContextFactoryRepositoryBase<Product, StageContext>(factory)
 {
     private readonly IDbContextFactory<StageContext> _factory = factory;
     public List<SpecificationEvaluationStage> Stages { get; } = [];

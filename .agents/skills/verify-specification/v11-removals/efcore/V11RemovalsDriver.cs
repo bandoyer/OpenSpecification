@@ -2,7 +2,7 @@
 // SingleResultSpecification/ISingleResultSpecification, and Specification<T>.IsChainDiscarded APIs,
 // verifies SingleOrDefaultAsync accepts plain Specification<T>/ISpecification<T> and
 // Specification<T, TResult>/ISpecification<T, TResult> across RepositoryBase<T>,
-// ContextFactoryRepositoryBaseOfT<TEntity, TContext>, and DbSetExtensions (1 match, 0 matches,
+// ContextFactoryRepositoryBase<TEntity, TContext>, and DbSetExtensions (1 match, 0 matches,
 // 2 matches throwing InvalidOperationException, cancelled token throwing TaskCanceledException,
 // DbSet default/null throwing ArgumentNullException("specification"), and DbContext disposal),
 // and verifies a custom ISpecification<T> without CacheKey/CacheEnabled/Query runs cleanly.
@@ -342,7 +342,7 @@ public sealed class CountingFactory(DbContextOptions<RemovalsContext> options) :
 public sealed class ItemRepository(RemovalsContext context) : RepositoryBase<Item>(context);
 
 public sealed class ItemFactoryRepository(IDbContextFactory<RemovalsContext> factory)
-    : ContextFactoryRepositoryBaseOfT<Item, RemovalsContext>(factory);
+    : ContextFactoryRepositoryBase<Item, RemovalsContext>(factory);
 
 sealed class CustomSingleItemSpec(string code) : ISpecification<Item>
 {

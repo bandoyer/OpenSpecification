@@ -11,7 +11,7 @@
 // 5. Specification<T>.Describe() and Specification<T, TResult>.Describe() honoring explicit re-implementations
 //    (and tolerating null! explicit collections without throwing).
 // 6. Single-pass OrderExpressions & ResultOrderExpressions ownership per evaluation across ListAsync, PagedListAsync,
-//    ContextFactoryRepositoryBaseOfT.PagedListAsync, ToPagedListAsync, Evaluate, and EvaluatePaged (custom and
+//    ContextFactoryRepositoryBase.PagedListAsync, ToPagedListAsync, Evaluate, and EvaluatePaged (custom and
 //    explicitly re-implemented, including Distinct, Skip(0), post-projection ordering, and GroupBy).
 using System.Collections;
 using System.Data.Common;
@@ -416,7 +416,7 @@ public sealed class SimpleDbContextFactory(DbContextOptions<ReimplDbContext> opt
 public sealed class ReimplRepository<T>(DbContext dbContext) : RepositoryBase<T>(dbContext) where T : class;
 
 public sealed class ReimplFactoryRepository<T>(IDbContextFactory<ReimplDbContext> factory)
-    : ContextFactoryRepositoryBaseOfT<T, ReimplDbContext>(factory) where T : class;
+    : ContextFactoryRepositoryBase<T, ReimplDbContext>(factory) where T : class;
 
 public sealed record PageFilter(int? Page, int? PageSize) : IPagingFilter;
 

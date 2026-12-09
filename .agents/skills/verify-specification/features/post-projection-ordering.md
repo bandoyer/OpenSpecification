@@ -14,7 +14,7 @@ Since #95 (v11), `Select` and `SelectMany` on `ISpecificationBuilder<T, TResult>
 
 ## How to get to it (user POV)
 
-- Call `Query.Where(...).Select(e => ...)` or `.SelectMany(e => ...)` on a `Specification<T, TResult>` and chain `.Distinct([condition])`, `.OrderBy(r => ...)` / `.OrderByDescending(r => ...)` / `.ThenBy(r => ...)` / `.ThenByDescending(r => ...)`, `.Skip(...)`, `.Take(...)`, and `.PostProcessingAction(...)` in natural LINQ order (or after `GroupBy(...).Select(...)` / 2-arg `GroupBy(key, result)`), and execute via `RepositoryBase<T>`, `ContextFactoryRepositoryBaseOfT<TEntity, TContext>`, `DbSetExtensions`, `WithSpecification`, or `Evaluate`.
+- Call `Query.Where(...).Select(e => ...)` or `.SelectMany(e => ...)` on a `Specification<T, TResult>` and chain `.Distinct([condition])`, `.OrderBy(r => ...)` / `.OrderByDescending(r => ...)` / `.ThenBy(r => ...)` / `.ThenByDescending(r => ...)`, `.Skip(...)`, `.Take(...)`, and `.PostProcessingAction(...)` in natural LINQ order (or after `GroupBy(...).Select(...)` / 2-arg `GroupBy(key, result)`), and execute via `RepositoryBase<T>`, `ContextFactoryRepositoryBase<TEntity, TContext>`, `DbSetExtensions`, `WithSpecification`, or `Evaluate`.
 
 ## Driving it with verify
 
