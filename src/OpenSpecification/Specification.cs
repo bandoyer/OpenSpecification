@@ -148,7 +148,7 @@ public class Specification<T, TResult> : Specification<T>, ISpecification<T, TRe
     {
         var count = TryGetOwnResultOrderExpressions(this, out var own, out var fallback)
             ? own.Count
-            : fallback?.Count() ?? 0;
+            : CountSequence(fallback);
         description.Count("ResultOrderBy", count);
     }
 
@@ -497,8 +497,8 @@ public class Specification<T> : ISpecification<T>
     {
         ISpecification<T> iface = this;
 
-        description.Count("Where", TryGetOwnWhereExpressions(this, out var ownWhere, out var fallbackWhere) ? ownWhere.Count : fallbackWhere?.Count() ?? 0);
-        description.Count("Search", TryGetOwnSearchExpressions(this, out var ownSearch, out var fallbackSearch) ? ownSearch.Count : fallbackSearch?.Count() ?? 0);
+        description.Count("Where", TryGetOwnWhereExpressions(this, out var ownWhere, out var fallbackWhere) ? ownWhere.Count : CountSequence(fallbackWhere));
+        description.Count("Search", TryGetOwnSearchExpressions(this, out var ownSearch, out var fallbackSearch) ? ownSearch.Count : CountSequence(fallbackSearch));
 
         if (TryGetOwnIncludeExpressions(this, out var ownIncludes, out var fallbackIncludes))
         {
@@ -523,8 +523,8 @@ public class Specification<T> : ISpecification<T>
             description.Count("ThenInclude", thenIncludes);
         }
 
-        description.Count("IncludeString", TryGetOwnIncludeStrings(this, out var ownIncludeStrings, out var fallbackIncludeStrings) ? ownIncludeStrings.Count : fallbackIncludeStrings?.Count() ?? 0);
-        description.Count("OrderBy", TryGetOwnOrderExpressions(this, out var ownOrders, out var fallbackOrders) ? ownOrders.Count : fallbackOrders?.Count() ?? 0);
+        description.Count("IncludeString", TryGetOwnIncludeStrings(this, out var ownIncludeStrings, out var fallbackIncludeStrings) ? ownIncludeStrings.Count : CountSequence(fallbackIncludeStrings));
+        description.Count("OrderBy", TryGetOwnOrderExpressions(this, out var ownOrders, out var fallbackOrders) ? ownOrders.Count : CountSequence(fallbackOrders));
 
         var skip = iface.Skip;
         var take = iface.Take;
@@ -553,9 +553,9 @@ public class Specification<T> : ISpecification<T>
         description.Flag("AsNoTrackingWithIdentityResolution", iface.AsNoTrackingWithIdentityResolution);
         description.Flag("AsSplitQuery", iface.AsSplitQuery);
         description.Flag("IgnoreQueryFilters", iface.IgnoreQueryFilters);
-        description.Count("IgnoreQueryFilters", TryGetOwnIgnoredQueryFilters(this, out var ownIgnoredFilters, out var fallbackIgnoredFilters) ? ownIgnoredFilters.Count : fallbackIgnoredFilters?.Count() ?? 0);
+        description.Count("IgnoreQueryFilters", TryGetOwnIgnoredQueryFilters(this, out var ownIgnoredFilters, out var fallbackIgnoredFilters) ? ownIgnoredFilters.Count : CountSequence(fallbackIgnoredFilters));
         description.Flag("IgnoreAutoIncludes", iface.IgnoreAutoIncludes);
-        description.Count("TagWith", TryGetOwnQueryTags(this, out var ownTags, out var fallbackTags) ? ownTags.Count : fallbackTags?.Count() ?? 0);
+        description.Count("TagWith", TryGetOwnQueryTags(this, out var ownTags, out var fallbackTags) ? ownTags.Count : CountSequence(fallbackTags));
         description.Count("Items", iface.Items?.Count ?? 0);
     }
 
@@ -579,6 +579,9 @@ public class Specification<T> : ISpecification<T>
 
         return count;
     }
+
+    private protected static int CountSequence<TItem>(IEnumerable<TItem>? sequence)
+        => sequence is null ? 0 : sequence.TryGetNonEnumeratedCount(out var count) ? count : sequence.Count();
 
     internal virtual void DescribeProjection(SpecificationDescription description)
     {

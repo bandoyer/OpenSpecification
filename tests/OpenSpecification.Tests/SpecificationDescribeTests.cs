@@ -165,6 +165,35 @@ public class SpecificationDescribeTests
         new ReimplNullCollectionsSpec().Describe().Should().Be("ReimplNullCollectionsSpec: (empty)");
     }
 
+    [Fact]
+    public void Describe_DoesNotInvokeSelectFactory_WhenNonEnumeratedCountIsKnown()
+    {
+        var spec = new ReimplSelectBackedSpec();
+
+        spec.Describe().Should().Be("ReimplSelectBackedSpec: OrderBy(2), TagWith(2)");
+        spec.Describe().Should().Be("ReimplSelectBackedSpec: OrderBy(2), TagWith(2)");
+        spec.TagFactoryCalls.Should().Be(0);
+        spec.OrderFactoryCalls.Should().Be(0);
+        spec.PendingTags.Should().Equal("first", "second");
+    }
+
+    private sealed class ReimplSelectBackedSpec : Specification<Customer>, ISpecification<Customer>
+    {
+        public int TagFactoryCalls { get; private set; }
+        public int OrderFactoryCalls { get; private set; }
+        public Queue<string> PendingTags { get; } = new(["first", "second"]);
+
+        IEnumerable<string> ISpecification<Customer>.QueryTags =>
+            new[] { 1, 2 }.Select(_ => { TagFactoryCalls++; return PendingTags.Dequeue(); });
+
+        IEnumerable<OrderExpressionInfo<Customer>> ISpecification<Customer>.OrderExpressions =>
+            new[] { OrderTypeEnum.OrderBy, OrderTypeEnum.ThenBy }.Select(t =>
+            {
+                OrderFactoryCalls++;
+                return OrderExpressionInfo<Customer>.Create(c => c.Id, t);
+            });
+    }
+
     private sealed class ReimplAllEntitySpec : Specification<Customer>, ISpecification<Customer>
     {
         private readonly Dictionary<string, object> _items = new() { ["k"] = 1 };
