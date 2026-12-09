@@ -26,25 +26,21 @@ internal static class ResultOrderHelper
     }
 
     internal static bool HasOrdering<T, TResult>(ISpecification<T, TResult> specification)
-    {
-        var expressions = specification.ResultOrderExpressions;
-        return OwnSpecification(specification, expressions) is { } spec
-            ? spec.HasResultOrdering
-            : expressions.Any(static step => step.IsPrimary);
-    }
+        => Specification<T, TResult>.TryGetOwnResultOrderExpressions(specification, out var own, out var fallback)
+            ? HasPrimary(own)
+            : fallback!.Any(static step => step.IsPrimary);
 
     // The post-projection ordering comes from ISpecification<T, TResult>.ResultOrderExpressions, read once. A
     // Specification<T, TResult> that doesn't re-implement it returns its own steps without copying them.
     internal static OneOrMany<OrderExpressionInfo<TResult>> GetSteps<T, TResult>(ISpecification<T, TResult> specification)
     {
-        var expressions = specification.ResultOrderExpressions;
-        if (OwnSpecification(specification, expressions) is { } spec)
+        if (Specification<T, TResult>.TryGetOwnResultOrderExpressions(specification, out var own, out var fallback))
         {
-            return spec.OneOrManyResultOrderSteps;
+            return own;
         }
 
         var steps = new OneOrMany<OrderExpressionInfo<TResult>>();
-        foreach (var step in expressions)
+        foreach (var step in fallback!)
         {
             steps.Add(step);
         }
@@ -52,15 +48,18 @@ internal static class ResultOrderHelper
         return steps;
     }
 
-    // The Specification<T, TResult> whose interface ResultOrderExpressions are its own, or null for a hand-written
-    // specification or a subclass that re-implements the member.
-    private static Specification<T, TResult>? OwnSpecification<T, TResult>(ISpecification<T, TResult> specification, IEnumerable<OrderExpressionInfo<TResult>> expressions)
-        => specification is Specification<T, TResult> spec && ReferenceEquals(expressions, spec.ResultOrderExpressions) ? spec : null;
-
     internal static bool HasEntityOrdering<T>(ISpecification<T> specification)
-        => specification is Specification<T> spec
-            ? !spec.OneOrManyOrderExpressions.IsEmpty
-            : specification.OrderExpressions.Any();
+        => Specification<T>.TryGetOwnOrderExpressions(specification, out var own, out var fallback)
+            ? !own.IsEmpty
+            : fallback!.Any();
+
+    // True when both entity and post-projection ordering come from Specification<T, TResult>'s own OneOrMany
+    // storage (never a custom or explicitly re-implemented sequence), so re-validating them is O(1) and idempotent.
+    internal static bool HasOwnOrdering<T, TResult>(ISpecification<T, TResult> specification)
+        => specification is Specification<T, TResult> spec
+            && (spec.IsExactBuiltInType
+                || (ReferenceEquals(((ISpecification<T>)spec).OrderExpressions, spec.OrderExpressions)
+                    && ReferenceEquals(((ISpecification<T, TResult>)spec).ResultOrderExpressions, spec.ResultOrderExpressions)));
 
     internal static bool HasEntityPaging<T>(ISpecification<T> specification)
         => specification.Skip >= 0 || specification.Take >= 0;

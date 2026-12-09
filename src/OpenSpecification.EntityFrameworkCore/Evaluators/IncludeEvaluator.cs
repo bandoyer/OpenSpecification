@@ -13,17 +13,17 @@ public class IncludeEvaluator : IEvaluator
     /// <inheritdoc/>
     public IQueryable<T> GetQuery<T>(IQueryable<T> query, ISpecification<T> specification) where T : class
     {
-        if (specification is Specification<T> spec)
+        if (Specification<T>.TryGetOwnIncludeExpressions(specification, out var ownIncludes, out var fallbackIncludes))
         {
-            if (spec.OneOrManyIncludeExpressions.IsEmpty) return query;
+            if (ownIncludes.IsEmpty) return query;
 
             var specBuilder = EfCoreIncludeQueryBuilder<T>.Instance;
-            if (spec.OneOrManyIncludeExpressions.SingleOrDefault is { } single)
+            if (ownIncludes.SingleOrDefault is { } single)
             {
                 return single.Apply(query, specBuilder);
             }
 
-            foreach (var includeExpression in spec.OneOrManyIncludeExpressions.List)
+            foreach (var includeExpression in ownIncludes.List)
             {
                 query = includeExpression.Apply(query, specBuilder);
             }
@@ -32,7 +32,7 @@ public class IncludeEvaluator : IEvaluator
         }
 
         var builder = EfCoreIncludeQueryBuilder<T>.Instance;
-        foreach (var includeExpression in specification.IncludeExpressions)
+        foreach (var includeExpression in fallbackIncludes!)
         {
             query = includeExpression.Apply(query, builder);
         }

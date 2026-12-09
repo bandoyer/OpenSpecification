@@ -12,26 +12,22 @@ public class SearchEvaluator : IEvaluator
 
     public IQueryable<T> GetQuery<T>(IQueryable<T> query, ISpecification<T> specification) where T : class
     {
-        if (specification is Specification<T> spec)
+        if (Specification<T>.TryGetOwnSearchExpressions(specification, out var ownSearch, out var fallbackSearch))
         {
-            if (spec.OneOrManySearchExpressions.IsEmpty) return query;
+            if (ownSearch.IsEmpty) return query;
 
-            if (spec.OneOrManySearchExpressions.SingleOrDefault is { } searchExpression)
+            if (ownSearch.SingleOrDefault is { } searchExpression)
             {
                 return query.ApplySingleLike(searchExpression);
             }
 
             // The search expressions are already sorted by SearchGroup.
-            var span = CollectionsMarshal.AsSpan(spec.OneOrManySearchExpressions.List);
+            var span = CollectionsMarshal.AsSpan(ownSearch.List);
             return ApplyLike(query, span);
         }
 
-
-        // We'll never reach this point for our specifications.
-        // This is just to cover the case where users have custom ISpecification<T> implementation but use our evaluator.
-        // We'll fall back to LINQ for this case.
-
-        foreach (var searchGroup in specification.SearchCriterias.GroupBy(x => x.SearchGroup))
+        // Fallback for custom ISpecification<T> implementations or subclasses re-implementing SearchCriterias.
+        foreach (var searchGroup in fallbackSearch!.GroupBy(x => x.SearchGroup))
         {
             query = query.ApplyLikesAsOrGroup(searchGroup);
         }

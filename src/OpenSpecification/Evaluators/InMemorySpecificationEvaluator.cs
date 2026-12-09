@@ -53,14 +53,14 @@ public class InMemorySpecificationEvaluator : IInMemorySpecificationEvaluator
         if (GroupByHelper.GetPlan(specification) is { } groupByPlan)
         {
             PostProcessingGuard.EnsureEntityActionNotSet(specification, nameof(Evaluate));
-            GroupByHelper.Validate(specification, groupByPlan);
+            var resultOrderSteps = GroupByHelper.ValidateAndGetResultOrderSteps(specification, groupByPlan);
 
             var criteriaSource = EvaluateStage(source, specification, SpecificationEvaluationStage.CriteriaOnly);
 
             var groupedQuery = groupByPlan.Apply(
                 criteriaSource,
                 DistinctEvaluator.IsDistinctSpecification(specification),
-                ResultOrderHelper.GetSteps(specification),
+                resultOrderSteps,
                 specification);
 
             return specification.PostProcessingAction is null
@@ -166,14 +166,14 @@ public class InMemorySpecificationEvaluator : IInMemorySpecificationEvaluator
         if (GroupByHelper.GetPlan(specification) is { } groupByPlan)
         {
             PostProcessingGuard.EnsureEntityActionNotSet(specification, nameof(Evaluate));
-            GroupByHelper.Validate(specification, groupByPlan);
+            var resultOrderSteps = GroupByHelper.ValidateAndGetResultOrderSteps(specification, groupByPlan);
 
             var criteriaSource = EvaluateStage(source, specification, SpecificationEvaluationStage.CriteriaOnly);
 
             var groupedQuery = groupByPlan.Apply(
                 criteriaSource,
                 DistinctEvaluator.IsDistinctSpecification(specification),
-                ResultOrderHelper.GetSteps(specification),
+                resultOrderSteps,
                 specification);
 
             return SlicePage(groupedQuery, filter, settings);

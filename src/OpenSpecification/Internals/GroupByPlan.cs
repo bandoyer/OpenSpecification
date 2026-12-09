@@ -430,6 +430,27 @@ internal static class GroupByHelper
 
     internal static void Validate<T, TResult>(ISpecification<T, TResult> specification, IGroupByPlan<T, TResult> plan)
     {
+        ValidateBeforeResultOrder(specification, plan);
+
+        if (plan.HasOrdering && ResultOrderHelper.HasOrdering(specification))
+            throw SpecificationErrors.NotSupported(specification, "combines group OrderBy with post-select OrderBy", "Remove either group OrderBy or post-select OrderBy from the specification.");
+    }
+
+    internal static OneOrMany<OrderExpressionInfo<TResult>> ValidateAndGetResultOrderSteps<T, TResult>(
+        ISpecification<T, TResult> specification,
+        IGroupByPlan<T, TResult> plan)
+    {
+        ValidateBeforeResultOrder(specification, plan);
+
+        var resultOrderSteps = ResultOrderHelper.GetSteps(specification);
+        if (plan.HasOrdering && ResultOrderHelper.HasPrimary(resultOrderSteps))
+            throw SpecificationErrors.NotSupported(specification, "combines group OrderBy with post-select OrderBy", "Remove either group OrderBy or post-select OrderBy from the specification.");
+
+        return resultOrderSteps;
+    }
+
+    private static void ValidateBeforeResultOrder<T, TResult>(ISpecification<T, TResult> specification, IGroupByPlan<T, TResult> plan)
+    {
         if (specification.Selector is not null || specification.SelectorMany is not null)
             throw SpecificationErrors.ConcurrentSelectors(specification);
 
@@ -444,8 +465,5 @@ internal static class GroupByHelper
 
         if (DistinctEvaluator.IsDistinctSpecification(specification) && plan.HasOrdering)
             throw SpecificationErrors.NotSupported(specification, "orders groups before a distinct grouped projection", "Remove group OrderBy from the specification.");
-
-        if (plan.HasOrdering && ResultOrderHelper.HasOrdering(specification))
-            throw SpecificationErrors.NotSupported(specification, "combines group OrderBy with post-select OrderBy", "Remove either group OrderBy or post-select OrderBy from the specification.");
     }
 }

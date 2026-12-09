@@ -147,4 +147,93 @@ public class SpecificationDescribeTests
     {
         new OrdersByCustomerSpec().ToString().Should().Be(typeof(OrdersByCustomerSpec).FullName);
     }
+
+    [Fact]
+    public void Describe_HonorsExplicitISpecificationReimplementations_EntityAndProjected()
+    {
+        new ReimplAllEntitySpec().Describe().Should().Be(
+            "ReimplAllEntitySpec: Where(1), Search(1), Include(1), ThenInclude(1), IncludeString(1), OrderBy(1), Distinct, Skip(2), Take(3), " +
+            "PostProcessingAction(entity), AsNoTracking, IgnoreQueryFilters, IgnoreQueryFilters(1), IgnoreAutoIncludes, TagWith(1), Items(1)");
+
+        new ReimplAllProjectedSpec().Describe().Should().Be(
+            "ReimplAllProjectedSpec: Select, ResultOrderBy(1), ResultSkip(1), ResultTake(2), PostProcessingAction(result)");
+    }
+
+    [Fact]
+    public void Describe_ToleratesNullExplicitCollectionReimplementations()
+    {
+        new ReimplNullCollectionsSpec().Describe().Should().Be("ReimplNullCollectionsSpec: (empty)");
+    }
+
+    [Fact]
+    public void Describe_DoesNotInvokeSelectFactory_WhenNonEnumeratedCountIsKnown()
+    {
+        var spec = new ReimplSelectBackedSpec();
+
+        spec.Describe().Should().Be("ReimplSelectBackedSpec: OrderBy(2), TagWith(2)");
+        spec.Describe().Should().Be("ReimplSelectBackedSpec: OrderBy(2), TagWith(2)");
+        spec.TagFactoryCalls.Should().Be(0);
+        spec.OrderFactoryCalls.Should().Be(0);
+        spec.PendingTags.Should().Equal("first", "second");
+    }
+
+    private sealed class ReimplSelectBackedSpec : Specification<Customer>, ISpecification<Customer>
+    {
+        public int TagFactoryCalls { get; private set; }
+        public int OrderFactoryCalls { get; private set; }
+        public Queue<string> PendingTags { get; } = new(["first", "second"]);
+
+        IEnumerable<string> ISpecification<Customer>.QueryTags =>
+            new[] { 1, 2 }.Select(_ => { TagFactoryCalls++; return PendingTags.Dequeue(); });
+
+        IEnumerable<OrderExpressionInfo<Customer>> ISpecification<Customer>.OrderExpressions =>
+            new[] { OrderTypeEnum.OrderBy, OrderTypeEnum.ThenBy }.Select(t =>
+            {
+                OrderFactoryCalls++;
+                return OrderExpressionInfo<Customer>.Create(c => c.Id, t);
+            });
+    }
+
+    private sealed class ReimplAllEntitySpec : Specification<Customer>, ISpecification<Customer>
+    {
+        private readonly Dictionary<string, object> _items = new() { ["k"] = 1 };
+
+        IEnumerable<WhereExpressionInfo<Customer>> ISpecification<Customer>.WhereExpressions => [new(c => c.Id > 0)];
+        IEnumerable<SearchExpressionInfo<Customer>> ISpecification<Customer>.SearchCriterias => [new(c => c.Name, "%a%")];
+        IEnumerable<IncludeExpressionInfo<Customer>> ISpecification<Customer>.IncludeExpressions =>
+            [IncludeExpressionInfo<Customer>.Include(c => c.Orders), IncludeExpressionInfo<Customer>.ThenIncludeAfterEnumerable<Order, Customer?>(o => o.Customer)];
+        IEnumerable<string> ISpecification<Customer>.IncludeStrings => ["Orders"];
+        IEnumerable<OrderExpressionInfo<Customer>> ISpecification<Customer>.OrderExpressions => [OrderExpressionInfo<Customer>.Create(c => c.Id, OrderTypeEnum.OrderBy)];
+        bool ISpecification<Customer>.IsDistinct => true;
+        int ISpecification<Customer>.Skip => 2;
+        int ISpecification<Customer>.Take => 3;
+        Func<IEnumerable<Customer>, IEnumerable<Customer>>? ISpecification<Customer>.PostProcessingAction => xs => xs;
+        bool ISpecification<Customer>.AsNoTracking => true;
+        bool ISpecification<Customer>.IgnoreQueryFilters => true;
+        IEnumerable<string> ISpecification<Customer>.IgnoredQueryFilters => ["SoftDelete"];
+        bool ISpecification<Customer>.IgnoreAutoIncludes => true;
+        IEnumerable<string> ISpecification<Customer>.QueryTags => ["tag1"];
+        Dictionary<string, object> ISpecification<Customer>.Items => _items;
+    }
+
+    private sealed class ReimplAllProjectedSpec : Specification<Customer, string>, ISpecification<Customer, string>
+    {
+        Expression<Func<Customer, string>>? ISpecification<Customer, string>.Selector => c => c.Name;
+        IEnumerable<OrderExpressionInfo<string>> ISpecification<Customer, string>.ResultOrderExpressions => [OrderExpressionInfo<string>.Create(s => s, OrderTypeEnum.OrderBy)];
+        int ISpecification<Customer, string>.ResultSkip => 1;
+        int ISpecification<Customer, string>.ResultTake => 2;
+        Func<IEnumerable<string>, IEnumerable<string>>? ISpecification<Customer, string>.PostProcessingAction => xs => xs;
+    }
+
+    private sealed class ReimplNullCollectionsSpec : Specification<Customer>, ISpecification<Customer>
+    {
+        IEnumerable<WhereExpressionInfo<Customer>> ISpecification<Customer>.WhereExpressions => null!;
+        IEnumerable<SearchExpressionInfo<Customer>> ISpecification<Customer>.SearchCriterias => null!;
+        IEnumerable<IncludeExpressionInfo<Customer>> ISpecification<Customer>.IncludeExpressions => null!;
+        IEnumerable<string> ISpecification<Customer>.IncludeStrings => null!;
+        IEnumerable<OrderExpressionInfo<Customer>> ISpecification<Customer>.OrderExpressions => null!;
+        IEnumerable<string> ISpecification<Customer>.IgnoredQueryFilters => null!;
+        IEnumerable<string> ISpecification<Customer>.QueryTags => null!;
+        Dictionary<string, object> ISpecification<Customer>.Items => null!;
+    }
 }

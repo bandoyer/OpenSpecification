@@ -90,4 +90,51 @@ public class WhereValidatorTests
 
         result.Should().BeFalse();
     }
+
+    [Fact]
+    public void ReimplementedWhereExpressions_EmptySingleMultiAndClear_HonorsInterface()
+    {
+        var first = new Customer(1, "A");
+        var third = new Customer(3, "C");
+
+        var emptyBuilder = new ReimplWhereEmptyBuilderSpec();
+        _validator.IsValid(first, emptyBuilder).Should().BeFalse();
+        _validator.IsValid(third, emptyBuilder).Should().BeTrue();
+        emptyBuilder.IsSatisfiedBy(third).Should().BeTrue();
+
+        var singleBuilder = new ReimplWhereSingleBuilderSpec();
+        _validator.IsValid(first, singleBuilder).Should().BeFalse();
+        _validator.IsValid(third, singleBuilder).Should().BeTrue();
+
+        var multiBuilder = new ReimplWhereMultiBuilderSpec();
+        _validator.IsValid(first, multiBuilder).Should().BeFalse();
+        _validator.IsValid(third, multiBuilder).Should().BeTrue();
+
+        var clearBuilder = new ReimplWhereClearBuilderSpec();
+        _validator.IsValid(first, clearBuilder).Should().BeTrue();
+        _validator.IsValid(third, clearBuilder).Should().BeTrue();
+    }
+
+    private sealed class ReimplWhereEmptyBuilderSpec : Specification<Customer>, ISpecification<Customer>
+    {
+        IEnumerable<WhereExpressionInfo<Customer>> ISpecification<Customer>.WhereExpressions => [new(x => x.Id == 3)];
+    }
+
+    private sealed class ReimplWhereSingleBuilderSpec : Specification<Customer>, ISpecification<Customer>
+    {
+        public ReimplWhereSingleBuilderSpec() => Query.Where(x => x.Id == 1);
+        IEnumerable<WhereExpressionInfo<Customer>> ISpecification<Customer>.WhereExpressions => [new(x => x.Id == 3)];
+    }
+
+    private sealed class ReimplWhereMultiBuilderSpec : Specification<Customer>, ISpecification<Customer>
+    {
+        public ReimplWhereMultiBuilderSpec() => Query.Where(x => x.Id >= 1).Where(x => x.Id <= 2);
+        IEnumerable<WhereExpressionInfo<Customer>> ISpecification<Customer>.WhereExpressions => [new(x => x.Id == 3)];
+    }
+
+    private sealed class ReimplWhereClearBuilderSpec : Specification<Customer>, ISpecification<Customer>
+    {
+        public ReimplWhereClearBuilderSpec() => Query.Where(x => x.Id == 1);
+        IEnumerable<WhereExpressionInfo<Customer>> ISpecification<Customer>.WhereExpressions => [];
+    }
 }
