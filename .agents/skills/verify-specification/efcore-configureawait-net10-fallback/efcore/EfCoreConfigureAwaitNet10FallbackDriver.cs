@@ -96,6 +96,23 @@ async Task<(int AlphaId, int BetaId, int FirstStoreId)> ResetSeedAsync()
     return (alpha.Id, beta.Id, firstStoreId);
 }
 
+static (T Value, int PostCount) RunOnPumpingSingleThreadSyncContext<T>(Func<Task<T>> operation)
+{
+    using var syncCtx = new PumpingSingleThreadSyncContext();
+    var previous = SynchronizationContext.Current;
+    SynchronizationContext.SetSynchronizationContext(syncCtx);
+    try
+    {
+        var task = operation();
+        var value = syncCtx.RunUntilCompleted(task);
+        return (value, syncCtx.PostCount);
+    }
+    finally
+    {
+        SynchronizationContext.SetSynchronizationContext(previous);
+    }
+}
+
 static SyncRunResult<T> RunOnBlockingSyncContext<T>(Func<Task<T>> operation)
 {
     var ctx = new BlockingSingleThreadSyncContext();
@@ -330,40 +347,16 @@ try
         var rPagedProj = RunOnBlockingSyncContext(() => repo.PagedListAsync(DistinctPositionalSelectSpec(), new PagingFilter { Page = 1, PageSize = 2 }));
         Check("repo-paged-proj-distinct", rPagedProj.Succeeded && rPagedProj.Value?.Pagination.TotalItems == 5 && rPagedProj.Value.Items.Count == 2, rPagedProj.Describe());
 
-        var added = new Store { Name = "Added1", City = "BOS", CompanyId = alphaId };
-        var rAdd = RunOnBlockingSyncContext(() => repo.AddAsync(added));
-        Check("repo-add", rAdd.Succeeded && rAdd.Value?.Id > 0, rAdd.Describe());
-
-        var addedRange = new[]
-        {
-            new Store { Name = "Added2", City = "CHI", CompanyId = alphaId },
-            new Store { Name = "Added3", City = "SEA", CompanyId = alphaId },
-        };
-        var rAddRange = RunOnBlockingSyncContext(() => repo.AddRangeAsync(addedRange));
-        Check("repo-add-range", rAddRange.Succeeded && addedRange.All(s => s.Id > 0), rAddRange.Describe());
-
-        added.City = "MIA";
-        var rUpdate = RunOnBlockingSyncContext(() => repo.UpdateAsync(added));
-        Check("repo-update", rUpdate.Succeeded && rUpdate.Value == 1, rUpdate.Describe());
-
-        addedRange[0].City = "DEN";
-        addedRange[1].City = "AUS";
-        var rUpdateRange = RunOnBlockingSyncContext(() => repo.UpdateRangeAsync(addedRange));
-        Check("repo-update-range", rUpdateRange.Succeeded && rUpdateRange.Value == 2, rUpdateRange.Describe());
-
-        var rDelete = RunOnBlockingSyncContext(() => repo.DeleteAsync(added));
-        Check("repo-delete", rDelete.Succeeded && rDelete.Value == 1, rDelete.Describe());
-
-        var rDeleteRange = RunOnBlockingSyncContext(() => repo.DeleteRangeAsync(addedRange));
-        Check("repo-delete-range-entities", rDeleteRange.Succeeded && rDeleteRange.Value == 2, rDeleteRange.Describe());
-
         var rDeleteSpec = RunOnBlockingSyncContext(() => repo.DeleteRangeAsync(StoreByNameSpec("S8")));
         Check("repo-delete-range-spec", rDeleteSpec.Succeeded && rDeleteSpec.Value == 1, rDeleteSpec.Describe());
 
         // Also test RepositoryBase.DeleteRangeAsync(spec)'s SECOND await (SaveChangesAsync) independently when ToListAsync is sync.
-        var syncToListYieldSaveRepo = new SyncQueryYieldSaveRepository(db, [new Store { Name = "S7", CompanyId = alphaId }]);
-        var rDeleteSpecSecondAwait = RunOnBlockingSyncContext(() => syncToListYieldSaveRepo.DeleteRangeAsync(StoreByNameSpec("S7")));
-        Check("repo-delete-range-spec-second-await", rDeleteSpecSecondAwait.Succeeded && rDeleteSpecSecondAwait.Value == 1, rDeleteSpecSecondAwait.Describe());
+        await using (var syncQueryDb = new ConfigureAwaitContext(options))
+        {
+            var syncToListYieldSaveRepo = new SyncQueryYieldSaveRepository(syncQueryDb, [new Store { Id = 999, Name = "S7", CompanyId = alphaId }]);
+            var rDeleteSpecSecondAwait = RunOnBlockingSyncContext(() => syncToListYieldSaveRepo.DeleteRangeAsync(StoreByNameSpec("S7")));
+            Check("repo-delete-range-spec-second-await", rDeleteSpecSecondAwait.Succeeded && rDeleteSpecSecondAwait.Value == 1 && syncToListYieldSaveRepo.SaveEnteredOnCapturedSyncContext, $"{rDeleteSpecSecondAwait.Describe()}, saveOnCtx={syncToListYieldSaveRepo.SaveEnteredOnCapturedSyncContext}");
+        }
 
         var rExecUpdate = RunOnBlockingSyncContext(() => repo.ExecuteUpdateAsync(StoreByNameSpec("S6"), s => s.SetProperty(x => x.City, "PHX")));
         Check("repo-execute-update", rExecUpdate.Succeeded && rExecUpdate.Value == 1, rExecUpdate.Describe());
@@ -371,12 +364,76 @@ try
         var rExecDelete = RunOnBlockingSyncContext(() => repo.ExecuteDeleteAsync(StoreByNameSpec("S6")));
         Check("repo-execute-delete", rExecDelete.Succeeded && rExecDelete.Value == 1, rExecDelete.Describe());
 
-        // Deferred AutoSaveChanges == false + SaveChangesAsync()
+        // Deferred AutoSaveChanges == false stages without calling SaveChangesAsync or capturing SynchronizationContext.
         var deferredRepo = new DeferredScopedRepository<Store>(db);
         var deferredEntity = new Store { Name = "Deferred1", City = "PDX", CompanyId = alphaId };
         var rDeferredAdd = RunOnBlockingSyncContext(() => deferredRepo.AddAsync(deferredEntity));
-        var rSave = RunOnBlockingSyncContext(() => deferredRepo.SaveChangesAsync());
-        Check("repo-deferred-and-savechanges", rDeferredAdd.Succeeded && rSave.Succeeded && rSave.Value == 1 && deferredEntity.Id > 0, $"{rDeferredAdd.Describe()} | {rSave.Describe()}");
+        Check("repo-deferred-add", rDeferredAdd.Succeeded && db.Entry(deferredEntity).State == EntityState.Added, rDeferredAdd.Describe());
+        db.Entry(deferredEntity).State = EntityState.Detached;
+
+        // Isolate OpenSpecification's own awaits in SaveChangesAsync and all 7 change-tracked write methods
+        // using a DbContext whose SaveChangesAsync yields on ThreadPool without EF Core's upstream
+        // StateManager.SaveChangesAsync .ConfigureAwait(acceptAllChangesOnSuccess: true) capture.
+        await using (var yieldingSaveDb = new YieldingSaveContext(options))
+        {
+            var yieldingSaveRepo = new ScopedRepository<Store>(yieldingSaveDb);
+            var y1 = new Store { Id = 501, Name = "Y1", City = "BOS", CompanyId = alphaId };
+            var yRange = new[]
+            {
+                new Store { Id = 502, Name = "Y2", City = "CHI", CompanyId = alphaId },
+                new Store { Id = 503, Name = "Y3", City = "SEA", CompanyId = alphaId },
+            };
+            var rYAdd = RunOnBlockingSyncContext(() => yieldingSaveRepo.AddAsync(y1));
+            var rYAddRange = RunOnBlockingSyncContext(() => yieldingSaveRepo.AddRangeAsync(yRange));
+            var rYUpdate = RunOnBlockingSyncContext(() => yieldingSaveRepo.UpdateAsync(y1));
+            var rYUpdateRange = RunOnBlockingSyncContext(() => yieldingSaveRepo.UpdateRangeAsync(yRange));
+            var rYDelete = RunOnBlockingSyncContext(() => yieldingSaveRepo.DeleteAsync(y1));
+            var rYDeleteRange = RunOnBlockingSyncContext(() => yieldingSaveRepo.DeleteRangeAsync(yRange));
+            var rYSave = RunOnBlockingSyncContext(() => yieldingSaveRepo.SaveChangesAsync());
+            Check("repo-yielding-save-all-writes",
+                rYAdd.Succeeded && rYAddRange.Succeeded && rYUpdate.Succeeded && rYUpdateRange.Succeeded
+                && rYDelete.Succeeded && rYDeleteRange.Succeeded && rYSave.Succeeded && yieldingSaveDb.SaveCallCount == 7,
+                $"calls={yieldingSaveDb.SaveCallCount}, add={rYAdd.Describe()}, save={rYSave.Describe()}");
+        }
+
+        // Real SQL Server writes under a pumping single-threaded SynchronizationContext:
+        // verify OpenSpecification adds 0 SynchronizationContext hops beyond EF Core's own SaveChangesAsync baseline.
+        int baselinePosts;
+        {
+            db.Stores.Add(new Store { Name = "BaselineProbe", City = "NYC", CompanyId = alphaId });
+            baselinePosts = RunOnPumpingSingleThreadSyncContext(() => db.SaveChangesAsync()).PostCount;
+        }
+
+        var added = new Store { Name = "Added1", City = "BOS", CompanyId = alphaId };
+        var pAdd = RunOnPumpingSingleThreadSyncContext(() => repo.AddAsync(added));
+        Check("repo-sql-add-zero-extra-hops", pAdd.PostCount == baselinePosts && added.Id > 0, $"posts={pAdd.PostCount}, baseline={baselinePosts}, id={added.Id}");
+
+        var addedRange = new[]
+        {
+            new Store { Name = "Added2", City = "CHI", CompanyId = alphaId },
+            new Store { Name = "Added3", City = "SEA", CompanyId = alphaId },
+        };
+        var pAddRange = RunOnPumpingSingleThreadSyncContext(() => repo.AddRangeAsync(addedRange));
+        Check("repo-sql-add-range-zero-extra-hops", pAddRange.PostCount == baselinePosts && addedRange.All(s => s.Id > 0), $"posts={pAddRange.PostCount}, baseline={baselinePosts}");
+
+        added.City = "MIA";
+        var pUpdate = RunOnPumpingSingleThreadSyncContext(() => repo.UpdateAsync(added));
+        Check("repo-sql-update-zero-extra-hops", pUpdate.PostCount == baselinePosts && pUpdate.Value == 1, $"posts={pUpdate.PostCount}, baseline={baselinePosts}, value={pUpdate.Value}");
+
+        addedRange[0].City = "DEN";
+        addedRange[1].City = "AUS";
+        var pUpdateRange = RunOnPumpingSingleThreadSyncContext(() => repo.UpdateRangeAsync(addedRange));
+        Check("repo-sql-update-range-zero-extra-hops", pUpdateRange.PostCount == baselinePosts && pUpdateRange.Value == 2, $"posts={pUpdateRange.PostCount}, baseline={baselinePosts}, value={pUpdateRange.Value}");
+
+        var pDelete = RunOnPumpingSingleThreadSyncContext(() => repo.DeleteAsync(added));
+        Check("repo-sql-delete-zero-extra-hops", pDelete.PostCount == baselinePosts && pDelete.Value == 1, $"posts={pDelete.PostCount}, baseline={baselinePosts}");
+
+        var pDeleteRange = RunOnPumpingSingleThreadSyncContext(() => repo.DeleteRangeAsync(addedRange));
+        Check("repo-sql-delete-range-zero-extra-hops", pDeleteRange.PostCount == baselinePosts && pDeleteRange.Value == 2, $"posts={pDeleteRange.PostCount}, baseline={baselinePosts}");
+
+        var rDeferredStage = RunOnBlockingSyncContext(() => deferredRepo.AddAsync(deferredEntity));
+        var pDeferredSave = RunOnPumpingSingleThreadSyncContext(() => deferredRepo.SaveChangesAsync());
+        Check("repo-sql-savechanges-zero-extra-hops", rDeferredStage.Succeeded && pDeferredSave.PostCount == baselinePosts && pDeferredSave.Value == 1 && deferredEntity.Id > 0, $"posts={pDeferredSave.PostCount}, baseline={baselinePosts}, value={pDeferredSave.Value}");
     }
 
     // =========================================================================
@@ -517,33 +574,6 @@ try
         Check($"{phase}-stream-cancel", rStreamCancel.Completed && !rStreamCancel.Deadlocked && rStreamCancel.PostCount == 0 && rStreamCancel.Error is OperationCanceledException && factory.Made.All(c => c.IsDisposed), rStreamCancel.Describe());
         factory.Made.Clear();
 
-        var added = new Store { Name = "FAdded1", City = "BOS", CompanyId = alphaId };
-        var rAdd = RunOnBlockingSyncContext(() => repo.AddAsync(added));
-        AssertMethod("add", rAdd, rAdd.Value?.Id > 0);
-
-        var addedRange = new[]
-        {
-            new Store { Name = "FAdded2", City = "CHI", CompanyId = alphaId },
-            new Store { Name = "FAdded3", City = "SEA", CompanyId = alphaId },
-        };
-        var rAddRange = RunOnBlockingSyncContext(() => repo.AddRangeAsync(addedRange));
-        AssertMethod("add-range", rAddRange, addedRange.All(s => s.Id > 0));
-
-        added.City = "MIA";
-        var rUpdate = RunOnBlockingSyncContext(() => repo.UpdateAsync(added));
-        AssertMethod("update", rUpdate, rUpdate.Value == 1);
-
-        addedRange[0].City = "DEN";
-        addedRange[1].City = "AUS";
-        var rUpdateRange = RunOnBlockingSyncContext(() => repo.UpdateRangeAsync(addedRange));
-        AssertMethod("update-range", rUpdateRange, rUpdateRange.Value == 2);
-
-        var rDelete = RunOnBlockingSyncContext(() => repo.DeleteAsync(added));
-        AssertMethod("delete", rDelete, rDelete.Value == 1);
-
-        var rDeleteRange = RunOnBlockingSyncContext(() => repo.DeleteRangeAsync(addedRange));
-        AssertMethod("delete-range-entities", rDeleteRange, rDeleteRange.Value == 2);
-
         var rDeleteSpec = RunOnBlockingSyncContext(() => repo.DeleteRangeAsync(StoreByNameSpec("S8")));
         AssertMethod("delete-range-spec", rDeleteSpec, rDeleteSpec.Value == 1);
 
@@ -552,6 +582,47 @@ try
 
         var rExecDelete = RunOnBlockingSyncContext(() => repo.ExecuteDeleteAsync(StoreByNameSpec("S7")));
         AssertMethod("execute-delete", rExecDelete, rExecDelete.Value == 1);
+
+        if (yieldCreate)
+        {
+            var added = new Store { Name = "FAdded1", City = "BOS", CompanyId = alphaId };
+            var rAdd = RunOnBlockingSyncContext(() => repo.AddAsync(added));
+            AssertMethod("add", rAdd, rAdd.Value?.Id > 0);
+
+            var addedRange = new[]
+            {
+                new Store { Name = "FAdded2", City = "CHI", CompanyId = alphaId },
+                new Store { Name = "FAdded3", City = "SEA", CompanyId = alphaId },
+            };
+            var rAddRange = RunOnBlockingSyncContext(() => repo.AddRangeAsync(addedRange));
+            AssertMethod("add-range", rAddRange, addedRange.All(s => s.Id > 0));
+
+            added.City = "MIA";
+            var rUpdate = RunOnBlockingSyncContext(() => repo.UpdateAsync(added));
+            AssertMethod("update", rUpdate, rUpdate.Value == 1);
+
+            addedRange[0].City = "DEN";
+            addedRange[1].City = "AUS";
+            var rUpdateRange = RunOnBlockingSyncContext(() => repo.UpdateRangeAsync(addedRange));
+            AssertMethod("update-range", rUpdateRange, rUpdateRange.Value == 2);
+
+            var rDelete = RunOnBlockingSyncContext(() => repo.DeleteAsync(added));
+            AssertMethod("delete", rDelete, rDelete.Value == 1);
+
+            var rDeleteRange = RunOnBlockingSyncContext(() => repo.DeleteRangeAsync(addedRange));
+            AssertMethod("delete-range-entities", rDeleteRange, rDeleteRange.Value == 2);
+        }
+        else
+        {
+            var yieldSaveRepo = new YieldingSaveFactoryRepository(factory);
+            AssertMethod("add-yield-save", RunOnBlockingSyncContext(() => yieldSaveRepo.AddAsync(new Store { Id = 601, Name = "FY1", CompanyId = alphaId })), true);
+            AssertMethod("add-range-yield-save", RunOnBlockingSyncContext(() => yieldSaveRepo.AddRangeAsync([new Store { Id = 602, Name = "FY2", CompanyId = alphaId }])), true);
+            AssertMethod("update-yield-save", RunOnBlockingSyncContext(() => yieldSaveRepo.UpdateAsync(new Store { Id = 603, Name = "FY3", CompanyId = alphaId })), true);
+            AssertMethod("update-range-yield-save", RunOnBlockingSyncContext(() => yieldSaveRepo.UpdateRangeAsync([new Store { Id = 604, Name = "FY4", CompanyId = alphaId }])), true);
+            AssertMethod("delete-yield-save", RunOnBlockingSyncContext(() => yieldSaveRepo.DeleteAsync(new Store { Id = 605, Name = "FY5", CompanyId = alphaId })), true);
+            AssertMethod("delete-range-entities-yield-save", RunOnBlockingSyncContext(() => yieldSaveRepo.DeleteRangeAsync([new Store { Id = 606, Name = "FY6", CompanyId = alphaId }])), true);
+            Check($"{phase}-yield-save-entered-on-ctx", yieldSaveRepo.SaveEnteredOnCapturedSyncContextCount == 6, $"count={yieldSaveRepo.SaveEnteredOnCapturedSyncContextCount}");
+        }
 
         // Failure path: SingleOrDefaultAsync with multiple matches must throw InvalidOperationException and dispose with 0 SyncContext posts.
         var rSingleFail = RunOnBlockingSyncContext(() => repo.SingleOrDefaultAsync(OrderedStoresSpec()));
@@ -568,8 +639,9 @@ try
     // =========================================================================
     {
         var seededStore = new Store { Id = 42, Name = "CachedStore", City = "NYC", CompanyId = 1 };
+        var queryStore = new Store { Id = 43, Name = "CachedStore", City = "NYC", CompanyId = 1 };
         var factory = new TrackingAsyncDisposeContextFactory(options, yieldOnCreate: false, yieldOnDispose: true, preAttachEntity: seededStore);
-        var syncRepo = new SyncQueryAndSaveFactoryRepository(factory, [seededStore]);
+        var syncRepo = new SyncQueryAndSaveFactoryRepository(factory, [queryStore]);
 
         void AssertPhase3<T>(string name, SyncRunResult<T> result, bool expectSuccess = true)
         {
@@ -894,6 +966,62 @@ class ConfigureAwaitContext(DbContextOptions<ConfigureAwaitContext> options) : D
     public DbSet<Store> Stores => Set<Store>();
 }
 
+sealed class YieldingSaveContext(DbContextOptions<ConfigureAwaitContext> options)
+    : ConfigureAwaitContext(options)
+{
+    public int SaveCallCount { get; private set; }
+
+    public override async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+    {
+        SaveCallCount++;
+        await YieldHelper.YieldToThreadPoolAsync().ConfigureAwait(false);
+        return 1;
+    }
+}
+
+sealed class YieldingSaveFactoryRepository(IDbContextFactory<ConfigureAwaitContext> factory)
+    : ContextFactoryRepositoryBase<Store, ConfigureAwaitContext>(factory)
+{
+    public int SaveEnteredOnCapturedSyncContextCount { get; private set; }
+
+    protected override async Task<int> SaveChangesAsync(ConfigureAwaitContext dbContext, CancellationToken cancellationToken = default)
+    {
+        if (SynchronizationContext.Current is BlockingSingleThreadSyncContext)
+        {
+            SaveEnteredOnCapturedSyncContextCount++;
+        }
+
+        await YieldHelper.YieldToThreadPoolAsync().ConfigureAwait(false);
+        return 1;
+    }
+}
+
+sealed class PumpingSingleThreadSyncContext : SynchronizationContext, IDisposable
+{
+    private readonly BlockingCollection<(SendOrPostCallback Callback, object? State)> _queue = new();
+    private int _postCount;
+    public int PostCount => Volatile.Read(ref _postCount);
+
+    public override void Post(SendOrPostCallback d, object? state)
+    {
+        Interlocked.Increment(ref _postCount);
+        _queue.Add((d, state));
+    }
+
+    public T RunUntilCompleted<T>(Task<T> task)
+    {
+        task.ContinueWith(_ => _queue.CompleteAdding(), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        foreach (var (callback, state) in _queue.GetConsumingEnumerable())
+        {
+            callback(state);
+        }
+
+        return task.GetAwaiter().GetResult();
+    }
+
+    public void Dispose() => _queue.Dispose();
+}
+
 sealed class AsyncDisposeContext(DbContextOptions<ConfigureAwaitContext> options, bool yieldOnDispose)
     : ConfigureAwaitContext(options)
 {
@@ -986,12 +1114,14 @@ sealed class StoreFactoryRepository(IDbContextFactory<ConfigureAwaitContext> fac
 sealed class SyncQueryYieldSaveRepository(ConfigureAwaitContext db, Store[] items) : RepositoryBase<Store>(db)
 {
     private readonly ConfigurableAsyncQueryProvider _provider = new(items, yieldOnCount: false, yieldOnToList: false);
+    public bool SaveEnteredOnCapturedSyncContext { get; private set; }
 
     protected override IQueryable<Store> ApplySpecification(ISpecification<Store> specification, SpecificationEvaluationStage stage = SpecificationEvaluationStage.Full)
         => new ConfigurableQueryable<Store>(_provider, items.AsQueryable().Expression);
 
     public override async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
     {
+        SaveEnteredOnCapturedSyncContext = SynchronizationContext.Current is BlockingSingleThreadSyncContext;
         await YieldHelper.YieldToThreadPoolAsync().ConfigureAwait(false);
         return 1;
     }
