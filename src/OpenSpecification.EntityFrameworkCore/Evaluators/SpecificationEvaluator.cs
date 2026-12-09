@@ -41,6 +41,7 @@ public class SpecificationEvaluator : ISpecificationEvaluator
     /// <inheritdoc/>
     public virtual IQueryable<TResult> GetQuery<T, TResult>(IQueryable<T> query, ISpecification<T, TResult> specification) where T : class
     {
+        ArgumentNullException.ThrowIfNull(query);
         ArgumentNullException.ThrowIfNull(specification);
 
         if (GroupByHelper.GetPlan(specification) is { } groupByPlan)
@@ -79,6 +80,7 @@ public class SpecificationEvaluator : ISpecificationEvaluator
     /// <inheritdoc/>
     public virtual IQueryable<T> GetQuery<T>(IQueryable<T> query, ISpecification<T> specification, SpecificationEvaluationStage stage = SpecificationEvaluationStage.Full) where T : class
     {
+        ArgumentNullException.ThrowIfNull(query);
         ArgumentNullException.ThrowIfNull(specification);
         ThrowIfInvalidStage(stage);
 

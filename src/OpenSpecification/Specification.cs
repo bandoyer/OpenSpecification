@@ -1,4 +1,7 @@
-﻿using System.Diagnostics;
+﻿using System.Collections;
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using OpenSpecification.Paging;
 
@@ -267,8 +270,6 @@ public class Specification<T, TResult> : Specification<T>, ISpecification<T, TRe
 [DebuggerDisplay("{Describe(),nq}")]
 public class Specification<T> : ISpecification<T>
 {
-    // The state is null initially, but we're spending 8 bytes per reference (on x64).
-    // This will be reconsidered for version 10 where we may store the whole state as a single array of structs.
     private OneOrMany<WhereExpressionInfo<T>> _whereExpressions = new();
     private OneOrMany<SearchExpressionInfo<T>> _searchExpressions = new();
     private OneOrMany<OrderExpressionInfo<T>> _orderExpressions = new();
@@ -382,10 +383,6 @@ public class Specification<T> : ISpecification<T>
     }
 
 
-    // We may store all the flags in a single byte. But, based on the object alignment of 8 bytes, we won't save any space anyway.
-    // And we'll have unnecessary overhead with enum flags for now. This will be reconsidered for version 10.
-    // Based on the alignment of 8 bytes (on x64) we can store 8 flags here. So, we have space for 2 more flags for free.
-
     /// <inheritdoc/>
     public bool IgnoreQueryFilters { get; internal set; } = false;
 
@@ -413,22 +410,25 @@ public class Specification<T> : ISpecification<T>
 
     /// <summary>
     /// Returns a one-line summary of the clauses this specification defines, for logs, test failure messages and the
-    /// debugger, such as <c>OrdersByCustomerSpec: Where(2), Search(1), Include(1), OrderBy(2), Skip(10), Take(20), AsNoTracking</c>.
+    /// debugger, such as <c>OrdersByCustomerSpec: Where(2), Search(1), Include(1), ThenInclude(1), OrderBy(2), Skip(10), Take(20), AsNoTracking, TagWith(1)</c>.
     /// <para>
-    /// The summary starts with the specification's type name and a colon, then lists each clause that is set, in the order
-    /// evaluation applies them: <c>Where(n)</c>, <c>Search(n)</c>, <c>Include(n)</c>, <c>ThenInclude(n)</c>,
+    /// The summary starts with the specification's type name and a colon, then lists each clause that is set in a fixed
+    /// pipeline order: <c>Where(n)</c>, <c>Search(n)</c>, <c>Include(n)</c>, <c>ThenInclude(n)</c>,
     /// <c>IncludeString(n)</c>, <c>OrderBy(n)</c>, then for entity specifications <c>Distinct</c>, <c>Skip(n)</c>,
-    /// <c>Take(n)</c>, and for projection specifications entity <c>Skip(n)</c>, <c>Take(n)</c>, then <c>Select</c>,
-    /// <c>SelectMany</c> or <c>GroupBy(Having(n), OrderBy(n), Select, Skip(n), Take(n))</c>, then <c>Distinct</c>,
-    /// <c>ResultOrderBy(n)</c> (post-projection ordering), <c>ResultSkip(n)</c>, <c>ResultTake(n)</c> (post-projection paging),
-    /// <c>PostProcessingAction(entity)</c>, <c>PostProcessingAction(result)</c>, <c>AsTracking</c>, <c>AsNoTracking</c>,
+    /// <c>Take(n)</c> (during evaluation, entity <c>Distinct</c> runs after <c>Search</c> and before <c>Include</c> and
+    /// <c>OrderBy</c>), and for projection specifications entity <c>Skip(n)</c>, <c>Take(n)</c>, then <c>Select</c>,
+    /// <c>SelectMany</c> or <c>GroupBy(Having(n), OrderBy(n), Select, Skip(n), Take(n))</c> (group <c>Skip</c> and
+    /// <c>Take</c> are shown inside <c>GroupBy(...)</c> though evaluated after <c>Distinct</c> and
+    /// <c>ResultOrderBy</c>), then <c>Distinct</c>, <c>ResultOrderBy(n)</c> (post-projection ordering),
+    /// <c>ResultSkip(n)</c>, <c>ResultTake(n)</c> (post-projection paging), <c>PostProcessingAction(entity)</c>,
+    /// <c>PostProcessingAction(result)</c>, <c>AsTracking</c>, <c>AsNoTracking</c>,
     /// <c>AsNoTrackingWithIdentityResolution</c>, <c>AsSplitQuery</c>, <c>IgnoreQueryFilters</c>,
     /// <c>IgnoreQueryFilters(n)</c> (named filters), <c>IgnoreAutoIncludes</c>, <c>TagWith(n)</c> and <c>Items(n)</c>.
     /// A specification with no clause reads <c>&lt;TypeName&gt;: (empty)</c>.
     /// </para>
     /// <para>
-    /// The counts come from the specification's own state: it never compiles or evaluates an expression and never
-    /// touches a database, and the same specification always gives the same summary.
+    /// The counts come from the specification's own state: it never compiles or evaluates an expression, never allocates
+    /// <see cref="Items"/>, and never touches a database, and the same specification always gives the same summary.
     /// </para>
     /// </summary>
     /// <returns>The summary of the specification's clauses.</returns>
@@ -506,19 +506,7 @@ public class Specification<T> : ISpecification<T>
         }
         else
         {
-            var totalIncludes = 0;
-            var thenIncludes = 0;
-            if (fallbackIncludes is not null)
-            {
-                foreach (var include in fallbackIncludes)
-                {
-                    totalIncludes++;
-                    if (include.Type == IncludeTypeEnum.ThenInclude) thenIncludes++;
-                }
-            }
-
-            description.Count("Include", totalIncludes - thenIncludes);
-            description.Count("ThenInclude", thenIncludes);
+            DescribeIncludes(description, fallbackIncludes);
         }
 
         description.Count("IncludeString", TryGetOwnIncludeStrings(this, out var ownIncludeStrings, out var fallbackIncludeStrings) ? ownIncludeStrings.Count : CountSequence(fallbackIncludeStrings));
@@ -536,16 +524,21 @@ public class Specification<T> : ISpecification<T>
             description.Flag("Distinct", isDistinct);
             DescribeResultOrdering(description);
             DescribeResultPaging(description);
+            description.Flag("PostProcessingAction(entity)", iface.PostProcessingAction is not null);
+            DescribeResultPostProcessing(description);
+        }
+        else if (ProjectionTypeCache<T>.GetProjectionDescribeProperties(GetType()) is { } hybridProjection)
+        {
+            DescribeCustomProjectionSection(description, this, hybridProjection, skip, take, isDistinct);
         }
         else
         {
             description.Flag("Distinct", isDistinct);
             description.Count("Skip", skip, skip >= 0);
             description.Count("Take", take, take >= 0);
+            description.Flag("PostProcessingAction(entity)", iface.PostProcessingAction is not null);
         }
 
-        description.Flag("PostProcessingAction(entity)", iface.PostProcessingAction is not null);
-        DescribeResultPostProcessing(description);
         description.Flag("AsTracking", iface.AsTracking);
         description.Flag("AsNoTracking", iface.AsNoTracking);
         description.Flag("AsNoTrackingWithIdentityResolution", iface.AsNoTrackingWithIdentityResolution);
@@ -554,8 +547,157 @@ public class Specification<T> : ISpecification<T>
         description.Count("IgnoreQueryFilters", TryGetOwnIgnoredQueryFilters(this, out var ownIgnoredFilters, out var fallbackIgnoredFilters) ? ownIgnoredFilters.Count : CountSequence(fallbackIgnoredFilters));
         description.Flag("IgnoreAutoIncludes", iface.IgnoreAutoIncludes);
         description.Count("TagWith", TryGetOwnQueryTags(this, out var ownTags, out var fallbackTags) ? ownTags.Count : CountSequence(fallbackTags));
-        description.Count("Items", iface.Items?.Count ?? 0);
+        var itemsCount = HasOwnItems(GetType()) ? (_items?.Count ?? 0) : (iface.Items?.Count ?? 0);
+        description.Count("Items", itemsCount);
     }
+
+    internal static string DescribeCustom(ISpecification<T> specification)
+    {
+        var builder = new StringBuilder(SpecificationErrors.TypeName(specification)).Append(':');
+        var description = new SpecificationDescription(builder);
+
+        description.Count("Where", CountSequence(specification.WhereExpressions));
+        description.Count("Search", CountSequence(specification.SearchCriterias));
+        DescribeIncludes(description, specification.IncludeExpressions);
+        description.Count("IncludeString", CountSequence(specification.IncludeStrings));
+        description.Count("OrderBy", CountSequence(specification.OrderExpressions));
+
+        var skip = specification.Skip;
+        var take = specification.Take;
+        var isDistinct = specification.IsDistinct;
+
+        if (ProjectionTypeCache<T>.GetProjectionDescribeProperties(specification.GetType()) is { } projection)
+        {
+            DescribeCustomProjectionSection(description, specification, projection, skip, take, isDistinct);
+        }
+        else
+        {
+            description.Flag("Distinct", isDistinct);
+            description.Count("Skip", skip, skip >= 0);
+            description.Count("Take", take, take >= 0);
+            description.Flag("PostProcessingAction(entity)", specification.PostProcessingAction is not null);
+        }
+
+        description.Flag("AsTracking", specification.AsTracking);
+        description.Flag("AsNoTracking", specification.AsNoTracking);
+        description.Flag("AsNoTrackingWithIdentityResolution", specification.AsNoTrackingWithIdentityResolution);
+        description.Flag("AsSplitQuery", specification.AsSplitQuery);
+        description.Flag("IgnoreQueryFilters", specification.IgnoreQueryFilters);
+        description.Count("IgnoreQueryFilters", CountSequence(specification.IgnoredQueryFilters));
+        description.Flag("IgnoreAutoIncludes", specification.IgnoreAutoIncludes);
+        description.Count("TagWith", CountSequence(specification.QueryTags));
+        description.Count("Items", specification.Items?.Count ?? 0);
+
+        if (!description.HasClauses)
+        {
+            builder.Append(" (empty)");
+        }
+
+        return builder.ToString();
+    }
+
+    private static void DescribeCustomProjectionSection(
+        SpecificationDescription description,
+        ISpecification<T> specification,
+        ProjectionDescribeProperties projection,
+        int skip,
+        int take,
+        bool isDistinct)
+    {
+        description.Count("Skip", skip, skip >= 0);
+        description.Count("Take", take, take >= 0);
+        description.Flag("GroupBy", projection.IsGrouped.GetValue(specification) is true);
+        description.Flag("Select", projection.Selector.GetValue(specification) is not null);
+        description.Flag("SelectMany", projection.SelectorMany.GetValue(specification) is not null);
+        description.Flag("Distinct", isDistinct);
+        description.Count("ResultOrderBy", CountUntypedSequence(projection.ResultOrderExpressions.GetValue(specification)));
+
+        var resultSkip = projection.ResultSkip.GetValue(specification) is int rs ? rs : -1;
+        var resultTake = projection.ResultTake.GetValue(specification) is int rt ? rt : -1;
+        description.Count("ResultSkip", resultSkip, resultSkip >= 0);
+        description.Count("ResultTake", resultTake, resultTake >= 0);
+
+        description.Flag("PostProcessingAction(entity)", specification.PostProcessingAction is not null);
+        description.Flag("PostProcessingAction(result)", projection.PostProcessingAction.GetValue(specification) is not null);
+    }
+
+    private static void DescribeIncludes(SpecificationDescription description, IEnumerable<IncludeExpressionInfo<T>>? includeExpressions)
+    {
+        var totalIncludes = 0;
+        var thenIncludes = 0;
+        if (includeExpressions is not null)
+        {
+            foreach (var include in includeExpressions)
+            {
+                totalIncludes++;
+                if (include.Type == IncludeTypeEnum.ThenInclude) thenIncludes++;
+            }
+        }
+
+        description.Count("Include", totalIncludes - thenIncludes);
+        description.Count("ThenInclude", thenIncludes);
+    }
+
+    private static int CountUntypedSequence(object? sequence)
+    {
+        if (sequence is null)
+        {
+            return 0;
+        }
+
+        if (sequence is ICollection nonGenericCollection)
+        {
+            return nonGenericCollection.Count;
+        }
+
+        if (sequence is IReadOnlyCollection<object> readOnlyCollection)
+        {
+            return readOnlyCollection.Count;
+        }
+
+        if (sequence is IEnumerable enumerable)
+        {
+            var count = 0;
+            var enumerator = enumerable.GetEnumerator();
+            try
+            {
+                while (enumerator.MoveNext())
+                {
+                    count++;
+                }
+            }
+            finally
+            {
+                (enumerator as IDisposable)?.Dispose();
+            }
+
+            return count;
+        }
+
+        return 0;
+    }
+
+    private static readonly ConcurrentDictionary<Type, bool> _hasOwnItemsCache = new();
+
+    [DynamicDependency(DynamicallyAccessedMemberTypes.PublicProperties, typeof(ISpecification<>))]
+    [UnconditionalSuppressMessage(
+        "Trimming",
+        "IL2070",
+        Justification = "Checks whether a Specification<T> subclass explicitly re-implements ISpecification<T>.Items without invoking Specification<T>.Items.")]
+    private static bool HasOwnItems(Type specType)
+        => _hasOwnItemsCache.GetOrAdd(specType, static type =>
+        {
+            var map = type.GetInterfaceMap(typeof(ISpecification<T>));
+            for (var i = 0; i < map.InterfaceMethods.Length; i++)
+            {
+                if (map.InterfaceMethods[i].Name == "get_Items")
+                {
+                    return map.TargetMethods[i].DeclaringType == typeof(Specification<T>);
+                }
+            }
+
+            return true;
+        });
 
     private static int CountThenIncludes(OneOrMany<IncludeExpressionInfo<T>> includeExpressions)
     {
@@ -601,6 +743,33 @@ public class Specification<T> : ISpecification<T>
 
     /// <inheritdoc/>
     public Dictionary<string, object> Items => _items ??= [];
+
+    /// <summary>
+    /// Gets a value indicating whether <see cref="Items"/> contains any entries, without allocating or mutating the backing dictionary.
+    /// </summary>
+    public bool HasItems => _items is { Count: > 0 };
+
+    /// <summary>
+    /// Gets the value associated with <paramref name="key"/> from <see cref="Items"/> without allocating or mutating
+    /// the backing dictionary when <see cref="Items"/> has not been initialized.
+    /// </summary>
+    /// <param name="key">The key of the item to look up.</param>
+    /// <param name="value">When this method returns <see langword="true"/>, the value associated with <paramref name="key"/>; otherwise <see langword="null"/>.</param>
+    /// <returns><see langword="true"/> if <see cref="Items"/> contains an entry with the specified key; otherwise <see langword="false"/>.</returns>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="key"/> is <see langword="null"/>.</exception>
+    public bool TryGetItem(string key, [NotNullWhen(true)] out object? value)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+
+        if (_items is { } items && items.TryGetValue(key, out var found))
+        {
+            value = found;
+            return true;
+        }
+
+        value = null;
+        return false;
+    }
 
     /// <inheritdoc/>
     public IEnumerable<WhereExpressionInfo<T>> WhereExpressions => _whereExpressions.Values;

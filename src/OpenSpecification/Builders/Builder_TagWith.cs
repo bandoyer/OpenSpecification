@@ -61,8 +61,11 @@ public static partial class SpecificationBuilderExtensions
         string tag,
         bool condition)
     {
+        ArgumentNullException.ThrowIfNull(builder);
+
         if (condition)
         {
+            ArgumentException.ThrowIfNullOrWhiteSpace(tag);
             builder.Specification.AddQueryTag(tag);
         }
 

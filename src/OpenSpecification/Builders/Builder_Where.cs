@@ -61,6 +61,8 @@ public static partial class SpecificationBuilderExtensions
         Expression<Func<T, bool>> predicate,
         bool condition)
     {
+        ArgumentNullException.ThrowIfNull(builder);
+
         if (condition)
         {
             var expr = new WhereExpressionInfo<T>(predicate);

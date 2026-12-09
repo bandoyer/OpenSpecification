@@ -162,10 +162,13 @@ public class InMemorySpecificationEvaluator : IInMemorySpecificationEvaluator
     {
         _ = source ?? throw new ArgumentNullException(nameof(source));
         specification.EnsurePageable(filter, settings, nameof(EvaluatePaged));
+        return EvaluatePagedCore(source, specification, filter, settings);
+    }
 
+    internal PagedResult<TResult> EvaluatePagedCore<T, TResult>(IEnumerable<T> source, ISpecification<T, TResult> specification, IPagingFilter filter, PaginationSettings settings)
+    {
         if (GroupByHelper.GetPlan(specification) is { } groupByPlan)
         {
-            PostProcessingGuard.EnsureEntityActionNotSet(specification, nameof(Evaluate));
             var resultOrderSteps = GroupByHelper.ValidateAndGetResultOrderSteps(specification, groupByPlan);
 
             var criteriaSource = EvaluateStage(source, specification, SpecificationEvaluationStage.CriteriaOnly);
@@ -242,7 +245,11 @@ public class InMemorySpecificationEvaluator : IInMemorySpecificationEvaluator
     {
         _ = source ?? throw new ArgumentNullException(nameof(source));
         specification.EnsurePageable(filter, settings, nameof(EvaluatePaged));
+        return EvaluatePagedCore(source, specification, filter, settings);
+    }
 
+    internal PagedResult<T> EvaluatePagedCore<T>(IEnumerable<T> source, ISpecification<T> specification, IPagingFilter filter, PaginationSettings settings)
+    {
         var query = EvaluateStage(source, specification, SpecificationEvaluationStage.Full);
         return SlicePage(query, filter, settings);
     }

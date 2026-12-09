@@ -1,4 +1,6 @@
-﻿namespace OpenSpecification;
+﻿using System.Runtime.InteropServices;
+
+namespace OpenSpecification;
 
 public class SearchValidator : IValidator
 {
@@ -35,17 +37,16 @@ public class SearchValidator : IValidator
         }
     }
 
-    // This would be simpler using Span<SearchExpressionInfo<T>>
-    // but CollectionsMarshal.AsSpan is not available in .NET Standard 2.0
     private static bool IsValid<T>(T entity, List<SearchExpressionInfo<T>> list)
     {
+        var span = CollectionsMarshal.AsSpan(list);
         var groupStart = 0;
-        for (var i = 1; i <= list.Count; i++)
+        for (var i = 1; i <= span.Length; i++)
         {
             // If we reached the end of the span or the group has changed, we slice and process the group.
-            if (i == list.Count || list[i].SearchGroup != list[groupStart].SearchGroup)
+            if (i == span.Length || span[i].SearchGroup != span[groupStart].SearchGroup)
             {
-                if (IsValidInOrGroup(entity, list, groupStart, i) is false)
+                if (!IsValidInOrGroup(entity, span[groupStart..i]))
                 {
                     return false;
                 }
@@ -54,18 +55,16 @@ public class SearchValidator : IValidator
         }
         return true;
 
-        static bool IsValidInOrGroup(T sourceItem, List<SearchExpressionInfo<T>> list, int from, int to)
+        static bool IsValidInOrGroup(T sourceItem, ReadOnlySpan<SearchExpressionInfo<T>> group)
         {
-            var validOrGroup = false;
-            for (int i = from; i < to; i++)
+            foreach (var item in group)
             {
-                if (list[i].SelectorFunc(sourceItem)?.Like(list[i].SearchTerm) ?? false)
+                if (item.SelectorFunc(sourceItem)?.Like(item.SearchTerm) ?? false)
                 {
-                    validOrGroup = true;
-                    break;
+                    return true;
                 }
             }
-            return validOrGroup;
+            return false;
         }
     }
 }

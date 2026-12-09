@@ -235,6 +235,103 @@ public class SpecificationTests
         Accessors<Customer>.ItemsFieldOf(spec).Should().NotBeNull();
     }
 
+    [Fact]
+    public void HasItemsAndTryGetItem_DoNotAllocateOrMutate_GivenEmptySpec()
+    {
+        var spec = new Specification<Customer>();
+        var sub = new EmptyCustomerSpec();
+
+        // Warm up before allocation check.
+        _ = spec.HasItems;
+        _ = spec.TryGetItem("missing", out _);
+        _ = sub.HasItems;
+        _ = sub.TryGetItem("missing", out _);
+
+        var fresh = new Specification<Customer>();
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        var hasItems = fresh.HasItems;
+        var found = fresh.TryGetItem("missing", out var value);
+        var after = GC.GetAllocatedBytesForCurrentThread();
+
+        hasItems.Should().BeFalse();
+        found.Should().BeFalse();
+        value.Should().BeNull();
+        after.Should().Be(before);
+        Accessors<Customer>.ItemsFieldOf(fresh).Should().BeNull();
+    }
+
+    [Fact]
+    public void HasItemsAndTryGetItem_ReturnFalse_GivenInitializedEmptyItems()
+    {
+        var spec = new Specification<Customer>();
+        _ = spec.Items;
+
+        spec.HasItems.Should().BeFalse();
+        spec.TryGetItem("missing", out var value).Should().BeFalse();
+        value.Should().BeNull();
+    }
+
+    [Fact]
+    public void HasItemsAndTryGetItem_ReturnStoredValues_GivenPopulatedItems()
+    {
+        var spec = new Specification<Customer>();
+        spec.Items["tenant"] = 42;
+        spec.Items["region"] = "eu";
+
+        spec.HasItems.Should().BeTrue();
+        spec.TryGetItem("tenant", out var tenant).Should().BeTrue();
+        tenant.Should().Be(42);
+        spec.TryGetItem("region", out var region).Should().BeTrue();
+        region.Should().Be("eu");
+        spec.TryGetItem("missing", out var missing).Should().BeFalse();
+        missing.Should().BeNull();
+    }
+
+    [Fact]
+    public void TryGetItem_ThrowsArgumentNullException_GivenNullKey()
+    {
+        var empty = new Specification<Customer>();
+        var populated = new Specification<Customer>();
+        populated.Items["k"] = 1;
+
+        var emptyAct = () => empty.TryGetItem(null!, out _);
+        var populatedAct = () => populated.TryGetItem(null!, out _);
+
+        emptyAct.Should().Throw<ArgumentNullException>().WithParameterName("key");
+        populatedAct.Should().Throw<ArgumentNullException>().WithParameterName("key");
+        Accessors<Customer>.ItemsFieldOf(empty).Should().BeNull();
+    }
+
+    [Fact]
+    public void HasItemsAndTryGetItem_AreThreadSafeOnSharedEmptySpec()
+    {
+        var shared = new Specification<Customer>();
+
+        System.Threading.Tasks.Parallel.For(0, 64, _ =>
+        {
+            shared.HasItems.Should().BeFalse();
+            shared.TryGetItem("k", out var v).Should().BeFalse();
+            v.Should().BeNull();
+        });
+
+        Accessors<Customer>.ItemsFieldOf(shared).Should().BeNull();
+    }
+
+    [Fact]
+    public void Describe_DoesNotAllocateItems_OnSpecificationSubclass()
+    {
+        var sub = new EmptyCustomerSpec();
+
+        sub.Describe().Should().Be("EmptyCustomerSpec: Where(1)");
+        Accessors<Customer>.ItemsFieldOf(sub).Should().BeNull();
+        sub.HasItems.Should().BeFalse();
+    }
+
+    private sealed class EmptyCustomerSpec : Specification<Customer>
+    {
+        public EmptyCustomerSpec() => Query.Where(c => c.Id > 0);
+    }
+
     private class Accessors<T>
     {
         [System.Runtime.CompilerServices.UnsafeAccessor(System.Runtime.CompilerServices.UnsafeAccessorKind.Field, Name = "_items")]

@@ -12,13 +12,17 @@ public class SearchExpressionInfoTests
         sut.Should().Throw<ArgumentNullException>().WithParameterName("selector");
     }
 
-    [Fact]
-    public void Constructor_ThrowsArgumentNullException_GivenNullPattern()
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    public void Constructor_ThrowsArgumentExceptionWithParamName_GivenNullOrEmptyPattern(string? pattern)
     {
         Expression<Func<Customer, string?>> expr = x => x.Name;
-        var sut = () => new SearchExpressionInfo<Customer>(expr, null!);
+        var sut = () => new SearchExpressionInfo<Customer>(expr, pattern!);
 
-        sut.Should().Throw<ArgumentException>().WithMessage("The search term can not be null or empty.");
+        sut.Should().Throw<ArgumentException>()
+            .WithParameterName("searchTerm")
+            .WithMessage("The search term can not be null or empty.*");
     }
 
     [Fact]
