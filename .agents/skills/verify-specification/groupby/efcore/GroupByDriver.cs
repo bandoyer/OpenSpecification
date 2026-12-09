@@ -1167,7 +1167,7 @@ public sealed class SimpleFactory(DbContextOptions<GroupByContext> options) : ID
 }
 
 public sealed class ProductRepository(GroupByContext context) : RepositoryBase<Product>(context);
-public sealed class ProductFactoryRepository(IDbContextFactory<GroupByContext> factory) : ContextFactoryRepositoryBaseOfT<Product, GroupByContext>(factory);
+public sealed class ProductFactoryRepository(IDbContextFactory<GroupByContext> factory) : ContextFactoryRepositoryBase<Product, GroupByContext>(factory);
 public sealed class SmallPageProductRepository(GroupByContext context) : RepositoryBase<Product>(context)
 {
     protected override PaginationSettings PaginationSettings { get; } = new(2, 3);

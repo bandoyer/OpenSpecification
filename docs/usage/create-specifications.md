@@ -69,7 +69,7 @@ Console.WriteLine(string.Join(", ", namesOfAdults.Evaluate(people)));
 // Ann, Cid
 ```
 
-Both return ordinary `Specification<T>` and `Specification<T, TResult>` instances, so they work wherever a named specification does: `RepositoryBase<T>`, `ContextFactoryRepositoryBaseOfT<TEntity, TContext>`, the `DbSet` extensions, `InMemoryRepository<T>`, and `Evaluate` / `EvaluatePaged`. The lambda runs once, before `For` returns, and anything it throws, such as `DuplicateSkipException` for a second `Skip`, reaches the caller.
+Both return ordinary `Specification<T>` and `Specification<T, TResult>` instances, so they work wherever a named specification does: `RepositoryBase<T>`, `ContextFactoryRepositoryBase<TEntity, TContext>`, the `DbSet` extensions, `InMemoryRepository<T>`, and `Evaluate` / `EvaluatePaged`. The lambda runs once, before `For` returns, and anything it throws, such as `DuplicateSkipException` for a second `Skip`, reaches the caller.
 
 Prefer a named class for a query that several places share, that takes parameters worth naming, or that its own tests cover: its name says what it selects, and it can override `Evaluator` or `Validator`.
 

@@ -288,7 +288,7 @@ async Task VerifyDetachedRepoAndFactoryAsync()
             $"written={written}, all={repoAll}, autoDetect={autoDetect}, onlyStoresTracked={onlyStoresTracked}");
     }
 
-    // ContextFactoryRepositoryBaseOfT<Store> detached batch
+    // ContextFactoryRepositoryBase<Store> detached batch
     foreach (var s in detachedStores)
     {
         s.Name += "-Factory";
@@ -900,10 +900,10 @@ sealed class DeferredIdentityNodeRepository(UpdateRangeDbContext dbContext) : Re
 }
 
 sealed class FactoryStoreRepository(IDbContextFactory<UpdateRangeDbContext> factory)
-    : ContextFactoryRepositoryBaseOfT<Store, UpdateRangeDbContext>(factory);
+    : ContextFactoryRepositoryBase<Store, UpdateRangeDbContext>(factory);
 
 sealed class FactoryDepotRepository(IDbContextFactory<UpdateRangeDbContext> factory)
-    : ContextFactoryRepositoryBaseOfT<Depot, UpdateRangeDbContext>(factory);
+    : ContextFactoryRepositoryBase<Depot, UpdateRangeDbContext>(factory);
 
 sealed class TrackingContextFactory(DbContextOptions<UpdateRangeDbContext> options, Action<UpdateRangeDbContext> onCreate)
     : IDbContextFactory<UpdateRangeDbContext>

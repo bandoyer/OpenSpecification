@@ -552,7 +552,7 @@ sealed class SimpleContextFactory(DbContextOptions<OrderResultContext> options) 
 }
 
 sealed class ProductRepository(OrderResultContext dbContext) : RepositoryBase<Product>(dbContext);
-sealed class ProductFactoryRepository(IDbContextFactory<OrderResultContext> factory) : ContextFactoryRepositoryBaseOfT<Product, OrderResultContext>(factory);
+sealed class ProductFactoryRepository(IDbContextFactory<OrderResultContext> factory) : ContextFactoryRepositoryBase<Product, OrderResultContext>(factory);
 
 sealed class Company
 {

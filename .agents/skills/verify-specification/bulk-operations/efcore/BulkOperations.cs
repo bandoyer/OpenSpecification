@@ -1,5 +1,5 @@
 // Self-checking driver for #73's EF Core bulk operations (ExecuteDeleteAsync and ExecuteUpdateAsync) through
-// RepositoryBase<T>, ContextFactoryRepositoryBaseOfT<TEntity, TContext>, and DbSetExtensions across net10.0
+// RepositoryBase<T>, ContextFactoryRepositoryBase<TEntity, TContext>, and DbSetExtensions across net10.0
 // and net11.0 (UpdateSettersBuilder<T>). Covers entity criteria/paging/query filters/tags,
 // projection rejection (ISpecification<T, TResult>), cross-entity specification acceptance, required-navigation Include
 // join behavior, AutoSaveChanges bypass + transaction rollback, eager null guards, and IRepositoryBase<T> compatibility.
@@ -643,7 +643,7 @@ sealed class CountingContextFactory(DbContextOptions<BulkContext> options) : IDb
 }
 
 sealed class BulkFactoryRepository(IDbContextFactory<BulkContext> factory)
-    : ContextFactoryRepositoryBaseOfT<BulkItem, BulkContext>(factory);
+    : ContextFactoryRepositoryBase<BulkItem, BulkContext>(factory);
 
 // Valid entity specification for BulkItem that also implements a projection interface for a different entity type.
 sealed class CrossEntityBulkItemSpec : Specification<BulkItem>, ISpecification<BulkTag, string?>

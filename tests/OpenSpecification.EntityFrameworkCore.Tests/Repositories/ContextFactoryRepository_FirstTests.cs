@@ -148,5 +148,5 @@ public class ContextFactoryRepository_FirstTests(TestFactory factory) : Integrat
     }
 
     private sealed class ContextFactoryRepository(IDbContextFactory<TestDbContext> dbContextFactory)
-        : ContextFactoryRepositoryBaseOfT<Country, TestDbContext>(dbContextFactory);
+        : ContextFactoryRepositoryBase<Country, TestDbContext>(dbContextFactory);
 }

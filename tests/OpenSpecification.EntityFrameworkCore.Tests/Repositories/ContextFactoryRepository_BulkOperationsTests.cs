@@ -160,12 +160,12 @@ public class ContextFactoryRepository_BulkOperationsTests(TestFactory factory) :
     }
 
     private sealed class FactoryRepository(IDbContextFactory<TestDbContext> dbContextFactory)
-        : ContextFactoryRepositoryBaseOfT<Country, TestDbContext>(dbContextFactory);
+        : ContextFactoryRepositoryBase<Country, TestDbContext>(dbContextFactory);
 
     private sealed class ProtectedFactoryRepository(
         IDbContextFactory<TestDbContext> dbContextFactory,
         ISpecificationEvaluator evaluator)
-        : ContextFactoryRepositoryBaseOfT<Country, TestDbContext>(dbContextFactory, evaluator)
+        : ContextFactoryRepositoryBase<Country, TestDbContext>(dbContextFactory, evaluator)
     {
         protected override IQueryable<Country> ApplySpecification(
             ISpecification<Country> specification,

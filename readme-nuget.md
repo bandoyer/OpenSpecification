@@ -1,7 +1,7 @@
 A .NET library for building query specifications: reusable, testable query objects for EF Core and in-memory collections. OpenSpecification continues Ardalis.Specification under the MIT license.
 
 - `OpenSpecification`: specifications, the `Query` builder, repository interfaces, in-memory evaluation, `InMemoryRepository<T>` for tests, and build-time analyzers (OSPEC001 to OSPEC006).
-- `OpenSpecification.EntityFrameworkCore`: `RepositoryBase<T>`, `ContextFactoryRepositoryBaseOfT<TEntity, TContext>` and `DbSet` extensions.
+- `OpenSpecification.EntityFrameworkCore`: `RepositoryBase<T>`, `ContextFactoryRepositoryBase<TEntity, TContext>` and `DbSet` extensions.
 - Targets `net10.0` (EF Core 10) and `net11.0` (EF Core 11). EF6 and older frameworks stay on 10.x.
 - Install with `dotnet add package OpenSpecification.EntityFrameworkCore` (it brings `OpenSpecification`). Namespaces: `OpenSpecification`, `OpenSpecification.EntityFrameworkCore`, `OpenSpecification.Paging`, `OpenSpecification.Testing`.
 

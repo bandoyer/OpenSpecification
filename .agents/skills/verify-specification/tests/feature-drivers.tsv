@@ -45,4 +45,5 @@ updaterange-detectchanges-efcore	replace	updaterange-detectchanges/efcore	-	HEAD
 oneormany-and-hotpath-allocs-efcore	replace	oneormany-and-hotpath-allocs/efcore	-	HEAD
 pagedquery-zero-count-efcore	replace	pagedquery-zero-count/efcore	-	HEAD
 reimplemented-ispecification-members-efcore	replace	reimplemented-ispecification-members/efcore	-	HEAD
+context-factory-cleanup-efcore	replace	context-factory-cleanup/efcore	-	HEAD
 leading-thenby-consistency-efcore	replace	leading-thenby-consistency/efcore	-	HEAD

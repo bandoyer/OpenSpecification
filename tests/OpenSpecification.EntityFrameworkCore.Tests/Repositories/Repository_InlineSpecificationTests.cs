@@ -67,7 +67,7 @@ public class Repository_InlineSpecificationTests(TestFactory factory) : Integrat
     }
 
     private sealed class ContextFactoryRepository(IDbContextFactory<TestDbContext> dbContextFactory)
-        : ContextFactoryRepositoryBaseOfT<Country, TestDbContext>(dbContextFactory);
+        : ContextFactoryRepositoryBase<Country, TestDbContext>(dbContextFactory);
 
     private sealed class SqlCounter : DbCommandInterceptor
     {

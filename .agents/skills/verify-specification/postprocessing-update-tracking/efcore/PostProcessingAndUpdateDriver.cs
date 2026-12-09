@@ -5,7 +5,7 @@
 // - Preserved PostProcessingAction on supported list paths, WithSpecification, GetQuery, and IsSatisfiedBy.
 // - Eager ArgumentNullException precedence on guarded query, paging, bulk, and update methods.
 // - Tracked (minimal SQL, unchanged 0-SQL, AutoDetectChangesEnabled=false, Added preservation) and detached root-only
-//   UpdateAsync / UpdateRangeAsync across RepositoryBase<T> and ContextFactoryRepositoryBaseOfT<TEntity, TContext>.
+//   UpdateAsync / UpdateRangeAsync across RepositoryBase<T> and ContextFactoryRepositoryBase<TEntity, TContext>.
 using System.Collections;
 using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
@@ -226,7 +226,7 @@ async Task VerifyUnsupportedPostProcessingAsync()
     await VerifyNotSupportedAsync("repo-delete-range-custom", nameof(CustomUpcastProjectionPostSpec), () => repo.DeleteRangeAsync((ISpecification<Company>)customUpcastSpec));
     await VerifyNotSupportedAsync("repo-delete-range-hybrid", nameof(HybridCustomProjectionPostSpec), () => repo.DeleteRangeAsync((ISpecification<Company>)hybridUpcastSpec));
 
-    // ContextFactoryRepositoryBaseOfT
+    // ContextFactoryRepositoryBase
     await VerifyNotSupportedAsync("factory-first-entity", nameof(NamedEntityPostSpec), () => factoryRepo.FirstOrDefaultAsync(entitySpec), factory);
     await VerifyNotSupportedAsync("factory-first-proj", nameof(NamedProjectionPostSpec), () => factoryRepo.FirstOrDefaultAsync(projSpec), factory);
     await VerifyNotSupportedAsync("factory-single-entity", nameof(NamedEntityPostSpec), () => factoryRepo.SingleOrDefaultAsync(entitySpec), factory);
@@ -531,7 +531,7 @@ async Task VerifyDetachedUpdatesAsync()
             "Acme-Detached|North|Acme-1,Acme-2");
     }
 
-    // ContextFactoryRepositoryBaseOfT detached root-only
+    // ContextFactoryRepositoryBase detached root-only
     var factory = new CountingContextFactory(options);
     var factoryRepo = new FactoryCompanyRepository(factory);
     detachedAcme.Name = "Acme-FactoryDetached";
@@ -677,7 +677,7 @@ public sealed class DeferredCompanyRepository(PostUpdateContext dbContext) : Rep
 }
 
 public sealed class FactoryCompanyRepository(IDbContextFactory<PostUpdateContext> factory)
-    : ContextFactoryRepositoryBaseOfT<Company, PostUpdateContext>(factory);
+    : ContextFactoryRepositoryBase<Company, PostUpdateContext>(factory);
 
 public sealed class CountingContextFactory(DbContextOptions<PostUpdateContext> options) : IDbContextFactory<PostUpdateContext>
 {

@@ -51,7 +51,7 @@ public virtual async Task<List<T>> ListAsync(
 
 Only the methods that materialize a list or sequence apply `PostProcessingAction`. Each one passes the rows the query returns to the delegate:
 
-- `ListAsync` on `RepositoryBase<T>` and `ContextFactoryRepositoryBaseOfT<TEntity, TContext>` (entity-level `PostProcessingAction` for `ISpecification<T>`, projection-level `PostProcessingAction` for `ISpecification<T, TResult>`).
+- `ListAsync` on `RepositoryBase<T>` and `ContextFactoryRepositoryBase<TEntity, TContext>` (entity-level `PostProcessingAction` for `ISpecification<T>`, projection-level `PostProcessingAction` for `ISpecification<T, TResult>`).
 - `ToListAsync` and `ToEnumerableAsync` on a `DbSet<T>`, from `DbSetExtensions`.
 - `InMemorySpecificationEvaluator.Evaluate`, which `Specification<T>.Evaluate` and `Specification<T, TResult>.Evaluate` call.
 
@@ -64,7 +64,7 @@ Starting in v11, passing a specification that defines an entity-level or project
 - `CountAsync` and `AnyAsync` (entity and projection, including projection specifications upcast to `ISpecification<T>`)
 - `AsAsyncEnumerable` (entity and projection, checked eagerly when called before enumeration begins)
 - `PagedListAsync` on the repositories, `ToPagedListAsync` on a `DbSet<T>`, and `EvaluatePaged` on `Specification<T>`, `Specification<T, TResult>`, and `InMemorySpecificationEvaluator` (see [How to get a page of results](../usage/use-paged-results.md))
-- `DeleteRangeAsync(ISpecification<T>)` on the repositories, and EF Core's bulk `ExecuteDeleteAsync` and `ExecuteUpdateAsync` on `RepositoryBase<T>`, `ContextFactoryRepositoryBaseOfT<TEntity, TContext>`, and `DbSetExtensions`
+- `DeleteRangeAsync(ISpecification<T>)` on the repositories, and EF Core's bulk `ExecuteDeleteAsync` and `ExecuteUpdateAsync` on `RepositoryBase<T>`, `ContextFactoryRepositoryBase<TEntity, TContext>`, and `DbSetExtensions`
 - Entity-level `((ISpecification<T>)spec).PostProcessingAction` on a projection specification (`ISpecification<T, TResult>`, for example copied via `WithProjectionOf`) passed to EF Core `ListAsync<TResult>`, `ToListAsync<TSource, TResult>`, `ToEnumerableAsync<TSource, TResult>`, or in-memory `GroupBy` `Evaluate<T, TResult>` — because entities are not materialized before SQL projection or grouping. Move the transform to a projection-level `PostProcessingAction` or express the filter in `Where`.
 
 `SpecificationEvaluator.GetQuery`, `DbSetExtensions.WithSpecification`, and `Specification<T>.IsSatisfiedBy` do not throw when `PostProcessingAction` is set.

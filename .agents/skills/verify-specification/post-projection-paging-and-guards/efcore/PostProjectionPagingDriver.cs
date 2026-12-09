@@ -535,7 +535,7 @@ public sealed class CustomerContextFactory(DbContextOptions<PagingContext> optio
     public PagingContext CreateDbContext() => new(options);
 }
 
-public sealed class CustomerFactoryRepository(IDbContextFactory<PagingContext> factory) : ContextFactoryRepositoryBaseOfT<Customer, PagingContext>(factory);
+public sealed class CustomerFactoryRepository(IDbContextFactory<PagingContext> factory) : ContextFactoryRepositoryBase<Customer, PagingContext>(factory);
 
 public sealed class SqlCommandCounter : DbCommandInterceptor
 {

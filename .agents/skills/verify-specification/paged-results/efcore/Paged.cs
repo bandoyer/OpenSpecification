@@ -1,5 +1,5 @@
 // Drives #59's paged results through the EF Core provider: PagedListAsync on RepositoryBase<T> and on
-// ContextFactoryRepositoryBaseOfT, and ToPagedListAsync on a DbSet. It seeds a database of its own on SQL Server, prints
+// ContextFactoryRepositoryBase, and ToPagedListAsync on a DbSet. It seeds a database of its own on SQL Server, prints
 // one "label: result" line per call, and drops the database. A label that shows SQL prints each command the call sent,
 // in order, on lines of their own that start "  sql: ". The recipe in features/paged-results.md copies this folder into
 // an EF Core consumer in place of the template's files, and `verify run` runs it. The output holds no ids or paths.
@@ -231,8 +231,13 @@ public sealed class SmallPageRepository(PagedContext context) : RepositoryBase<C
     protected override PaginationSettings PaginationSettings { get; } = new(5, 20);
 }
 
+#if HAS_CONTEXT_FACTORY_REPO_BASE_OF_T
 public sealed class FactoryCountryRepository(IDbContextFactory<PagedContext> factory)
     : ContextFactoryRepositoryBaseOfT<Country, PagedContext>(factory);
+#else
+public sealed class FactoryCountryRepository(IDbContextFactory<PagedContext> factory)
+    : ContextFactoryRepositoryBase<Country, PagedContext>(factory);
+#endif
 
 // Keeps the text of each command the provider sends, on one line.
 public sealed class SqlRecorder : DbCommandInterceptor

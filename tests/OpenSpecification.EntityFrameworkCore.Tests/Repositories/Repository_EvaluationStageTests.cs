@@ -114,6 +114,50 @@ public class Repository_EvaluationStageTests(TestFactory factory) : IntegrationT
         capture.Commands.Should().BeEmpty();
     }
 
+    [Fact]
+    public void ApplySpecification_ProjectedOverload_ThrowsArgumentNullExceptionBeforeInvokingEvaluator_GivenNullSpecification()
+    {
+        var evaluator = new SpySpecificationEvaluator();
+        var repo = new SpyEvaluatorRepository(DbContext, evaluator);
+        var factoryRepo = new SpyEvaluatorFactoryRepository(new SimpleContextFactory(_factory.DbContextOptions), evaluator);
+
+        var repoAct = () => _ = repo.InvokeApplyProjected<string>(null!);
+        repoAct.Should().Throw<ArgumentNullException>().WithParameterName("specification");
+
+        var factoryAct = () => _ = factoryRepo.InvokeApplyProjected<string>(null!, DbContext);
+        factoryAct.Should().Throw<ArgumentNullException>().WithParameterName("specification");
+
+        evaluator.ProjectionCalls.Should().Be(0);
+    }
+
+    private sealed class SpySpecificationEvaluator : ISpecificationEvaluator
+    {
+        public int ProjectionCalls { get; private set; }
+
+        public IQueryable<TResult> GetQuery<T, TResult>(IQueryable<T> inputQuery, ISpecification<T, TResult> specification) where T : class
+        {
+            ProjectionCalls++;
+            throw new InvalidOperationException("Evaluator must not be called for null specification.");
+        }
+
+        public IQueryable<T> GetQuery<T>(IQueryable<T> inputQuery, ISpecification<T> specification, SpecificationEvaluationStage stage = SpecificationEvaluationStage.Full) where T : class
+            => inputQuery;
+    }
+
+    private sealed class SpyEvaluatorRepository(TestDbContext context, ISpecificationEvaluator evaluator)
+        : RepositoryBase<Country>(context, evaluator)
+    {
+        public IQueryable<TResult> InvokeApplyProjected<TResult>(ISpecification<Country, TResult> spec)
+            => ApplySpecification(spec);
+    }
+
+    private sealed class SpyEvaluatorFactoryRepository(IDbContextFactory<TestDbContext> factory, ISpecificationEvaluator evaluator)
+        : ContextFactoryRepositoryBase<Country, TestDbContext>(factory, evaluator)
+    {
+        public IQueryable<TResult> InvokeApplyProjected<TResult>(ISpecification<Country, TResult> spec, TestDbContext dbContext)
+            => ApplySpecification(spec, dbContext);
+    }
+
     private sealed class CountingEvaluator : SpecificationEvaluator
     {
         public override IQueryable<T> GetQuery<T>(IQueryable<T> query, ISpecification<T> specification, SpecificationEvaluationStage stage = SpecificationEvaluationStage.Full)
@@ -131,7 +175,7 @@ public class Repository_EvaluationStageTests(TestFactory factory) : IntegrationT
     }
 
     private sealed class CountingEvaluatorFactoryRepository(IDbContextFactory<TestDbContext> factory)
-        : ContextFactoryRepositoryBaseOfT<Country, TestDbContext>(factory, new CountingEvaluator())
+        : ContextFactoryRepositoryBase<Country, TestDbContext>(factory, new CountingEvaluator())
     {
         public IQueryable<Country> InvokeApply(ISpecification<Country> spec, TestDbContext dbContext, SpecificationEvaluationStage stage)
             => ApplySpecification(spec, dbContext, stage);
@@ -160,7 +204,7 @@ public class Repository_EvaluationStageTests(TestFactory factory) : IntegrationT
     }
 
     private sealed class StageTrackingFactoryRepository(IDbContextFactory<TestDbContext> factory)
-        : ContextFactoryRepositoryBaseOfT<Country, TestDbContext>(factory)
+        : ContextFactoryRepositoryBase<Country, TestDbContext>(factory)
     {
         private readonly IDbContextFactory<TestDbContext> _factory = factory;
         public List<SpecificationEvaluationStage> ObservedStages { get; } = [];

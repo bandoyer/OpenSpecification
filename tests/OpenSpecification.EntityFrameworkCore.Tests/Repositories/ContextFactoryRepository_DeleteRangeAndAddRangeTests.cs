@@ -202,8 +202,107 @@ public class ContextFactoryRepository_DeleteRangeAndAddRangeTests(TestFactory fa
         interceptor.TotalSqlCommands.Should().Be(0);
     }
 
+    [Fact]
+    public async Task AddRangeAsync_GivenEmptyCollectionOrDeferredSequence_CreatesZeroContextsAndSkipsSaveHook()
+    {
+        var (contextFactory, interceptor) = CreateInterceptedFactory();
+        var repo = new AuditingFactoryRepository(contextFactory);
+
+        var emptyArray = Array.Empty<Country>();
+        var returnedArray = await repo.AddRangeAsync(emptyArray);
+
+        returnedArray.Should().BeSameAs(emptyArray);
+        contextFactory.Made.Should().BeEmpty();
+        repo.SavedOn.Should().BeEmpty();
+        interceptor.TotalSqlCommands.Should().Be(0);
+
+        var enumerations = 0;
+        IEnumerable<Country> EmptyDeferred()
+        {
+            enumerations++;
+            yield break;
+        }
+
+        var returnedDeferred = await repo.AddRangeAsync(EmptyDeferred());
+
+        returnedDeferred.Should().BeEmpty();
+        enumerations.Should().Be(1);
+        contextFactory.Made.Should().BeEmpty();
+        repo.SavedOn.Should().BeEmpty();
+        interceptor.TotalSqlCommands.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task DeleteRangeAsync_Entities_GivenEmptyCollectionOrDeferredSequence_ReturnsZeroWithZeroContextsAndSkipsSaveHook()
+    {
+        var (contextFactory, interceptor) = CreateInterceptedFactory();
+        var repo = new AuditingFactoryRepository(contextFactory);
+
+        (await repo.DeleteRangeAsync(Array.Empty<Country>())).Should().Be(0);
+        contextFactory.Made.Should().BeEmpty();
+        repo.SavedOn.Should().BeEmpty();
+        interceptor.TotalSqlCommands.Should().Be(0);
+
+        var enumerations = 0;
+        IEnumerable<Country> EmptyDeferred()
+        {
+            enumerations++;
+            yield break;
+        }
+
+        (await repo.DeleteRangeAsync(EmptyDeferred())).Should().Be(0);
+        enumerations.Should().Be(1);
+        contextFactory.Made.Should().BeEmpty();
+        repo.SavedOn.Should().BeEmpty();
+        interceptor.TotalSqlCommands.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task DeleteRangeAsync_Entities_ThrowsArgumentNullExceptionWithZeroContextsAndZeroSql_GivenNull()
+    {
+        var (contextFactory, interceptor) = CreateInterceptedFactory();
+        var repo = new AuditingFactoryRepository(contextFactory);
+
+        (await FluentActions.Awaiting(() => repo.DeleteRangeAsync((IEnumerable<Country>)null!))
+            .Should().ThrowAsync<ArgumentNullException>())
+            .WithParameterName("entities");
+
+        contextFactory.Made.Should().BeEmpty();
+        repo.SavedOn.Should().BeEmpty();
+        interceptor.TotalSqlCommands.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task DeleteRangeAsync_Entities_GivenNonEmptyDeferredSequence_EnumeratesOnceAndDeletesRows()
+    {
+        var seeded = new[]
+        {
+            new Country { Name = "Delete-1" },
+            new Country { Name = "Delete-2" },
+            new Country { Name = "Keep-1" },
+        };
+        await SeedRangeAsync<Country>(seeded);
+
+        var (contextFactory, _) = CreateInterceptedFactory();
+        var repo = new AuditingFactoryRepository(contextFactory);
+        var enumerations = 0;
+        var deferred = new[] { seeded[0].Id, seeded[1].Id }.Select(id =>
+        {
+            enumerations++;
+            return new Country { Id = id };
+        });
+
+        var deleted = await repo.DeleteRangeAsync(deferred);
+
+        deleted.Should().Be(2);
+        enumerations.Should().Be(2);
+        contextFactory.Made.Should().ContainSingle().Which.IsDisposed.Should().BeTrue();
+        repo.SavedOn.Should().ContainSingle().Which.Should().BeSameAs(contextFactory.Made[0]);
+        (await ReadCountriesFreshAsync()).Select(c => c.Name).Should().Equal("Keep-1");
+    }
+
     private sealed class AuditingFactoryRepository(IDbContextFactory<TestDbContext> dbContextFactory)
-        : ContextFactoryRepositoryBaseOfT<Country, TestDbContext>(dbContextFactory)
+        : ContextFactoryRepositoryBase<Country, TestDbContext>(dbContextFactory)
     {
         public List<TestDbContext> SavedOn { get; } = [];
 

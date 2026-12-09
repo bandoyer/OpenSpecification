@@ -4,7 +4,7 @@ Since #59, a developer gets one page of a specification's rows, with the page's 
 
 ## Sub-features
 
-- `page`: page 2 of 25 matches, ten to a page, through EF Core's `RepositoryBase<T>`, `ContextFactoryRepositoryBaseOfT`, and `DbSet`.
+- `page`: page 2 of 25 matches, ten to a page, through EF Core's `RepositoryBase<T>`, `ContextFactoryRepositoryBase`, and `DbSet`.
 - `projected-page`: the `ISpecification<T, TResult>` overloads with a `Select`, and with a `SelectMany`, whose total counts the flattened rows in EF Core.
 - `clamping`: a page past the last, a page of 0, -1 or null, a page size of 0, null or past the limit, and a specification nothing matches.
 - `settings`: `PaginationSettings` passed to `ToPagedListAsync`, a repository subclass that overrides `PaginationSettings`, and the settings' argument checks.
