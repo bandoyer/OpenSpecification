@@ -75,6 +75,7 @@ internal sealed class ProjectionDescribeProperties
     internal required PropertyInfo SelectorMany { get; init; }
     internal required PropertyInfo IsGrouped { get; init; }
     internal required PropertyInfo ResultOrderExpressions { get; init; }
+    internal required Func<object?, int> CountResultOrderExpressions { get; init; }
     internal required PropertyInfo ResultSkip { get; init; }
     internal required PropertyInfo ResultTake { get; init; }
     internal required PropertyInfo PostProcessingAction { get; init; }
@@ -181,12 +182,18 @@ internal static class ProjectionTypeCache<T>
                             && resultSkip is not null
                             && resultTake is not null)
                         {
+                            var orderElementType = resultOrderExpressions.PropertyType.IsGenericType
+                                ? resultOrderExpressions.PropertyType.GetGenericArguments()[0]
+                                : null;
                             describeProperties = new ProjectionDescribeProperties
                             {
                                 Selector = selector,
                                 SelectorMany = selectorMany,
                                 IsGrouped = isGrouped,
                                 ResultOrderExpressions = resultOrderExpressions,
+                                CountResultOrderExpressions = orderElementType is not null
+                                    ? UntypedSequenceCounter.GetCounter(orderElementType)
+                                    : UntypedSequenceCounter.CountFallback,
                                 ResultSkip = resultSkip,
                                 ResultTake = resultTake,
                                 PostProcessingAction = postProcessingProperty,

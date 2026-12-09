@@ -248,6 +248,17 @@ void VerifyISpecificationDescribe()
     Check("describe-extension-custom-non-enumerating",
         selectDesc == "CustomSelectBackedSpec: OrderBy(2), TagWith(2)" && selectBacked.FactoryCalls == 0,
         $"desc={selectDesc}, calls={selectBacked.FactoryCalls}");
+
+    var projSelectBacked = new CustomProjectedSelectBackedSpec();
+    ISpecification<Customer, string> projSelectDirect = projSelectBacked;
+    ISpecification<Customer> projSelectUpcast = projSelectBacked;
+    var projDirectDesc = projSelectDirect.Describe();
+    var projUpcastDesc = projSelectUpcast.Describe();
+    Check("describe-extension-custom-projected-non-enumerating",
+        projDirectDesc == "CustomProjectedSelectBackedSpec: Select, ResultOrderBy(2)"
+        && projUpcastDesc == projDirectDesc
+        && projSelectBacked.FactoryCalls == 0,
+        $"direct={projDirectDesc}, upcast={projUpcastDesc}, calls={projSelectBacked.FactoryCalls}");
 }
 
 // 4. InMemoryRepository<T> cancellation parity, single EnsurePageable, case-insensitive convention keys
@@ -573,6 +584,44 @@ public sealed class CustomSelectBackedSpec : ISpecification<Customer>
     public bool IsSatisfiedBy(Customer entity) => true;
     public PagedResult<Customer> EvaluatePaged(IEnumerable<Customer> entities, IPagingFilter filter) => InMemorySpecificationEvaluator.Default.EvaluatePaged(entities, this, filter);
     public PagedResult<Customer> EvaluatePaged(IEnumerable<Customer> entities, IPagingFilter filter, PaginationSettings settings) => InMemorySpecificationEvaluator.Default.EvaluatePaged(entities, this, filter, settings);
+}
+
+public sealed class CustomProjectedSelectBackedSpec : ISpecification<Customer, string>
+{
+    public int FactoryCalls { get; private set; }
+    public Expression<Func<Customer, string>>? Selector => c => c.Name;
+    public Expression<Func<Customer, IEnumerable<string>>>? SelectorMany => null;
+    public Func<IEnumerable<string>, IEnumerable<string>>? PostProcessingAction => null;
+    Func<IEnumerable<Customer>, IEnumerable<Customer>>? ISpecification<Customer>.PostProcessingAction => null;
+    public IEnumerable<OrderExpressionInfo<string>> ResultOrderExpressions =>
+        new[] { OrderTypeEnum.OrderBy, OrderTypeEnum.ThenBy }.Select(t => { FactoryCalls++; return OrderExpressionInfo<string>.Create(s => s, t); });
+    public int ResultSkip => -1;
+    public int ResultTake => -1;
+    public bool IsGrouped => false;
+    public Dictionary<string, object> Items { get; } = [];
+    public IEnumerable<WhereExpressionInfo<Customer>> WhereExpressions => [];
+    public IEnumerable<OrderExpressionInfo<Customer>> OrderExpressions => [];
+    public IEnumerable<IncludeExpressionInfo<Customer>> IncludeExpressions => [];
+    public IEnumerable<string> IncludeStrings => [];
+    public IEnumerable<SearchExpressionInfo<Customer>> SearchCriterias => [];
+    public int Take => -1;
+    public int Skip => -1;
+    public IEnumerable<string> QueryTags => [];
+    public bool AsTracking => false;
+    public bool AsNoTracking => false;
+    public bool AsSplitQuery => false;
+    public bool AsNoTrackingWithIdentityResolution => false;
+    public bool IgnoreQueryFilters => false;
+    public bool IgnoreAutoIncludes => false;
+    public IEnumerable<string> IgnoredQueryFilters => [];
+    public bool IsDistinct => false;
+    public IEnumerable<string> Evaluate(IEnumerable<Customer> entities) => InMemorySpecificationEvaluator.Default.Evaluate(entities, this);
+    IEnumerable<Customer> ISpecification<Customer>.Evaluate(IEnumerable<Customer> entities) => InMemorySpecificationEvaluator.Default.Evaluate(entities, (ISpecification<Customer>)this);
+    public bool IsSatisfiedBy(Customer entity) => SpecificationValidator.Default.IsValid(entity, this);
+    public PagedResult<string> EvaluatePaged(IEnumerable<Customer> entities, IPagingFilter filter) => InMemorySpecificationEvaluator.Default.EvaluatePaged(entities, this, filter);
+    public PagedResult<string> EvaluatePaged(IEnumerable<Customer> entities, IPagingFilter filter, PaginationSettings settings) => InMemorySpecificationEvaluator.Default.EvaluatePaged(entities, this, filter, settings);
+    PagedResult<Customer> ISpecification<Customer>.EvaluatePaged(IEnumerable<Customer> entities, IPagingFilter filter) => InMemorySpecificationEvaluator.Default.EvaluatePaged(entities, (ISpecification<Customer>)this, filter);
+    PagedResult<Customer> ISpecification<Customer>.EvaluatePaged(IEnumerable<Customer> entities, IPagingFilter filter, PaginationSettings settings) => InMemorySpecificationEvaluator.Default.EvaluatePaged(entities, (ISpecification<Customer>)this, filter, settings);
 }
 
 public sealed class CountingPostProcessingProbeSpec : Specification<Customer>, ISpecification<Customer>

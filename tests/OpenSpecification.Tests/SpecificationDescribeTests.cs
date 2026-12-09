@@ -230,11 +230,23 @@ public class SpecificationDescribeTests
     {
         ISpecification<Customer> customNulls = new CustomNullCollectionsSpec();
         var customSelect = new CustomSelectBackedSpec();
+        var customProjectedSelect = new CustomProjectedSelectBackedSpec();
+        ISpecification<Customer, string> customProjectedDirect = customProjectedSelect;
+        ISpecification<Customer> customProjectedUpcast = customProjectedSelect;
 
         customNulls.Describe().Should().Be("CustomNullCollectionsSpec: (empty)");
         ((ISpecification<Customer>)customSelect).Describe().Should().Be("CustomSelectBackedSpec: OrderBy(2), TagWith(2)");
         customSelect.TagFactoryCalls.Should().Be(0);
         customSelect.OrderFactoryCalls.Should().Be(0);
+
+        const string expectedProjected = "CustomProjectedSelectBackedSpec: Select, ResultOrderBy(2)";
+        customProjectedDirect.Describe().Should().Be(expectedProjected);
+        customProjectedUpcast.Describe().Should().Be(expectedProjected);
+        customProjectedSelect.ResultOrderFactoryCalls.Should().Be(0);
+
+        // Where-backed ResultOrderExpressions has no cheap non-enumerated count and still reports exact filtered count.
+        ISpecification<Customer> customProjectedWhere = new CustomProjectedWhereBackedSpec();
+        customProjectedWhere.Describe().Should().Be("CustomProjectedWhereBackedSpec: Select, ResultOrderBy(1)");
     }
 
     private sealed class CustomAllEntitySpec : ISpecification<Customer>
@@ -390,6 +402,83 @@ public class SpecificationDescribeTests
         public bool IsSatisfiedBy(Customer entity) => true;
         public OpenSpecification.Paging.PagedResult<Customer> EvaluatePaged(IEnumerable<Customer> entities, OpenSpecification.Paging.IPagingFilter filter) => throw new NotImplementedException();
         public OpenSpecification.Paging.PagedResult<Customer> EvaluatePaged(IEnumerable<Customer> entities, OpenSpecification.Paging.IPagingFilter filter, OpenSpecification.Paging.PaginationSettings settings) => throw new NotImplementedException();
+    }
+
+    private sealed class CustomProjectedSelectBackedSpec : ISpecification<Customer, string>
+    {
+        public int ResultOrderFactoryCalls { get; private set; }
+        public Expression<Func<Customer, string>>? Selector => c => c.Name;
+        public Expression<Func<Customer, IEnumerable<string>>>? SelectorMany => null;
+        public Func<IEnumerable<string>, IEnumerable<string>>? PostProcessingAction => null;
+        Func<IEnumerable<Customer>, IEnumerable<Customer>>? ISpecification<Customer>.PostProcessingAction => null;
+        public IEnumerable<OrderExpressionInfo<string>> ResultOrderExpressions =>
+            new[] { OrderTypeEnum.OrderBy, OrderTypeEnum.ThenBy }.Select(t => { ResultOrderFactoryCalls++; return OrderExpressionInfo<string>.Create(s => s, t); });
+        public int ResultSkip => -1;
+        public int ResultTake => -1;
+        public bool IsGrouped => false;
+        public Dictionary<string, object> Items { get; } = [];
+        public IEnumerable<WhereExpressionInfo<Customer>> WhereExpressions => [];
+        public IEnumerable<OrderExpressionInfo<Customer>> OrderExpressions => [];
+        public IEnumerable<IncludeExpressionInfo<Customer>> IncludeExpressions => [];
+        public IEnumerable<string> IncludeStrings => [];
+        public IEnumerable<SearchExpressionInfo<Customer>> SearchCriterias => [];
+        public int Take => -1;
+        public int Skip => -1;
+        public IEnumerable<string> QueryTags => [];
+        public bool AsTracking => false;
+        public bool AsNoTracking => false;
+        public bool AsSplitQuery => false;
+        public bool AsNoTrackingWithIdentityResolution => false;
+        public bool IgnoreQueryFilters => false;
+        public bool IgnoreAutoIncludes => false;
+        public IEnumerable<string> IgnoredQueryFilters => [];
+        public bool IsDistinct => false;
+        public IEnumerable<string> Evaluate(IEnumerable<Customer> entities) => [];
+        IEnumerable<Customer> ISpecification<Customer>.Evaluate(IEnumerable<Customer> entities) => entities;
+        public bool IsSatisfiedBy(Customer entity) => true;
+        public OpenSpecification.Paging.PagedResult<string> EvaluatePaged(IEnumerable<Customer> entities, OpenSpecification.Paging.IPagingFilter filter) => throw new NotImplementedException();
+        public OpenSpecification.Paging.PagedResult<string> EvaluatePaged(IEnumerable<Customer> entities, OpenSpecification.Paging.IPagingFilter filter, OpenSpecification.Paging.PaginationSettings settings) => throw new NotImplementedException();
+        OpenSpecification.Paging.PagedResult<Customer> ISpecification<Customer>.EvaluatePaged(IEnumerable<Customer> entities, OpenSpecification.Paging.IPagingFilter filter) => throw new NotImplementedException();
+        OpenSpecification.Paging.PagedResult<Customer> ISpecification<Customer>.EvaluatePaged(IEnumerable<Customer> entities, OpenSpecification.Paging.IPagingFilter filter, OpenSpecification.Paging.PaginationSettings settings) => throw new NotImplementedException();
+    }
+
+    private sealed class CustomProjectedWhereBackedSpec : ISpecification<Customer, string>
+    {
+        public Expression<Func<Customer, string>>? Selector => c => c.Name;
+        public Expression<Func<Customer, IEnumerable<string>>>? SelectorMany => null;
+        public Func<IEnumerable<string>, IEnumerable<string>>? PostProcessingAction => null;
+        Func<IEnumerable<Customer>, IEnumerable<Customer>>? ISpecification<Customer>.PostProcessingAction => null;
+        public IEnumerable<OrderExpressionInfo<string>> ResultOrderExpressions =>
+            new[] { OrderTypeEnum.OrderBy, OrderTypeEnum.ThenBy }
+                .Where(t => t == OrderTypeEnum.OrderBy)
+                .Select(t => OrderExpressionInfo<string>.Create(s => s, t));
+        public int ResultSkip => -1;
+        public int ResultTake => -1;
+        public bool IsGrouped => false;
+        public Dictionary<string, object> Items { get; } = [];
+        public IEnumerable<WhereExpressionInfo<Customer>> WhereExpressions => [];
+        public IEnumerable<OrderExpressionInfo<Customer>> OrderExpressions => [];
+        public IEnumerable<IncludeExpressionInfo<Customer>> IncludeExpressions => [];
+        public IEnumerable<string> IncludeStrings => [];
+        public IEnumerable<SearchExpressionInfo<Customer>> SearchCriterias => [];
+        public int Take => -1;
+        public int Skip => -1;
+        public IEnumerable<string> QueryTags => [];
+        public bool AsTracking => false;
+        public bool AsNoTracking => false;
+        public bool AsSplitQuery => false;
+        public bool AsNoTrackingWithIdentityResolution => false;
+        public bool IgnoreQueryFilters => false;
+        public bool IgnoreAutoIncludes => false;
+        public IEnumerable<string> IgnoredQueryFilters => [];
+        public bool IsDistinct => false;
+        public IEnumerable<string> Evaluate(IEnumerable<Customer> entities) => [];
+        IEnumerable<Customer> ISpecification<Customer>.Evaluate(IEnumerable<Customer> entities) => entities;
+        public bool IsSatisfiedBy(Customer entity) => true;
+        public OpenSpecification.Paging.PagedResult<string> EvaluatePaged(IEnumerable<Customer> entities, OpenSpecification.Paging.IPagingFilter filter) => throw new NotImplementedException();
+        public OpenSpecification.Paging.PagedResult<string> EvaluatePaged(IEnumerable<Customer> entities, OpenSpecification.Paging.IPagingFilter filter, OpenSpecification.Paging.PaginationSettings settings) => throw new NotImplementedException();
+        OpenSpecification.Paging.PagedResult<Customer> ISpecification<Customer>.EvaluatePaged(IEnumerable<Customer> entities, OpenSpecification.Paging.IPagingFilter filter) => throw new NotImplementedException();
+        OpenSpecification.Paging.PagedResult<Customer> ISpecification<Customer>.EvaluatePaged(IEnumerable<Customer> entities, OpenSpecification.Paging.IPagingFilter filter, OpenSpecification.Paging.PaginationSettings settings) => throw new NotImplementedException();
     }
 
     private sealed class HybridEntityProjectedSpec : Specification<Customer>, ISpecification<Customer, string>

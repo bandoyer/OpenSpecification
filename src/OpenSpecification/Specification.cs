@@ -2,6 +2,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
+using System.Reflection;
 using System.Text;
 using OpenSpecification.Paging;
 
@@ -610,7 +611,7 @@ public class Specification<T> : ISpecification<T>
         description.Flag("Select", projection.Selector.GetValue(specification) is not null);
         description.Flag("SelectMany", projection.SelectorMany.GetValue(specification) is not null);
         description.Flag("Distinct", isDistinct);
-        description.Count("ResultOrderBy", CountUntypedSequence(projection.ResultOrderExpressions.GetValue(specification)));
+        description.Count("ResultOrderBy", projection.CountResultOrderExpressions(projection.ResultOrderExpressions.GetValue(specification)));
 
         var resultSkip = projection.ResultSkip.GetValue(specification) is int rs ? rs : -1;
         var resultTake = projection.ResultTake.GetValue(specification) is int rt ? rt : -1;
@@ -636,45 +637,6 @@ public class Specification<T> : ISpecification<T>
 
         description.Count("Include", totalIncludes - thenIncludes);
         description.Count("ThenInclude", thenIncludes);
-    }
-
-    private static int CountUntypedSequence(object? sequence)
-    {
-        if (sequence is null)
-        {
-            return 0;
-        }
-
-        if (sequence is ICollection nonGenericCollection)
-        {
-            return nonGenericCollection.Count;
-        }
-
-        if (sequence is IReadOnlyCollection<object> readOnlyCollection)
-        {
-            return readOnlyCollection.Count;
-        }
-
-        if (sequence is IEnumerable enumerable)
-        {
-            var count = 0;
-            var enumerator = enumerable.GetEnumerator();
-            try
-            {
-                while (enumerator.MoveNext())
-                {
-                    count++;
-                }
-            }
-            finally
-            {
-                (enumerator as IDisposable)?.Dispose();
-            }
-
-            return count;
-        }
-
-        return 0;
     }
 
     private static readonly ConcurrentDictionary<Type, bool> _hasOwnItemsCache = new();
@@ -1148,5 +1110,83 @@ public class Specification<T> : ISpecification<T>
     {
         public OneOrMany<string> QueryTags;
         public OneOrMany<string> IgnoredQueryFilters;
+    }
+}
+
+internal static class UntypedSequenceCounter
+{
+    private static readonly ConcurrentDictionary<Type, Func<object?, int>> Cache = new();
+    private static readonly MethodInfo? CountTypedMethod =
+        typeof(UntypedSequenceCounter).GetMethod(nameof(CountTyped), BindingFlags.NonPublic | BindingFlags.Static);
+
+    [DynamicDependency(nameof(CountTyped), typeof(UntypedSequenceCounter))]
+    [UnconditionalSuppressMessage(
+        "Trimming",
+        "IL2060",
+        Justification = "CountTyped<TElement> has no reflection requirements on TElement; falls back to CountFallback if generic instantiation fails under trimming.")]
+    [UnconditionalSuppressMessage(
+        "AOT",
+        "IL3050",
+        Justification = "elementType is always the reference type OrderExpressionInfo<TResult>, which shares canonical AOT code; any instantiation failure falls back cleanly to CountFallback.")]
+    internal static Func<object?, int> GetCounter(Type elementType)
+        => Cache.GetOrAdd(elementType, static type =>
+        {
+            if (CountTypedMethod is null)
+            {
+                return CountFallback;
+            }
+
+            try
+            {
+                return CountTypedMethod.MakeGenericMethod(type).CreateDelegate<Func<object?, int>>();
+            }
+            catch
+            {
+                return CountFallback;
+            }
+        });
+
+    private static int CountTyped<TElement>(object? sequence)
+        => sequence is IEnumerable<TElement> typed
+            ? (typed.TryGetNonEnumeratedCount(out var count) ? count : typed.Count())
+            : CountFallback(sequence);
+
+    internal static int CountFallback(object? sequence)
+    {
+        if (sequence is null)
+        {
+            return 0;
+        }
+
+        if (sequence is ICollection nonGenericCollection)
+        {
+            return nonGenericCollection.Count;
+        }
+
+        if (sequence is IReadOnlyCollection<object> readOnlyCollection)
+        {
+            return readOnlyCollection.Count;
+        }
+
+        if (sequence is IEnumerable enumerable)
+        {
+            var count = 0;
+            var enumerator = enumerable.GetEnumerator();
+            try
+            {
+                while (enumerator.MoveNext())
+                {
+                    count++;
+                }
+            }
+            finally
+            {
+                (enumerator as IDisposable)?.Dispose();
+            }
+
+            return count;
+        }
+
+        return 0;
     }
 }
