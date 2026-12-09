@@ -657,30 +657,12 @@ public class Specification<T> : ISpecification<T>
         => sequence switch
         {
             null => 0,
+            IReadOnlyCollection<IOrderExpressionInfo> readOnlyCollection => readOnlyCollection.Count,
+            IEnumerable<IOrderExpressionInfo> enumerable => enumerable.Count(),
             ICollection nonGenericCollection => nonGenericCollection.Count,
-            IReadOnlyCollection<object> readOnlyCollection => readOnlyCollection.Count,
-            IEnumerable enumerable => CountEnumerable(enumerable),
+            IEnumerable enumerable => enumerable.Cast<object?>().Count(),
             _ => 0,
         };
-
-    private static int CountEnumerable(IEnumerable enumerable)
-    {
-        var count = 0;
-        var enumerator = enumerable.GetEnumerator();
-        try
-        {
-            while (enumerator.MoveNext())
-            {
-                count++;
-            }
-        }
-        finally
-        {
-            (enumerator as IDisposable)?.Dispose();
-        }
-
-        return count;
-    }
 
     private int ReadItemsCountNonAllocating()
     {

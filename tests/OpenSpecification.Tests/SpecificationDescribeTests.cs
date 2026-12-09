@@ -281,6 +281,30 @@ public class SpecificationDescribeTests
         emptyIncludes.GetEnumeratorCalls.Should().Be(0);
     }
 
+    [Fact]
+    public void Describe_HybridProjection_CountsDeclaredOrderExpressionView_OverInheritedEnumerables()
+    {
+        var intLabelHybrid = new HybridOrdersSpec<string>(new OrdersWithIntLabels<string>(
+            OrderExpressionInfo<string>.Create(s => s, OrderTypeEnum.OrderBy)));
+        ((ISpecification<Customer, string>)intLabelHybrid).ResultOrderExpressions.Count().Should().Be(1);
+        intLabelHybrid.Describe().Should().Be("HybridOrdersSpec<String>: Select, ResultOrderBy(1)");
+
+        var stringLabelHybrid = new HybridOrdersSpec<string>(new OrdersWithStringLabels<string>(
+            OrderExpressionInfo<string>.Create(s => s, OrderTypeEnum.OrderBy)));
+        ((ISpecification<Customer, string>)stringLabelHybrid).ResultOrderExpressions.Count().Should().Be(1);
+        stringLabelHybrid.Describe().Should().Be("HybridOrdersSpec<String>: Select, ResultOrderBy(1)");
+
+        var valueResultHybrid = new HybridOrdersSpec<int>(new OrdersWithIntLabels<int>(
+            OrderExpressionInfo<int>.Create(i => i, OrderTypeEnum.OrderBy)));
+        ((ISpecification<Customer, int>)valueResultHybrid).ResultOrderExpressions.Count().Should().Be(1);
+        valueResultHybrid.Describe().Should().Be("HybridOrdersSpec<Int32>: Select, ResultOrderBy(1)");
+
+        var nonGenericCollection = new NonGenericCountOnlyOrders<string>(2);
+        var collectionHybrid = new HybridOrdersSpec<string>(nonGenericCollection);
+        collectionHybrid.Describe().Should().Be("HybridOrdersSpec<String>: Select, ResultOrderBy(2)");
+        nonGenericCollection.GetEnumeratorCalls.Should().Be(0);
+    }
+
     private sealed class CustomAllEntitySpec : ISpecification<Customer>
     {
         public Dictionary<string, object> Items { get; } = new() { ["k"] = 1 };
@@ -775,5 +799,72 @@ public class SpecificationDescribeTests
         IEnumerable<string> ISpecification<Customer>.IgnoredQueryFilters => null!;
         IEnumerable<string> ISpecification<Customer>.QueryTags => null!;
         Dictionary<string, object> ISpecification<Customer>.Items => null!;
+    }
+
+    private sealed class HybridOrdersSpec<TResult>(IEnumerable<OrderExpressionInfo<TResult>> orders)
+        : Specification<Customer>, ISpecification<Customer, TResult>
+    {
+        public Expression<Func<Customer, TResult>>? Selector => _ => default!;
+        public Expression<Func<Customer, IEnumerable<TResult>>>? SelectorMany => null;
+        public IEnumerable<OrderExpressionInfo<TResult>> ResultOrderExpressions => orders;
+        public bool IsGrouped => false;
+        public int ResultSkip => -1;
+        public int ResultTake => -1;
+        public new Func<IEnumerable<TResult>, IEnumerable<TResult>>? PostProcessingAction => null;
+        public new IEnumerable<TResult> Evaluate(IEnumerable<Customer> entities) => [];
+        public new OpenSpecification.Paging.PagedResult<TResult> EvaluatePaged(IEnumerable<Customer> entities, OpenSpecification.Paging.IPagingFilter filter) => throw new NotImplementedException();
+        public new OpenSpecification.Paging.PagedResult<TResult> EvaluatePaged(IEnumerable<Customer> entities, OpenSpecification.Paging.IPagingFilter filter, OpenSpecification.Paging.PaginationSettings settings) => throw new NotImplementedException();
+    }
+
+    private class IntLabelsBase : IEnumerable<int>
+    {
+        public IEnumerator<int> GetEnumerator() => Enumerable.Range(1, 2).GetEnumerator();
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
+    private sealed class OrdersWithIntLabels<TResult>(params OrderExpressionInfo<TResult>[] orders)
+        : IntLabelsBase, IEnumerable<OrderExpressionInfo<TResult>>
+    {
+        IEnumerator<OrderExpressionInfo<TResult>> IEnumerable<OrderExpressionInfo<TResult>>.GetEnumerator()
+        {
+            foreach (var order in orders)
+            {
+                yield return order;
+            }
+        }
+    }
+
+    private class StringLabelsBase : IEnumerable<string>
+    {
+        public IEnumerator<string> GetEnumerator() => ((IEnumerable<string>)["a", "b"]).GetEnumerator();
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
+    private sealed class OrdersWithStringLabels<TResult>(params OrderExpressionInfo<TResult>[] orders)
+        : StringLabelsBase, IEnumerable<OrderExpressionInfo<TResult>>
+    {
+        IEnumerator<OrderExpressionInfo<TResult>> IEnumerable<OrderExpressionInfo<TResult>>.GetEnumerator()
+        {
+            foreach (var order in orders)
+            {
+                yield return order;
+            }
+        }
+    }
+
+    private sealed class NonGenericCountOnlyOrders<TResult>(int count)
+        : System.Collections.ICollection, IEnumerable<OrderExpressionInfo<TResult>>
+    {
+        public int Count => count;
+        public bool IsSynchronized => false;
+        public object SyncRoot => this;
+        public int GetEnumeratorCalls { get; private set; }
+        public void CopyTo(Array array, int index) => throw new NotSupportedException();
+        public IEnumerator<OrderExpressionInfo<TResult>> GetEnumerator()
+        {
+            GetEnumeratorCalls++;
+            throw new InvalidOperationException("ENUMERATED");
+        }
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
     }
 }
