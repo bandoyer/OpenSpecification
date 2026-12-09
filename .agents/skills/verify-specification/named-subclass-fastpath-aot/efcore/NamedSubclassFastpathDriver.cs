@@ -401,7 +401,9 @@ async Task VerifyGuardsDistinctAndHybridsAsync()
 
     // 4a. PostProcessingGuard & BulkSpecificationGuard on named, upcast, hybrid, double-projection, and cross-entity specs
     sqlInterceptor.Reset();
+#pragma warning disable OSPEC004 // Intentionally exercises runtime PostProcessingGuard rejection on CountAsync
     var upcastPostThrew = await ThrowsAsync<NotSupportedException>(() => repo.CountAsync((ISpecification<Parent>)new NamedProjectionPostSpec()));
+#pragma warning restore OSPEC004
     var hybridPostThrew = await ThrowsAsync<NotSupportedException>(() => repo.CountAsync((ISpecification<Parent>)new HybridProjectionSpec(withPost: true)));
     var doublePostThrew = await ThrowsAsync<NotSupportedException>(() => repo.CountAsync((ISpecification<Parent>)new DoubleProjectionPostSpec()));
     var upcastBulkThrew = await ThrowsAsync<NotSupportedException>(() => repo.DeleteRangeAsync((ISpecification<Parent>)new SingleResultOrderNamedSpec()));
