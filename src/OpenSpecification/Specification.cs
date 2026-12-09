@@ -2,6 +2,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Threading;
 using OpenSpecification.Paging;
@@ -193,14 +194,31 @@ public class Specification<T, TResult> : Specification<T>, ISpecification<T, TRe
                 static s => s.ResultOrderExpressions,
                 out _);
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static bool TryGetOwnResultOrderExpressions(
+        ISpecification<T, TResult> specification,
+        out OneOrMany<OrderExpressionInfo<TResult>> own,
+        out IEnumerable<OrderExpressionInfo<TResult>>? fallback)
+    {
+        if (specification.GetType() == typeof(Specification<T, TResult>))
+        {
+            own = ((Specification<T, TResult>)specification)._resultOrderSteps;
+            fallback = null;
+            return true;
+        }
+
+        return TryGetOwnResultOrderExpressionsSlow(specification, out own, out fallback);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool TryGetOwnResultOrderExpressionsSlow(
         ISpecification<T, TResult> specification,
         out OneOrMany<OrderExpressionInfo<TResult>> own,
         out IEnumerable<OrderExpressionInfo<TResult>>? fallback)
     {
         if (specification is Specification<T, TResult> spec)
         {
-            if (spec.IsExactBuiltInType
+            if (SpecificationMemberCache.IsOwnFast(spec.GetType(), SpecificationMemberCache.ShiftResultOrderExpressions)
                 || SpecificationMemberCache.TryResolveOwnCollection<ISpecification<T, TResult>, OrderExpressionInfo<TResult>>(
                     specification,
                     spec,
@@ -867,14 +885,32 @@ public class Specification<T> : ISpecification<T>
                 static s => s.OrderExpressions,
                 out _);
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static bool TryGetOwnWhereExpressions(
+        ISpecification<T> specification,
+        out OneOrMany<WhereExpressionInfo<T>> own,
+        out IEnumerable<WhereExpressionInfo<T>>? fallback)
+    {
+        if (specification.GetType() == typeof(Specification<T>))
+        {
+            own = ((Specification<T>)specification)._whereExpressions;
+            fallback = null;
+            return true;
+        }
+
+        return TryGetOwnWhereExpressionsSlow(specification, out own, out fallback);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool TryGetOwnWhereExpressionsSlow(
         ISpecification<T> specification,
         out OneOrMany<WhereExpressionInfo<T>> own,
         out IEnumerable<WhereExpressionInfo<T>>? fallback)
     {
         if (specification is Specification<T> spec)
         {
-            if (spec.IsExactBuiltInType
+            if (SpecificationMemberCache.IsOwnFast(spec.GetType(), SpecificationMemberCache.ShiftWhereExpressions)
+                || spec.IsExactBuiltInType
                 || SpecificationMemberCache.TryResolveOwnCollection<ISpecification<T>, WhereExpressionInfo<T>>(
                     specification,
                     spec,
@@ -897,14 +933,32 @@ public class Specification<T> : ISpecification<T>
         return false;
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static bool TryGetOwnSearchExpressions(
+        ISpecification<T> specification,
+        out OneOrMany<SearchExpressionInfo<T>> own,
+        out IEnumerable<SearchExpressionInfo<T>>? fallback)
+    {
+        if (specification.GetType() == typeof(Specification<T>))
+        {
+            own = ((Specification<T>)specification)._searchExpressions;
+            fallback = null;
+            return true;
+        }
+
+        return TryGetOwnSearchExpressionsSlow(specification, out own, out fallback);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool TryGetOwnSearchExpressionsSlow(
         ISpecification<T> specification,
         out OneOrMany<SearchExpressionInfo<T>> own,
         out IEnumerable<SearchExpressionInfo<T>>? fallback)
     {
         if (specification is Specification<T> spec)
         {
-            if (spec.IsExactBuiltInType
+            if (SpecificationMemberCache.IsOwnFast(spec.GetType(), SpecificationMemberCache.ShiftSearchCriterias)
+                || spec.IsExactBuiltInType
                 || SpecificationMemberCache.TryResolveOwnCollection<ISpecification<T>, SearchExpressionInfo<T>>(
                     specification,
                     spec,
@@ -927,14 +981,32 @@ public class Specification<T> : ISpecification<T>
         return false;
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static bool TryGetOwnOrderExpressions(
+        ISpecification<T> specification,
+        out OneOrMany<OrderExpressionInfo<T>> own,
+        out IEnumerable<OrderExpressionInfo<T>>? fallback)
+    {
+        if (specification.GetType() == typeof(Specification<T>))
+        {
+            own = ((Specification<T>)specification)._orderExpressions;
+            fallback = null;
+            return true;
+        }
+
+        return TryGetOwnOrderExpressionsSlow(specification, out own, out fallback);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool TryGetOwnOrderExpressionsSlow(
         ISpecification<T> specification,
         out OneOrMany<OrderExpressionInfo<T>> own,
         out IEnumerable<OrderExpressionInfo<T>>? fallback)
     {
         if (specification is Specification<T> spec)
         {
-            if (spec.IsExactBuiltInType
+            if (SpecificationMemberCache.IsOwnFast(spec.GetType(), SpecificationMemberCache.ShiftOrderExpressions)
+                || spec.IsExactBuiltInType
                 || SpecificationMemberCache.TryResolveOwnCollection<ISpecification<T>, OrderExpressionInfo<T>>(
                     specification,
                     spec,
@@ -957,14 +1029,32 @@ public class Specification<T> : ISpecification<T>
         return false;
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static bool TryGetOwnIncludeExpressions(
+        ISpecification<T> specification,
+        out OneOrMany<IncludeExpressionInfo<T>> own,
+        out IEnumerable<IncludeExpressionInfo<T>>? fallback)
+    {
+        if (specification.GetType() == typeof(Specification<T>))
+        {
+            own = ((Specification<T>)specification)._includeExpressions;
+            fallback = null;
+            return true;
+        }
+
+        return TryGetOwnIncludeExpressionsSlow(specification, out own, out fallback);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool TryGetOwnIncludeExpressionsSlow(
         ISpecification<T> specification,
         out OneOrMany<IncludeExpressionInfo<T>> own,
         out IEnumerable<IncludeExpressionInfo<T>>? fallback)
     {
         if (specification is Specification<T> spec)
         {
-            if (spec.IsExactBuiltInType
+            if (SpecificationMemberCache.IsOwnFast(spec.GetType(), SpecificationMemberCache.ShiftIncludeExpressions)
+                || spec.IsExactBuiltInType
                 || SpecificationMemberCache.TryResolveOwnCollection<ISpecification<T>, IncludeExpressionInfo<T>>(
                     specification,
                     spec,
@@ -987,14 +1077,32 @@ public class Specification<T> : ISpecification<T>
         return false;
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static bool TryGetOwnIncludeStrings(
+        ISpecification<T> specification,
+        out OneOrMany<string> own,
+        out IEnumerable<string>? fallback)
+    {
+        if (specification.GetType() == typeof(Specification<T>))
+        {
+            own = ((Specification<T>)specification)._includeStrings;
+            fallback = null;
+            return true;
+        }
+
+        return TryGetOwnIncludeStringsSlow(specification, out own, out fallback);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool TryGetOwnIncludeStringsSlow(
         ISpecification<T> specification,
         out OneOrMany<string> own,
         out IEnumerable<string>? fallback)
     {
         if (specification is Specification<T> spec)
         {
-            if (spec.IsExactBuiltInType
+            if (SpecificationMemberCache.IsOwnFast(spec.GetType(), SpecificationMemberCache.ShiftIncludeStrings)
+                || spec.IsExactBuiltInType
                 || SpecificationMemberCache.TryResolveOwnCollection<ISpecification<T>, string>(
                     specification,
                     spec,
@@ -1017,14 +1125,32 @@ public class Specification<T> : ISpecification<T>
         return false;
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static bool TryGetOwnQueryTags(
+        ISpecification<T> specification,
+        out OneOrMany<string> own,
+        out IEnumerable<string>? fallback)
+    {
+        if (specification.GetType() == typeof(Specification<T>))
+        {
+            own = ((Specification<T>)specification).OneOrManyQueryTags;
+            fallback = null;
+            return true;
+        }
+
+        return TryGetOwnQueryTagsSlow(specification, out own, out fallback);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool TryGetOwnQueryTagsSlow(
         ISpecification<T> specification,
         out OneOrMany<string> own,
         out IEnumerable<string>? fallback)
     {
         if (specification is Specification<T> spec)
         {
-            if (spec.IsExactBuiltInType
+            if (SpecificationMemberCache.IsOwnFast(spec.GetType(), SpecificationMemberCache.ShiftQueryTags)
+                || spec.IsExactBuiltInType
                 || SpecificationMemberCache.TryResolveOwnCollection<ISpecification<T>, string>(
                     specification,
                     spec,
@@ -1047,14 +1173,32 @@ public class Specification<T> : ISpecification<T>
         return false;
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static bool TryGetOwnIgnoredQueryFilters(
+        ISpecification<T> specification,
+        out OneOrMany<string> own,
+        out IEnumerable<string>? fallback)
+    {
+        if (specification.GetType() == typeof(Specification<T>))
+        {
+            own = ((Specification<T>)specification).OneOrManyIgnoredQueryFilters;
+            fallback = null;
+            return true;
+        }
+
+        return TryGetOwnIgnoredQueryFiltersSlow(specification, out own, out fallback);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool TryGetOwnIgnoredQueryFiltersSlow(
         ISpecification<T> specification,
         out OneOrMany<string> own,
         out IEnumerable<string>? fallback)
     {
         if (specification is Specification<T> spec)
         {
-            if (spec.IsExactBuiltInType
+            if (SpecificationMemberCache.IsOwnFast(spec.GetType(), SpecificationMemberCache.ShiftIgnoredQueryFilters)
+                || spec.IsExactBuiltInType
                 || SpecificationMemberCache.TryResolveOwnCollection<ISpecification<T>, string>(
                     specification,
                     spec,
@@ -1259,6 +1403,16 @@ internal static class SpecificationMemberCache
     [ThreadStatic]
     private static TypeFlags? _lastTypeFlags;
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static bool IsOwnFast(Type specType, int shift)
+    {
+        var last = _lastTypeFlags;
+        return last is not null
+            && ReferenceEquals(last.Type, specType)
+            && ((Volatile.Read(ref last.MemberMask) >> shift) & StateMask) == StateOwn;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static TypeFlags GetOrAdd(Type specType)
     {
         var last = _lastTypeFlags;
@@ -1267,6 +1421,12 @@ internal static class SpecificationMemberCache
             return last;
         }
 
+        return GetOrAddSlow(specType);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static TypeFlags GetOrAddSlow(Type specType)
+    {
         var entry = Cache.TryGetValue(specType, out var existing)
             ? existing
             : Cache.GetOrAdd(specType, static type => new TypeFlags(type));
