@@ -193,4 +193,83 @@ public class Benchmark1_IQueryable
                 .WithSpecification(spec);
         }
     }
+
+    [Benchmark]
+    public object NamedSpec()
+    {
+        Specification<Store> spec = Type switch
+        {
+            0 => new EmptyStoreSpec(),
+            1 => new SingleWhereStoreSpec(),
+            2 => new WhereOrderStoreSpec(),
+            3 => new WhereOrderIncludeStoreSpec(),
+            4 => new OrderIncludeChainStoreSpec(),
+            _ => new FullStoreSpec("%tore%"),
+        };
+
+        return _queryable
+            .WithSpecification(spec);
+    }
+
+    private sealed class EmptyStoreSpec : Specification<Store>;
+
+    private sealed class SingleWhereStoreSpec : Specification<Store>
+    {
+        public SingleWhereStoreSpec()
+        {
+            Query.Where(x => x.Id > 0);
+        }
+    }
+
+    private sealed class WhereOrderStoreSpec : Specification<Store>
+    {
+        public WhereOrderStoreSpec()
+        {
+            Query
+                .Where(x => x.Id > 0)
+                .OrderBy(x => x.Id);
+        }
+    }
+
+    private sealed class WhereOrderIncludeStoreSpec : Specification<Store>
+    {
+        public WhereOrderIncludeStoreSpec()
+        {
+            Query
+                .Where(x => x.Id > 0)
+                .OrderBy(x => x.Id)
+                .Include(x => x.Company);
+        }
+    }
+
+    private sealed class OrderIncludeChainStoreSpec : Specification<Store>
+    {
+        public OrderIncludeChainStoreSpec()
+        {
+            Query
+                .Where(x => x.Id > 0)
+                .OrderBy(x => x.Id)
+                    .ThenBy(x => x.Name)
+                .Include(x => x.Company)
+                    .ThenInclude(x => x.Country)
+                .AsNoTracking();
+        }
+    }
+
+    private sealed class FullStoreSpec : Specification<Store>
+    {
+        public FullStoreSpec(string name)
+        {
+            Query
+                .Where(x => x.Id > 0)
+                .Search(x => x.Name, name)
+                .OrderBy(x => x.Id)
+                    .ThenBy(x => x.Name)
+                .Include(x => x.Company)
+                    .ThenInclude(x => x.Country)
+                .Skip(1)
+                .Take(1)
+                .AsNoTracking();
+        }
+    }
 }

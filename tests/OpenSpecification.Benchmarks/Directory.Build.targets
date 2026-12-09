@@ -1,0 +1,7 @@
+<Project>
+  <PropertyGroup>
+    <!-- BenchmarkDotNet 0.16.0-preview.2 transitively requires Microsoft.CodeAnalysis.CSharp >= 5.6.0,
+         so disable transitive central pinning here to avoid downgrading it to the analyzer baseline 4.14.0. -->
+    <CentralPackageTransitivePinningEnabled>false</CentralPackageTransitivePinningEnabled>
+  </PropertyGroup>
+</Project>

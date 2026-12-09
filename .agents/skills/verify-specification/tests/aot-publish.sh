@@ -191,6 +191,32 @@ public sealed class CountOnly<TItem>(int count) : ICollection<TItem>
     public bool Remove(TItem item) => throw new NotSupportedException();
 }
 
+public sealed class ReadOnlyCountOnly<TItem>(int count) : IReadOnlyCollection<TItem>
+{
+    public int Count => count;
+    public IEnumerator<TItem> GetEnumerator() => throw new InvalidOperationException("ENUMERATED");
+    IEnumerator IEnumerable.GetEnumerator() => throw new InvalidOperationException("ENUMERATED");
+}
+
+public sealed class LazyPartialReimplSpec : Specification<Item>, ISpecification<Item>
+{
+    public int OrderCalls { get; private set; }
+
+    public LazyPartialReimplSpec()
+    {
+        Query.Where(x => x.Id > 1);
+    }
+
+    IEnumerable<OrderExpressionInfo<Item>> ISpecification<Item>.OrderExpressions
+    {
+        get
+        {
+            OrderCalls++;
+            return [OrderExpressionInfo<Item>.Create(x => x.Id, OrderTypeEnum.OrderByDescending)];
+        }
+    }
+}
+
 public class CustomSpec<T> : ISpecification<T>
 {
     public Dictionary<string, object> Items { get; set; } = new();
@@ -237,7 +263,7 @@ public sealed class HybridSpec : Specification<Item>, ISpecification<Item, strin
     Expression<Func<Item, string>>? ISpecification<Item, string>.Selector => x => x.Tag;
     Expression<Func<Item, IEnumerable<string>>>? ISpecification<Item, string>.SelectorMany => null;
     Func<IEnumerable<string>, IEnumerable<string>>? ISpecification<Item, string>.PostProcessingAction => ProjectedPostAction;
-    IEnumerable<OrderExpressionInfo<string>> ISpecification<Item, string>.ResultOrderExpressions => new CountOnly<OrderExpressionInfo<string>>(2);
+    IEnumerable<OrderExpressionInfo<string>> ISpecification<Item, string>.ResultOrderExpressions => new ReadOnlyCountOnly<OrderExpressionInfo<string>>(2);
     int ISpecification<Item, string>.ResultSkip => -1;
     int ISpecification<Item, string>.ResultTake => -1;
     bool ISpecification<Item, string>.IsGrouped => false;
@@ -385,17 +411,24 @@ public static class Program
                 WhereExpressions = new CountOnly<WhereExpressionInfo<Item>>(2),
                 QueryTags = new CountOnly<string>(1),
             }).Describe());
-        CheckEqual("custom projected CountOnly Describe() zero-enum", "CustomSpec<Item, String>: Select, ResultOrderBy(2)", () =>
+        CheckEqual("custom projected ReadOnlyCountOnly Describe() zero-enum", "CustomSpec<Item, String>: Select, ResultOrderBy(2)", () =>
             ((ISpecification<Item>)new CustomSpec<Item, string>
             {
                 Selector = x => x.Name,
-                ResultOrderExpressions = new CountOnly<OrderExpressionInfo<string>>(2),
+                ResultOrderExpressions = new ReadOnlyCountOnly<OrderExpressionInfo<string>>(2),
             }).Describe());
-        CheckEqual("custom projected value-type TResult CountOnly Describe() zero-enum", "CustomSpec<Item, Int32>: Select, ResultOrderBy(3)", () =>
+        CheckEqual("custom projected value-type TResult ReadOnlyCountOnly Describe() zero-enum", "CustomSpec<Item, Int32>: Select, ResultOrderBy(3)", () =>
             ((ISpecification<Item>)new CustomSpec<Item, int>
             {
                 Selector = x => x.Id,
-                ResultOrderExpressions = new CountOnly<OrderExpressionInfo<int>>(3),
+                ResultOrderExpressions = new ReadOnlyCountOnly<OrderExpressionInfo<int>>(3),
+            }).Describe());
+        CheckEqual("custom projected deferred IEnumerable Describe() exact count", "CustomSpec<Item, String>: Select, ResultOrderBy(2)", () =>
+            ((ISpecification<Item>)new CustomSpec<Item, string>
+            {
+                Selector = x => x.Name,
+                ResultOrderExpressions = new[] { OrderTypeEnum.OrderBy, OrderTypeEnum.ThenBy }
+                    .Select(t => OrderExpressionInfo<string>.Create(s => s, t)),
             }).Describe());
 
         // 3. PostProcessingGuard + BulkSpecificationGuard
@@ -467,6 +500,15 @@ public static class Program
         var canceled = new CancellationToken(true);
         await CheckThrowsAsync<OperationCanceledException>("InMemoryRepository CountAsync observes cancellation", () => groupedRepo.CountAsync(new SubSpec(), canceled));
         await CheckThrowsAsync<OperationCanceledException>("InMemoryRepository PagedListAsync observes cancellation", () => groupedRepo.PagedListAsync(new SubSpec(), new PagingFilter(), canceled));
+
+        // 6. Lazy sentinel-probing & partial explicit re-implementation under NativeAOT
+        var lazySpec = new LazyPartialReimplSpec();
+        var lazyCount = await groupedRepo.CountAsync(lazySpec);
+        var lazyCallsAfterCount = lazySpec.OrderCalls;
+        var lazyList = await groupedRepo.ListAsync(lazySpec);
+        Check("NativeAOT lazy sentinel probe skips unrequested OrderExpressions on CountAsync and honors reimpl on ListAsync",
+            lazyCount == 3 && lazyCallsAfterCount == 0 && lazyList.Select(x => x.Id).SequenceEqual([4, 3, 2]) && lazySpec.OrderCalls == 1,
+            $"count={lazyCount}, callsAfterCount={lazyCallsAfterCount}, ids=[{string.Join(",", lazyList.Select(x => x.Id))}], callsAfterList={lazySpec.OrderCalls}");
 
         Console.WriteLine(_failures == 0 ? "aot-publish: ALL PASS" : $"aot-publish: {_failures} FAILED");
         return _failures == 0 ? 0 : 1;

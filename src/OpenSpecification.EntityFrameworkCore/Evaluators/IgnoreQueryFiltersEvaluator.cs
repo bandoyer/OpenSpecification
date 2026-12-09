@@ -25,17 +25,24 @@ public class IgnoreQueryFiltersEvaluator : IEvaluator
             return query.IgnoreQueryFilters();
         }
 
-        if (specification.IgnoredQueryFilters is { } filterKeys)
+        if (Specification<T>.TryGetOwnIgnoredQueryFilters(specification, out var ownFilters, out var fallbackFilters))
         {
-            if (ReferenceEquals(filterKeys, Enumerable.Empty<string>()))
+            if (ownFilters.IsEmpty)
             {
                 return query;
             }
 
-            if (specification is Specification<T> spec
-                && (spec.IsExactBuiltInType || ReferenceEquals(filterKeys, spec.IgnoredQueryFilters)))
+            var spec = (Specification<T>)specification;
+            return query.IgnoreQueryFilters(ownFilters.HasSingleItem
+                ? (IReadOnlyCollection<string>)spec.IgnoredQueryFilters
+                : ownFilters.List);
+        }
+
+        if (fallbackFilters is { } filterKeys)
+        {
+            if (ReferenceEquals(filterKeys, Enumerable.Empty<string>()))
             {
-                return query.IgnoreQueryFilters((IReadOnlyCollection<string>)filterKeys);
+                return query;
             }
 
             if (filterKeys.GetType() == typeof(List<string>))
