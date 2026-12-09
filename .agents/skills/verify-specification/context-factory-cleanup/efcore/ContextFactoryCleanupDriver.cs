@@ -288,7 +288,16 @@ try
             caught = ex;
         }
 
-        var expectedAsyncCalls = label == "cancel-delete-range-spec" ? 0 : 1;
+        var isWriteCancel = label is "cancel-add"
+            or "cancel-add-range"
+            or "cancel-update"
+            or "cancel-update-range"
+            or "cancel-delete"
+            or "cancel-delete-range-entities"
+            or "cancel-delete-range-spec"
+            or "cancel-execute-update"
+            or "cancel-execute-delete";
+        var expectedAsyncCalls = isWriteCancel ? 0 : 1;
         var ok = caught is OperationCanceledException
             && factory.SyncCallCount == 0
             && factory.AsyncCallCount == expectedAsyncCalls
