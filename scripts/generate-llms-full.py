@@ -20,10 +20,14 @@ import sys
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import unquote
 
 GITHUB_BLOB_PREFIX = "https://github.com/bandoyer/OpenSpecification/blob/main/"
 PAGES_PREFIX = "https://bandoyer.github.io/OpenSpecification/"
-LINK_RE = re.compile(r"^- \[([^\]]+)\]\(([^)]+)\)(?::\s*.*)?$")
+LINK_RE = re.compile(r"^[-*+] \[([^\]]+)\]\(([^)]+)\)(?::\s*.*)?$")
+FRONT_MATTER_OPEN_RE = re.compile(r"^---[ \t]*$")
+FRONT_MATTER_CLOSE_RE = re.compile(r"^(?:---|\.\.\.)[ \t]*$")
+FRONT_MATTER_KEY_RE = re.compile(r"^[A-Za-z0-9_.-]+[ \t]*:")
 
 
 class GenerationError(Exception):
@@ -52,12 +56,19 @@ def validate_relative_path(raw_rel: str, section: str, title: str, url: str) -> 
         raise GenerationError(
             f"invalid absolute path in section '{section}' ('{title}'): {url}"
         )
-    parts = raw_rel.split("/")
-    if any(part in ("", ".", "..") for part in parts):
-        raise GenerationError(
-            f"path traversal or empty segment in section '{section}' ('{title}'): {url}"
-        )
-    return Path(*parts)
+    decoded_parts: list[str] = []
+    for raw_part in raw_rel.split("/"):
+        if not raw_part:
+            raise GenerationError(
+                f"path traversal or empty segment in section '{section}' ('{title}'): {url}"
+            )
+        part = unquote(raw_part)
+        if part in ("", ".", "..") or "/" in part or "\\" in part or "\x00" in part:
+            raise GenerationError(
+                f"path traversal or invalid path segment in section '{section}' ('{title}'): {url}"
+            )
+        decoded_parts.append(part)
+    return Path(*decoded_parts)
 
 
 def resolve_url_to_path(
@@ -147,7 +158,7 @@ def parse_manifest(root_resolved: Path) -> tuple[list[str], list[ManifestEntry]]
 
         match = LINK_RE.match(line)
         if not match:
-            if stripped.startswith("- "):
+            if stripped.startswith(("- ", "* ", "+ ")):
                 raise GenerationError(
                     f"malformed link bullet in docs/llms.txt:{lineno}: {line}"
                 )
@@ -200,14 +211,23 @@ def parse_manifest(root_resolved: Path) -> tuple[list[str], list[ManifestEntry]]
 def strip_front_matter(text: str, rel_display: str) -> str:
     normalized = normalize_newlines(text)
     lines = normalized.split("\n")
-    if lines and lines[0] == "---":
+    if lines and FRONT_MATTER_OPEN_RE.match(lines[0]):
         closing_idx: int | None = None
         for idx in range(1, len(lines)):
-            if lines[idx] == "---":
+            if FRONT_MATTER_CLOSE_RE.match(lines[idx]):
                 closing_idx = idx
                 break
         if closing_idx is None:
             raise GenerationError(f"unclosed YAML front matter in {rel_display}")
+        for fm_lineno, fm_line in enumerate(lines[1:closing_idx], start=2):
+            if not fm_line.strip():
+                continue
+            if fm_line[0].isspace() or fm_line.startswith("#"):
+                continue
+            if not FRONT_MATTER_KEY_RE.match(fm_line):
+                raise GenerationError(
+                    f"invalid or unclosed YAML front matter in {rel_display} (line {fm_lineno})"
+                )
         lines = lines[closing_idx + 1 :]
     return "\n".join(lines).strip("\n")
 

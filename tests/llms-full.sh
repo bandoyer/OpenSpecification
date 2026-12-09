@@ -309,4 +309,63 @@ cat > "$D/docs/llms.txt" <<'EOF'
 EOF
 run_expect_fail_unchanged "zero-entries" "$D" "no non-Optional"
 
+# (k) Missing closing front-matter delimiter before a body horizontal rule (must not swallow body)
+D="$TMP/fail-missing-close-before-rule"
+make_valid_fixture "$D"
+cat > "$D/docs/features/alpha.md" <<'EOF'
+---
+layout: default
+title: Alpha
+
+# Alpha
+
+Before rule.
+
+---
+
+After rule.
+EOF
+run_expect_fail_unchanged "missing-close-before-rule" "$D" "invalid or unclosed YAML front matter|alpha\.md"
+
+# (l) Percent-encoded path traversal (%2e%2e)
+D="$TMP/fail-encoded-traversal"
+make_valid_fixture "$D"
+cat > "$D/docs/llms.txt" <<'EOF'
+# Sample
+
+## Start here
+
+- [Escape](https://github.com/bandoyer/OpenSpecification/blob/main/%2e%2e/secret.md): escape.
+EOF
+run_expect_fail_unchanged "encoded-traversal" "$D" "traversal|invalid path"
+
+echo "4. Review regressions: trailing-whitespace front-matter delimiters, * bullets, and %20-encoded paths"
+D="$TMP/review-regressions"
+mkdir -p "$D/docs"
+printf -- '--- \nlayout: default\ntitle: OpenWS\n---\n\n# OpenWS\n\nOpen body.\n' > "$D/docs/open-ws.md"
+printf -- '---\nlayout: default\ntitle: CloseWS\n--- \n\n# CloseWS\n\nKEEP-ME before rule\n\n---\n\nAfter rule.\n' > "$D/docs/close-ws.md"
+printf 'Correct guide body.\n' > "$D/docs/Usage Guide.md"
+printf 'Other guide body.\n' > "$D/docs/Usage%20Guide.md"
+cat > "$D/docs/llms.txt" <<'EOF'
+# Sample
+
+## Start here
+
+* [OpenWS](https://bandoyer.github.io/OpenSpecification/open-ws.html): opening ws.
+- [CloseWS](https://bandoyer.github.io/OpenSpecification/close-ws.html): closing ws.
+- [Guide](https://github.com/bandoyer/OpenSpecification/blob/main/docs/Usage%20Guide.md): encoded space.
+EOF
+
+reg_out=$(python3 "$GEN" --root "$D")
+echo "$reg_out" | grep -q "3 pages across 1 sections" || fail "review regressions stdout: $reg_out"
+python3 "$GEN" --check --root "$D" >/dev/null
+python3 - "$D/docs/llms-full.txt" <<'PY'
+import pathlib, sys
+text = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
+assert "layout: default" not in text, "front matter leaked on trailing-ws delimiter"
+assert "Title: OpenWS" in text and "Open body." in text, "* bullet or opening ws failed"
+assert "KEEP-ME before rule\n\n---\n\nAfter rule." in text, "closing ws dropped body before horizontal rule"
+assert "Correct guide body." in text and "Other guide body." not in text, "%20 decoding picked wrong file"
+PY
+
 echo "PASS: all llms-full tests passed"
