@@ -548,8 +548,7 @@ public class Specification<T> : ISpecification<T>
         description.Count("IgnoreQueryFilters", TryGetOwnIgnoredQueryFilters(this, out var ownIgnoredFilters, out var fallbackIgnoredFilters) ? ownIgnoredFilters.Count : CountSequence(fallbackIgnoredFilters));
         description.Flag("IgnoreAutoIncludes", iface.IgnoreAutoIncludes);
         description.Count("TagWith", TryGetOwnQueryTags(this, out var ownTags, out var fallbackTags) ? ownTags.Count : CountSequence(fallbackTags));
-        var itemsCount = HasOwnItems(GetType()) ? (_items?.Count ?? 0) : (iface.Items?.Count ?? 0);
-        description.Count("Items", itemsCount);
+        description.Count("Items", ReadItemsCountNonAllocating());
     }
 
     internal static string DescribeCustom(ISpecification<T> specification)
@@ -624,42 +623,39 @@ public class Specification<T> : ISpecification<T>
 
     private static void DescribeIncludes(SpecificationDescription description, IEnumerable<IncludeExpressionInfo<T>>? includeExpressions)
     {
+        if (includeExpressions is null || (includeExpressions.TryGetNonEnumeratedCount(out var knownCount) && knownCount == 0))
+        {
+            return;
+        }
+
         var totalIncludes = 0;
         var thenIncludes = 0;
-        if (includeExpressions is not null)
+        foreach (var include in includeExpressions)
         {
-            foreach (var include in includeExpressions)
-            {
-                totalIncludes++;
-                if (include.Type == IncludeTypeEnum.ThenInclude) thenIncludes++;
-            }
+            totalIncludes++;
+            if (include.Type == IncludeTypeEnum.ThenInclude) thenIncludes++;
         }
 
         description.Count("Include", totalIncludes - thenIncludes);
         description.Count("ThenInclude", thenIncludes);
     }
 
-    private static readonly ConcurrentDictionary<Type, bool> _hasOwnItemsCache = new();
+    [ThreadStatic]
+    private static Specification<T>? _probingItemsFor;
 
-    [DynamicDependency(DynamicallyAccessedMemberTypes.PublicProperties, typeof(ISpecification<>))]
-    [UnconditionalSuppressMessage(
-        "Trimming",
-        "IL2070",
-        Justification = "Checks whether a Specification<T> subclass explicitly re-implements ISpecification<T>.Items without invoking Specification<T>.Items.")]
-    private static bool HasOwnItems(Type specType)
-        => _hasOwnItemsCache.GetOrAdd(specType, static type =>
+    private int ReadItemsCountNonAllocating()
+    {
+        var previous = _probingItemsFor;
+        _probingItemsFor = this;
+        try
         {
-            var map = type.GetInterfaceMap(typeof(ISpecification<T>));
-            for (var i = 0; i < map.InterfaceMethods.Length; i++)
-            {
-                if (map.InterfaceMethods[i].Name == "get_Items")
-                {
-                    return map.TargetMethods[i].DeclaringType == typeof(Specification<T>);
-                }
-            }
-
-            return true;
-        });
+            return ((ISpecification<T>)this).Items?.Count ?? 0;
+        }
+        finally
+        {
+            _probingItemsFor = previous;
+        }
+    }
 
     private static int CountThenIncludes(OneOrMany<IncludeExpressionInfo<T>> includeExpressions)
     {
@@ -704,7 +700,23 @@ public class Specification<T> : ISpecification<T>
     internal virtual bool HasPostProcessingAction => PostProcessingAction is not null;
 
     /// <inheritdoc/>
-    public Dictionary<string, object> Items => _items ??= [];
+    public Dictionary<string, object> Items
+    {
+        get
+        {
+            if (_items is { } items)
+            {
+                return items;
+            }
+
+            if (ReferenceEquals(_probingItemsFor, this))
+            {
+                return null!;
+            }
+
+            return _items ??= [];
+        }
+    }
 
     /// <summary>
     /// Gets a value indicating whether <see cref="Items"/> contains any entries, without allocating or mutating the backing dictionary.
@@ -1119,7 +1131,7 @@ internal static class UntypedSequenceCounter
     private static readonly MethodInfo? CountTypedMethod =
         typeof(UntypedSequenceCounter).GetMethod(nameof(CountTyped), BindingFlags.NonPublic | BindingFlags.Static);
 
-    [DynamicDependency(nameof(CountTyped), typeof(UntypedSequenceCounter))]
+    [DynamicDependency(DynamicallyAccessedMemberTypes.NonPublicMethods, typeof(UntypedSequenceCounter))]
     [UnconditionalSuppressMessage(
         "Trimming",
         "IL2060",
@@ -1152,41 +1164,12 @@ internal static class UntypedSequenceCounter
             : CountFallback(sequence);
 
     internal static int CountFallback(object? sequence)
-    {
-        if (sequence is null)
+        => sequence switch
         {
-            return 0;
-        }
-
-        if (sequence is ICollection nonGenericCollection)
-        {
-            return nonGenericCollection.Count;
-        }
-
-        if (sequence is IReadOnlyCollection<object> readOnlyCollection)
-        {
-            return readOnlyCollection.Count;
-        }
-
-        if (sequence is IEnumerable enumerable)
-        {
-            var count = 0;
-            var enumerator = enumerable.GetEnumerator();
-            try
-            {
-                while (enumerator.MoveNext())
-                {
-                    count++;
-                }
-            }
-            finally
-            {
-                (enumerator as IDisposable)?.Dispose();
-            }
-
-            return count;
-        }
-
-        return 0;
-    }
+            null => 0,
+            ICollection nonGenericCollection => nonGenericCollection.Count,
+            IReadOnlyCollection<object> readOnlyCollection => readOnlyCollection.Count,
+            IEnumerable enumerable => enumerable.Cast<object?>().Count(),
+            _ => 0,
+        };
 }

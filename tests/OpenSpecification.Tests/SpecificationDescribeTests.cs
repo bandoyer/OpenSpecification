@@ -247,6 +247,12 @@ public class SpecificationDescribeTests
         // Where-backed ResultOrderExpressions has no cheap non-enumerated count and still reports exact filtered count.
         ISpecification<Customer> customProjectedWhere = new CustomProjectedWhereBackedSpec();
         customProjectedWhere.Describe().Should().Be("CustomProjectedWhereBackedSpec: Select, ResultOrderBy(1)");
+
+        // Empty custom IncludeExpressions with a known zero non-enumerated count does not open an enumerator.
+        var emptyIncludes = new ObservedEmptyIncludes();
+        ISpecification<Customer> customEmptyIncludes = new CustomObservedIncludesSpec(emptyIncludes);
+        customEmptyIncludes.Describe().Should().Be("CustomObservedIncludesSpec: (empty)");
+        emptyIncludes.GetEnumeratorCalls.Should().Be(0);
     }
 
     private sealed class CustomAllEntitySpec : ISpecification<Customer>
@@ -479,6 +485,42 @@ public class SpecificationDescribeTests
         public OpenSpecification.Paging.PagedResult<string> EvaluatePaged(IEnumerable<Customer> entities, OpenSpecification.Paging.IPagingFilter filter, OpenSpecification.Paging.PaginationSettings settings) => throw new NotImplementedException();
         OpenSpecification.Paging.PagedResult<Customer> ISpecification<Customer>.EvaluatePaged(IEnumerable<Customer> entities, OpenSpecification.Paging.IPagingFilter filter) => throw new NotImplementedException();
         OpenSpecification.Paging.PagedResult<Customer> ISpecification<Customer>.EvaluatePaged(IEnumerable<Customer> entities, OpenSpecification.Paging.IPagingFilter filter, OpenSpecification.Paging.PaginationSettings settings) => throw new NotImplementedException();
+    }
+
+    private sealed class ObservedEmptyIncludes : List<IncludeExpressionInfo<Customer>>, IEnumerable<IncludeExpressionInfo<Customer>>
+    {
+        public int GetEnumeratorCalls { get; private set; }
+        IEnumerator<IncludeExpressionInfo<Customer>> IEnumerable<IncludeExpressionInfo<Customer>>.GetEnumerator()
+        {
+            GetEnumeratorCalls++;
+            return base.GetEnumerator();
+        }
+    }
+
+    private sealed class CustomObservedIncludesSpec(IEnumerable<IncludeExpressionInfo<Customer>> includes) : ISpecification<Customer>
+    {
+        public Dictionary<string, object> Items { get; } = [];
+        public IEnumerable<WhereExpressionInfo<Customer>> WhereExpressions => [];
+        public IEnumerable<SearchExpressionInfo<Customer>> SearchCriterias => [];
+        public IEnumerable<IncludeExpressionInfo<Customer>> IncludeExpressions => includes;
+        public IEnumerable<string> IncludeStrings => [];
+        public IEnumerable<OrderExpressionInfo<Customer>> OrderExpressions => [];
+        public bool IsDistinct => false;
+        public int Skip => -1;
+        public int Take => -1;
+        public Func<IEnumerable<Customer>, IEnumerable<Customer>>? PostProcessingAction => null;
+        public bool AsTracking => false;
+        public bool AsNoTracking => false;
+        public bool AsNoTrackingWithIdentityResolution => false;
+        public bool AsSplitQuery => false;
+        public bool IgnoreQueryFilters => false;
+        public IEnumerable<string> IgnoredQueryFilters => [];
+        public bool IgnoreAutoIncludes => false;
+        public IEnumerable<string> QueryTags => [];
+        public IEnumerable<Customer> Evaluate(IEnumerable<Customer> entities) => entities;
+        public bool IsSatisfiedBy(Customer entity) => true;
+        public OpenSpecification.Paging.PagedResult<Customer> EvaluatePaged(IEnumerable<Customer> entities, OpenSpecification.Paging.IPagingFilter filter) => throw new NotImplementedException();
+        public OpenSpecification.Paging.PagedResult<Customer> EvaluatePaged(IEnumerable<Customer> entities, OpenSpecification.Paging.IPagingFilter filter, OpenSpecification.Paging.PaginationSettings settings) => throw new NotImplementedException();
     }
 
     private sealed class HybridEntityProjectedSpec : Specification<Customer>, ISpecification<Customer, string>
