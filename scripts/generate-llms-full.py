@@ -24,10 +24,9 @@ from urllib.parse import unquote
 
 GITHUB_BLOB_PREFIX = "https://github.com/bandoyer/OpenSpecification/blob/main/"
 PAGES_PREFIX = "https://bandoyer.github.io/OpenSpecification/"
-LINK_RE = re.compile(r"^[-*+] \[([^\]]+)\]\(([^)]+)\)(?::\s*.*)?$")
+LINK_RE = re.compile(r"^[-*+][ \t]+\[([^\]]+)\]\(([^)]+)\)(?::\s*.*)?$")
 FRONT_MATTER_OPEN_RE = re.compile(r"^---[ \t]*$")
 FRONT_MATTER_CLOSE_RE = re.compile(r"^(?:---|\.\.\.)[ \t]*$")
-FRONT_MATTER_KEY_RE = re.compile(r"^[A-Za-z0-9_.-]+[ \t]*:")
 
 
 class GenerationError(Exception):
@@ -158,11 +157,9 @@ def parse_manifest(root_resolved: Path) -> tuple[list[str], list[ManifestEntry]]
 
         match = LINK_RE.match(line)
         if not match:
-            if stripped.startswith(("- ", "* ", "+ ")):
-                raise GenerationError(
-                    f"malformed link bullet in docs/llms.txt:{lineno}: {line}"
-                )
-            continue
+            raise GenerationError(
+                f"unrecognized entry in docs/llms.txt:{lineno} (section '{current_section}'): {line}"
+            )
 
         title = match.group(1).strip()
         url = match.group(2).strip()
@@ -219,15 +216,6 @@ def strip_front_matter(text: str, rel_display: str) -> str:
                 break
         if closing_idx is None:
             raise GenerationError(f"unclosed YAML front matter in {rel_display}")
-        for fm_lineno, fm_line in enumerate(lines[1:closing_idx], start=2):
-            if not fm_line.strip():
-                continue
-            if fm_line[0].isspace() or fm_line.startswith("#"):
-                continue
-            if not FRONT_MATTER_KEY_RE.match(fm_line):
-                raise GenerationError(
-                    f"invalid or unclosed YAML front matter in {rel_display} (line {fm_lineno})"
-                )
         lines = lines[closing_idx + 1 :]
     return "\n".join(lines).strip("\n")
 

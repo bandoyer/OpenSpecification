@@ -309,23 +309,28 @@ cat > "$D/docs/llms.txt" <<'EOF'
 EOF
 run_expect_fail_unchanged "zero-entries" "$D" "no non-Optional"
 
-# (k) Missing closing front-matter delimiter before a body horizontal rule (must not swallow body)
-D="$TMP/fail-missing-close-before-rule"
+# (k) Unrecognized non-empty lines in non-Optional sections (ordered list / bare link) fail loudly
+D="$TMP/fail-ordered-list"
 make_valid_fixture "$D"
-cat > "$D/docs/features/alpha.md" <<'EOF'
----
-layout: default
-title: Alpha
+cat > "$D/docs/llms.txt" <<'EOF'
+# Sample
 
-# Alpha
+## Start here
 
-Before rule.
-
----
-
-After rule.
+1. [Ordered](https://bandoyer.github.io/OpenSpecification/start.html): not an unordered bullet.
 EOF
-run_expect_fail_unchanged "missing-close-before-rule" "$D" "invalid or unclosed YAML front matter|alpha\.md"
+run_expect_fail_unchanged "ordered-list-entry" "$D" "unrecognized entry|docs/llms\.txt:5"
+
+D="$TMP/fail-bare-link"
+make_valid_fixture "$D"
+cat > "$D/docs/llms.txt" <<'EOF'
+# Sample
+
+## Start here
+
+[Bare](https://bandoyer.github.io/OpenSpecification/start.html): missing bullet.
+EOF
+run_expect_fail_unchanged "bare-link-entry" "$D" "unrecognized entry|docs/llms\.txt:5"
 
 # (l) Percent-encoded path traversal (%2e%2e)
 D="$TMP/fail-encoded-traversal"
@@ -339,32 +344,27 @@ cat > "$D/docs/llms.txt" <<'EOF'
 EOF
 run_expect_fail_unchanged "encoded-traversal" "$D" "traversal|invalid path"
 
-echo "4. Review regressions: trailing-whitespace front-matter delimiters, * bullets, and %20-encoded paths"
+echo "4. Review regressions: trailing-ws/YAML-list front matter, */+tab bullets, and %20-encoded paths"
 D="$TMP/review-regressions"
 mkdir -p "$D/docs"
-printf -- '--- \nlayout: default\ntitle: OpenWS\n---\n\n# OpenWS\n\nOpen body.\n' > "$D/docs/open-ws.md"
+printf -- '--- \nlayout: default\ntitle: OpenWS\ntags:\n- paging\n- filtering\n"subtitle": Quoted\nnav title: Spaced\n---\n\n# OpenWS\n\nOpen body.\n' > "$D/docs/open-ws.md"
 printf -- '---\nlayout: default\ntitle: CloseWS\n--- \n\n# CloseWS\n\nKEEP-ME before rule\n\n---\n\nAfter rule.\n' > "$D/docs/close-ws.md"
 printf 'Correct guide body.\n' > "$D/docs/Usage Guide.md"
 printf 'Other guide body.\n' > "$D/docs/Usage%20Guide.md"
-cat > "$D/docs/llms.txt" <<'EOF'
-# Sample
-
-## Start here
-
-* [OpenWS](https://bandoyer.github.io/OpenSpecification/open-ws.html): opening ws.
-- [CloseWS](https://bandoyer.github.io/OpenSpecification/close-ws.html): closing ws.
-- [Guide](https://github.com/bandoyer/OpenSpecification/blob/main/docs/Usage%20Guide.md): encoded space.
-EOF
+printf 'Tab bullet body.\n' > "$D/docs/tab-bullet.md"
+printf '# Sample\n\n## Start here\n\n* [OpenWS](https://bandoyer.github.io/OpenSpecification/open-ws.html): opening ws.\n- [CloseWS](https://bandoyer.github.io/OpenSpecification/close-ws.html): closing ws.\n+\t[TabBullet](https://bandoyer.github.io/OpenSpecification/tab-bullet.html): tab after plus.\n- [Guide](https://github.com/bandoyer/OpenSpecification/blob/main/docs/Usage%%20Guide.md): encoded space.\n' > "$D/docs/llms.txt"
 
 reg_out=$(python3 "$GEN" --root "$D")
-echo "$reg_out" | grep -q "3 pages across 1 sections" || fail "review regressions stdout: $reg_out"
+echo "$reg_out" | grep -q "4 pages across 1 sections" || fail "review regressions stdout: $reg_out"
 python3 "$GEN" --check --root "$D" >/dev/null
 python3 - "$D/docs/llms-full.txt" <<'PY'
 import pathlib, sys
 text = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
-assert "layout: default" not in text, "front matter leaked on trailing-ws delimiter"
-assert "Title: OpenWS" in text and "Open body." in text, "* bullet or opening ws failed"
+assert "layout: default" not in text, "front matter leaked on trailing-ws/YAML-list delimiter"
+assert "- paging" not in text and "nav title:" not in text, "YAML list/spaced key leaked"
+assert "Title: OpenWS" in text and "Open body." in text, "* bullet or YAML list front matter failed"
 assert "KEEP-ME before rule\n\n---\n\nAfter rule." in text, "closing ws dropped body before horizontal rule"
+assert "Title: TabBullet" in text and "Tab bullet body." in text, "+\\t bullet was skipped"
 assert "Correct guide body." in text and "Other guide body." not in text, "%20 decoding picked wrong file"
 PY
 
