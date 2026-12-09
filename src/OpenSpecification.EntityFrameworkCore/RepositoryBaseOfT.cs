@@ -1,10 +1,19 @@
-﻿using Microsoft.EntityFrameworkCore.Query;
+﻿using System.Diagnostics.CodeAnalysis;
+using Microsoft.EntityFrameworkCore.Query;
 using OpenSpecification.Paging;
 
 namespace OpenSpecification.EntityFrameworkCore;
 
 /// <inheritdoc/>
-public abstract class RepositoryBase<T> : IRepositoryBase<T>, IUnitOfWork where T : class
+public abstract class RepositoryBase<
+    [DynamicallyAccessedMembers(
+        DynamicallyAccessedMemberTypes.PublicConstructors
+        | DynamicallyAccessedMemberTypes.NonPublicConstructors
+        | DynamicallyAccessedMemberTypes.PublicFields
+        | DynamicallyAccessedMemberTypes.NonPublicFields
+        | DynamicallyAccessedMemberTypes.PublicProperties
+        | DynamicallyAccessedMemberTypes.NonPublicProperties
+        | DynamicallyAccessedMemberTypes.Interfaces)] T> : IRepositoryBase<T>, IUnitOfWork where T : class
 {
     protected DbContext DbContext { get; set; }
     protected ISpecificationEvaluator SpecificationEvaluator { get; set; }

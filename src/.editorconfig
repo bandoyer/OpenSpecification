@@ -1,0 +1,6 @@
+[*.cs]
+# Treat trimming (IL2xxx), NativeAOT (IL305x), and single-file (IL300x) analyzer diagnostics as build errors in src/.
+# Analyzers still run only for projects where the corresponding SDK property (IsTrimmable / IsAotCompatible) enables them.
+dotnet_analyzer_diagnostic.category-Trimming.severity = error
+dotnet_analyzer_diagnostic.category-AOT.severity = error
+dotnet_analyzer_diagnostic.category-SingleFile.severity = error

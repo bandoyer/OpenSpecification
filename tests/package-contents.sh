@@ -106,6 +106,102 @@ release_build_writes_no_runtimeconfig() {
   done < <(find "$root"/src/*/bin/Release -name '*.runtimeconfig.json')
 }
 
+# A consumer referencing only the packed OpenSpecification.EntityFrameworkCore .nupkg must receive
+# OpenSpecification.Analyzers transitively and emit OSPEC001 on a projection spec without a selector, while a valid
+# projection spec stays quiet, on every target framework the provider ships.
+packed_efcore_triggers_transitive_ospec001() {
+  local efcore_nupkg version frameworks smoke tfm log
+  efcore_nupkg=$(find "$feed" -maxdepth 1 -name 'OpenSpecification.EntityFrameworkCore.[0-9]*.nupkg' -print -quit)
+  if [[ -z $efcore_nupkg ]]; then
+    echo "FAIL transitive analyzer smoke: no OpenSpecification.EntityFrameworkCore package"; failed=1; return
+  fi
+  version=$(basename "$efcore_nupkg" .nupkg)
+  version=${version#OpenSpecification.EntityFrameworkCore.}
+  frameworks=$(dotnet msbuild "$root/src/OpenSpecification.EntityFrameworkCore/OpenSpecification.EntityFrameworkCore.csproj" -nr:false -getProperty:TargetFrameworks -nologo)
+
+  smoke="$feed/analyzer-smoke"
+  mkdir -p "$smoke"
+  cat > "$smoke/NuGet.config" <<EOF
+<?xml version="1.0" encoding="utf-8"?>
+<configuration>
+  <config>
+    <add key="globalPackagesFolder" value="packages" />
+  </config>
+  <packageSources>
+    <clear />
+    <add key="feed" value="$feed" />
+    <add key="nuget.org" value="https://api.nuget.org/v3/index.json" />
+  </packageSources>
+  <packageSourceMapping>
+    <packageSource key="feed">
+      <package pattern="OpenSpecification" />
+      <package pattern="OpenSpecification.*" />
+    </packageSource>
+    <packageSource key="nuget.org">
+      <package pattern="*" />
+    </packageSource>
+  </packageSourceMapping>
+</configuration>
+EOF
+  cat > "$smoke/Consumer.csproj" <<EOF
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>$frameworks</TargetFrameworks>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="OpenSpecification.EntityFrameworkCore" Version="$version" />
+  </ItemGroup>
+</Project>
+EOF
+  cat > "$smoke/Specs.cs" <<'EOF'
+using OpenSpecification;
+
+public sealed class SmokeItem
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = string.Empty;
+}
+
+public sealed class MissingSelectorSpec : Specification<SmokeItem, string>
+{
+    public MissingSelectorSpec()
+    {
+        Query.Where(x => x.Id > 0);
+    }
+}
+
+public sealed class ValidSelectorSpec : Specification<SmokeItem, string>
+{
+    public ValidSelectorSpec()
+    {
+        Query.Where(x => x.Id > 0).Select(x => x.Name);
+    }
+}
+EOF
+
+  for tfm in $(tr ';' '\n' <<< "$frameworks" | sed -n 's|^ *\([^ ]\{1,\}\) *$|\1|p'); do
+    log="$smoke/build-$tfm.log"
+    if ! dotnet build "$smoke/Consumer.csproj" -c Release -f "$tfm" --disable-build-servers -p:UseSharedCompilation=false -nologo -tl:off > "$log" 2>&1; then
+      echo "FAIL OpenSpecification.EntityFrameworkCore $tfm transitive analyzer smoke build failed:"
+      cat "$log"
+      failed=1
+      continue
+    fi
+    if ! grep -Eq 'warning OSPEC001:.*MissingSelectorSpec' "$log"; then
+      echo "FAIL OpenSpecification.EntityFrameworkCore $tfm did not emit transitive warning OSPEC001 on MissingSelectorSpec:"
+      cat "$log"
+      failed=1
+    elif grep -Eq 'warning OSPEC001:.*ValidSelectorSpec' "$log"; then
+      echo "FAIL OpenSpecification.EntityFrameworkCore $tfm emitted unexpected OSPEC001 on ValidSelectorSpec:"
+      cat "$log"
+      failed=1
+    else
+      echo "ok OpenSpecification.EntityFrameworkCore $tfm transitive analyzer: OSPEC001 fired on MissingSelectorSpec"
+    fi
+  done
+}
+
 # Print pack diagnostics before the EXIT trap deletes $feed when any package is missing.
 dump_missing_package_diagnostics() {
   echo "=== missing-package diagnostics ==="
@@ -123,6 +219,8 @@ analyzer_ships_only_in_core_package
 package_carries_readme
 if (( missing_package )); then
   dump_missing_package_diagnostics
+else
+  packed_efcore_triggers_transitive_ospec001
 fi
 release_build_writes_no_runtimeconfig
 exit $failed
