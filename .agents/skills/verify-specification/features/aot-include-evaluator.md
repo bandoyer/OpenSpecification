@@ -10,7 +10,7 @@ Since #132 (v11), `ISpecification<T>.IncludeExpressions` returns `IEnumerable<In
 - `include-shapes-core` / `filtered-include-hydration` / `collection-variance-parity`: single/multiple root `Include`s, reference and collection `ThenInclude` across `List<T>`, `ICollection<T>`, `IEnumerable<T>`, `IReadOnlyCollection<T>`, `IReadOnlyList<T>`, filtered includes, inheritance-cast `ThenInclude`, and multi-level chains match direct EF Core `ToQueryString()` and hydrate from SQL Server.
 - `mixed-string-projection-clone`: mixed `Include(string)` + typed `Include`/`ThenInclude`, projection `Specification<T, TResult>` identity includes, and `WithProjectionOf(...)` cloning match direct EF Core and hydrate cleanly.
 - `conditional-chains`: `Include(..., false).ThenInclude(..., true)` emits no orphan steps and interleaved active/discarded chains hydrate only active navigations.
-- `failure-paths`: null `expression` arguments to `IncludeExpressionInfo<T>` factories throw `ArgumentNullException` (`ParamName == "expression"`), and orphan/mismatched `ThenInclude` / `ThenIncludeAfterEnumerable` steps throw `InvalidCastException` with 0 SQL sent.
+- `failure-paths`: null `expression` arguments to `IncludeExpressionInfo<T>` factories throw `ArgumentNullException` (`ParamName == "expression"`), and orphan/mismatched `ThenInclude` / `ThenIncludeAfterEnumerable` steps throw an actionable `InvalidCastException` naming the offending specification (`Specification '<TypeName>'`) with 0 SQL sent (`#214`).
 
 ## How to get to it (user POV)
 

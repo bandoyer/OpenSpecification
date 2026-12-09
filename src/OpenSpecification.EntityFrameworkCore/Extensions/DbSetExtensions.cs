@@ -514,6 +514,7 @@ public static class DbSetExtensions
     /// <param name="specification">The encapsulated query logic.</param>
     /// <param name="evaluator">The evaluator to apply it with; <c>SpecificationEvaluator.Default</c> when <see langword="null"/>.</param>
     /// <returns>The query with the specification applied.</returns>
+    /// <exception cref="ArgumentNullException">If <paramref name="source"/> or <paramref name="specification"/> is <see langword="null"/>.</exception>
     /// <remarks>It returns the query for EF Core operators of your own. It ignores <c>PostProcessingAction</c>, which runs only on materialized rows: call <c>ToListAsync(specification)</c> for it.</remarks>
     public static IQueryable<TSource> WithSpecification<TSource>(
       this IQueryable<TSource> source,
@@ -521,6 +522,8 @@ public static class DbSetExtensions
       ISpecificationEvaluator? evaluator = null)
       where TSource : class
     {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(specification);
         evaluator ??= SpecificationEvaluator.Default;
         return evaluator.GetQuery(source, specification);
     }
@@ -532,6 +535,7 @@ public static class DbSetExtensions
     /// <param name="specification">The encapsulated query logic, with its projection.</param>
     /// <param name="evaluator">The evaluator to apply it with; <c>SpecificationEvaluator.Default</c> when <see langword="null"/>.</param>
     /// <returns>The projected query.</returns>
+    /// <exception cref="ArgumentNullException">If <paramref name="source"/> or <paramref name="specification"/> is <see langword="null"/>.</exception>
     /// <remarks>It returns the query for EF Core operators of your own. It ignores <c>PostProcessingAction</c>, which runs only on materialized rows: call <c>ToListAsync(specification)</c> for it.</remarks>
     public static IQueryable<TResult> WithSpecification<TSource, TResult>(
       this IQueryable<TSource> source,
@@ -539,6 +543,8 @@ public static class DbSetExtensions
       ISpecificationEvaluator? evaluator = null)
       where TSource : class
     {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(specification);
         evaluator ??= SpecificationEvaluator.Default;
         return evaluator.GetQuery(source, specification);
     }

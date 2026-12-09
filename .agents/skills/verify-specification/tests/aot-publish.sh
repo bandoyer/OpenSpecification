@@ -646,11 +646,12 @@ public static class Program
         {
             IncludeEvaluator.Instance.GetQuery(stub, orphanIncludeSpec);
         }
-        catch (InvalidCastException)
+        catch (InvalidCastException ex)
         {
-            threwInvalidCast = true;
+            threwInvalidCast = ex.GetType() == typeof(InvalidCastException)
+                && ex.Message.Contains("Specification 'CustomIncludeSpec'", StringComparison.Ordinal);
         }
-        Check("IncludeEvaluator orphan ThenInclude throws InvalidCastException", threwInvalidCast);
+        Check("IncludeEvaluator orphan ThenInclude throws actionable InvalidCastException", threwInvalidCast);
 
         Console.WriteLine(_failures == 0 ? "aot-publish: ALL PASS" : $"aot-publish: {_failures} FAILED");
         return _failures == 0 ? 0 : 1;

@@ -220,6 +220,46 @@ public class Extensions_WithSpecification(TestFactory factory) : IntegrationTest
         actual.Should().Be(expected);
     }
 
+    [Fact]
+    public void WithSpecification_ThrowsArgumentNullWithAccurateParamNameAndZeroEvaluatorCalls_GivenNullSourceOrSpec()
+    {
+        var entitySpec = new Specification<Store>();
+        var projSpec = new Specification<Store, CountryDto>();
+        projSpec.Query.Select(x => new CountryDto(x.Name));
+        var spy = new SpySpecificationEvaluator();
+
+        FluentActions.Invoking(() => ((IQueryable<Store>)null!).WithSpecification(entitySpec))
+            .Should().Throw<ArgumentNullException>().WithParameterName("source");
+        FluentActions.Invoking(() => ((IQueryable<Store>)null!).WithSpecification(projSpec))
+            .Should().Throw<ArgumentNullException>().WithParameterName("source");
+        FluentActions.Invoking(() => ((IQueryable<Store>)null!).WithSpecification(entitySpec, spy))
+            .Should().Throw<ArgumentNullException>().WithParameterName("source");
+        FluentActions.Invoking(() => DbContext.Stores.WithSpecification((ISpecification<Store>)null!, spy))
+            .Should().Throw<ArgumentNullException>().WithParameterName("specification");
+        FluentActions.Invoking(() => ((IQueryable<Store>)null!).WithSpecification(projSpec, spy))
+            .Should().Throw<ArgumentNullException>().WithParameterName("source");
+        FluentActions.Invoking(() => DbContext.Stores.WithSpecification((ISpecification<Store, CountryDto>)null!, spy))
+            .Should().Throw<ArgumentNullException>().WithParameterName("specification");
+        spy.Calls.Should().Be(0);
+    }
+
+    private sealed class SpySpecificationEvaluator : ISpecificationEvaluator
+    {
+        public int Calls { get; private set; }
+
+        public IQueryable<TResult> GetQuery<T, TResult>(IQueryable<T> inputQuery, ISpecification<T, TResult> specification) where T : class
+        {
+            Calls++;
+            return SpecificationEvaluator.Default.GetQuery(inputQuery, specification);
+        }
+
+        public IQueryable<T> GetQuery<T>(IQueryable<T> inputQuery, ISpecification<T> specification, SpecificationEvaluationStage stage = SpecificationEvaluationStage.Full) where T : class
+        {
+            Calls++;
+            return SpecificationEvaluator.Default.GetQuery(inputQuery, specification, stage);
+        }
+    }
+
     // It will ignore all where expressions.
     public class MySpecificationEvaluator : SpecificationEvaluator
     {

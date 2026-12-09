@@ -156,7 +156,9 @@ public class IncludeEvaluatorTests(TestFactory factory) : IntegrationTest(factor
 
         var action = () => _evaluator.GetQuery(DbContext.Stores, spec);
 
-        action.Should().Throw<InvalidCastException>();
+        action.Should().Throw<InvalidCastException>()
+            .Where(ex => ex.GetType() == typeof(InvalidCastException))
+            .WithMessage("*Specification 'Specification<Store>'*ThenInclude*");
     }
 
     [Fact]
@@ -168,7 +170,9 @@ public class IncludeEvaluatorTests(TestFactory factory) : IntegrationTest(factor
 
         var action = () => _evaluator.GetQuery(DbContext.Stores, spec);
 
-        action.Should().Throw<InvalidCastException>();
+        action.Should().Throw<InvalidCastException>()
+            .Where(ex => ex.GetType() == typeof(InvalidCastException))
+            .WithMessage("*Specification 'Specification<Store>'*ThenIncludeAfterEnumerable*");
     }
 
     [Fact]
@@ -180,7 +184,76 @@ public class IncludeEvaluatorTests(TestFactory factory) : IntegrationTest(factor
 
         var action = () => _evaluator.GetQuery(DbContext.Stores, spec);
 
-        action.Should().Throw<InvalidCastException>();
+        action.Should().Throw<InvalidCastException>()
+            .Where(ex => ex.GetType() == typeof(InvalidCastException))
+            .WithMessage("*Specification 'Specification<Store>'*ThenIncludeAfterEnumerable*Product*");
+    }
+
+    [Fact]
+    public void ThrowsActionableInvalidCastExceptionNamingSpecification_GivenMalformedIncludeChains()
+    {
+        var namedOrphan = new NamedOrphanThenIncludeSpec();
+        var namedMismatched = new NamedMismatchedIncludeSpec();
+        var customOrphan = new CustomOrphanIncludeStoreSpec();
+
+        FluentActions.Invoking(() => _evaluator.GetQuery(DbContext.Stores, namedOrphan))
+            .Should().Throw<InvalidCastException>()
+            .Where(ex => ex.GetType() == typeof(InvalidCastException))
+            .WithMessage("*Specification 'NamedOrphanThenIncludeSpec'*ThenInclude*Company*");
+
+        FluentActions.Invoking(() => _evaluator.GetQuery(DbContext.Stores, namedMismatched))
+            .Should().Throw<InvalidCastException>()
+            .Where(ex => ex.GetType() == typeof(InvalidCastException))
+            .WithMessage("*Specification 'NamedMismatchedIncludeSpec'*ThenIncludeAfterEnumerable*Product*");
+
+        FluentActions.Invoking(() => _evaluator.GetQuery(DbContext.Stores, customOrphan))
+            .Should().Throw<InvalidCastException>()
+            .Where(ex => ex.GetType() == typeof(InvalidCastException))
+            .WithMessage("*Specification 'CustomOrphanIncludeStoreSpec'*ThenInclude*Company*");
+    }
+
+    private sealed class NamedOrphanThenIncludeSpec : Specification<Store>
+    {
+        public NamedOrphanThenIncludeSpec()
+            => Add(IncludeExpressionInfo<Store>.ThenInclude((Company c) => c.Country));
+    }
+
+    private sealed class NamedMismatchedIncludeSpec : Specification<Store>
+    {
+        public NamedMismatchedIncludeSpec()
+        {
+            Add(IncludeExpressionInfo<Store>.Include(x => x.Company));
+            Add(IncludeExpressionInfo<Store>.ThenIncludeAfterEnumerable((Product p) => p.Images));
+        }
+    }
+
+    private sealed class CustomOrphanIncludeStoreSpec : ISpecification<Store>
+    {
+        public Dictionary<string, object> Items { get; } = [];
+        public IEnumerable<WhereExpressionInfo<Store>> WhereExpressions => [];
+        public IEnumerable<OrderExpressionInfo<Store>> OrderExpressions => [];
+        public IEnumerable<IncludeExpressionInfo<Store>> IncludeExpressions { get; } =
+        [
+            IncludeExpressionInfo<Store>.ThenInclude((Company c) => c.Country),
+        ];
+        public IEnumerable<string> IncludeStrings => [];
+        public IEnumerable<SearchExpressionInfo<Store>> SearchCriterias => [];
+        public int Take => -1;
+        public int Skip => -1;
+        public Func<IEnumerable<Store>, IEnumerable<Store>>? PostProcessingAction => null;
+        public IEnumerable<string> QueryTags => [];
+        public bool AsTracking => false;
+        public bool AsNoTracking => false;
+        public bool AsSplitQuery => false;
+        public bool AsNoTrackingWithIdentityResolution => false;
+        public bool IgnoreQueryFilters => false;
+        public bool IgnoreAutoIncludes => false;
+        public IEnumerable<Store> Evaluate(IEnumerable<Store> entities) => entities;
+        public bool IsSatisfiedBy(Store entity) => true;
+        public bool IsDistinct => false;
+        public IEnumerable<string> IgnoredQueryFilters => [];
+        public PagedResult<Store> EvaluatePaged(IEnumerable<Store> entities, IPagingFilter filter) => throw new NotImplementedException();
+        public PagedResult<Store> EvaluatePaged(IEnumerable<Store> entities, IPagingFilter filter, PaginationSettings settings) => throw new NotImplementedException();
     }
 
     [Fact]
