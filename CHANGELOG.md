@@ -2,6 +2,12 @@
 
 The notes for versions up to 9.3.1 are in [ardalis/Specification's GitHub Releases](https://github.com/ardalis/Specification/releases).
 
+## Unreleased
+
+### Other changes
+
+- Hardened `OpenSpecification.Analyzers` and added warning rule `OSPEC007`: `OSPEC002` now reports all three non-grouped projection entity `Skip`/`Take` conflicts (entity `Skip`/`Take` including `Skip(0)` with `Distinct()`, with post-projection `OrderBy`/`OrderByDescending`, and mixed cross-stage entity `Skip` + projected `Take` or entity `Take` + projected `Skip`, leaving same-kind `Skip`+`Skip`/`Take`+`Take` to `OSPEC005`); `OSPEC001` no longer false-positives on `this.ExtensionMethod(...)` escaping, `ISpecification<T, TResult>.Selector`/`SelectorMany` re-implementations outside `Specification<T, TResult>`, or static factory methods configuring `Query` on an instance of the specification's own type, and now reports non-chaining callable constructors that omit a selector in multi-constructor `Specification<T, TResult>` subclasses; `OSPEC003` and `OSPEC004` recognize `SpecificationExtensions.WithProjectionOf(...)` compositions (and `OSPEC004` covers grouped `Evaluate` with an entity-level `PostProcessingAction`); added warning rule `OSPEC007` (`Usage`) reporting projection specifications (`ISpecification<T, TResult>`) passed to `DeleteRangeAsync(ISpecification<T>)`, `ExecuteDeleteAsync`, or `ExecuteUpdateAsync` (matching runtime `BulkSpecificationGuard`); restricted execution-site matching (`OSPEC003`, `OSPEC004`, `OSPEC007`) to OpenSpecification and EF Core repository (`IReadRepositoryBase<T>` / `IRepositoryBase<T>`), evaluator (`IInMemorySpecificationEvaluator`), specification (`Evaluate`/`EvaluatePaged`), and `DbSetExtensions` types (and their implementations/subclasses) so unrelated user service methods with matching names no longer trigger false positives; reduced compilation overhead on large solutions (replacing `RegisterOperationBlockStartAction` with `RegisterOperationAction` + lazy `ConditionalWeakTable`-cached local resolution, `netstandard2.0`-compatible `TryGetValue` + cached delegate in `ModelFor`, memoized `RootOf`, single-pass `Root` walk, single `switch` method dispatch, and syntax-name pre-filtering before `GetOperation`); and updated `docs/usage/analyzers.md`, `docs/features/skip.md`, and `docs/features/take.md`. [#219](https://github.com/bandoyer/OpenSpecification/issues/219)
+
 ## 12.0.0 (2026-12-09)
 
 ### Breaking changes

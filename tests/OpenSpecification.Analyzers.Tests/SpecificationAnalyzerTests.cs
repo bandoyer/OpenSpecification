@@ -208,6 +208,187 @@ public class MissingSelectorTests
         diagnostics.Should().ContainSingle().Which.GetMessage().Should().Be(
             "Specification 'NamesSpec' projects to 'string' but never calls Select, SelectMany or GroupBy(...).Select(...), so evaluating it throws SelectorNotFoundException. Add Query.Select(...), Query.SelectMany(...) or Query.GroupBy(...).Select(...).");
     }
+
+    [Fact]
+    public Task IgnoresThisExtensionsInterfaceImplementationsAndStaticFactories() => VerifyAsync("""
+        public static class SpecExtensions
+        {
+            public static void ApplyNames(this Specification<Product, string> spec) => spec.Query.Select(p => p.Name);
+            public static void ProjectQuery(ISpecificationBuilder<Product, string> query) => query.Select(p => p.Name);
+        }
+        public class ViaThisExtension : Specification<Product, string>
+        {
+            public ViaThisExtension() => this.ApplyNames();
+        }
+        public class ExplicitInterfaceSelector : Specification<Product, string>, ISpecification<Product, string>
+        {
+            System.Linq.Expressions.Expression<Func<Product, string>>? ISpecification<Product, string>.Selector => p => p.Name;
+        }
+        public class ExplicitInterfaceSelectorMany : Specification<Product, string>, ISpecification<Product, string>
+        {
+            System.Linq.Expressions.Expression<Func<Product, IEnumerable<string>>>? ISpecification<Product, string>.SelectorMany => p => p.Tags;
+        }
+        public class ImplicitInterfaceSelector : Specification<Product, string>, ISpecification<Product, string>
+        {
+            public new System.Linq.Expressions.Expression<Func<Product, string>>? Selector => p => p.Name;
+        }
+        public class GenericInterfaceSelector<T> : Specification<T, string>, ISpecification<T, string>
+        {
+            System.Linq.Expressions.Expression<Func<T, string>>? ISpecification<T, string>.Selector => x => x!.ToString()!;
+        }
+        public class StaticFactorySelect : Specification<Product, string>
+        {
+            private StaticFactorySelect() => Query.Where(p => p.Price > 0);
+            public static StaticFactorySelect Create()
+            {
+                var spec = new StaticFactorySelect();
+                spec.Query.Select(p => p.Name);
+                return spec;
+            }
+        }
+        public class StaticFactoryEscapingQuery : Specification<Product, string>
+        {
+            private StaticFactoryEscapingQuery() { }
+            public static StaticFactoryEscapingQuery Create()
+            {
+                var spec = new StaticFactoryEscapingQuery();
+                SpecExtensions.ProjectQuery(spec.Query);
+                return spec;
+            }
+        }
+        public class GenericStaticFactory<T> : Specification<T, string>
+        {
+            private GenericStaticFactory() { }
+            public static GenericStaticFactory<T> Create()
+            {
+                var spec = new GenericStaticFactory<T>();
+                spec.Query.Select(x => x!.ToString()!);
+                return spec;
+            }
+        }
+        public class StaticPropertyFactory : Specification<Product, string>
+        {
+            private StaticPropertyFactory() { }
+            public static StaticPropertyFactory All
+            {
+                get
+                {
+                    var spec = new StaticPropertyFactory();
+                    spec.Query.Select(p => p.Name);
+                    return spec;
+                }
+            }
+        }
+        """);
+
+    [Fact]
+    public Task ReportsNonEscapingThisCallsShadowedPropertiesAndNonSelectingStatics() => VerifyAsync("""
+        public static class OtherExtensions
+        {
+            public static void ApplyNames(this Specification<Product, string> spec) => spec.Query.Select(p => p.Name);
+        }
+        public class CallsObjectToString : Specification<Product, string> // OSPEC001
+        {
+            public CallsObjectToString() { _ = this.ToString(); Query.Where(p => p.Price > 0); }
+        }
+        public class CallsOtherExtension : Specification<Product, string> // OSPEC001
+        {
+            public CallsOtherExtension() { new Specification<Product, string>().ApplyNames(); }
+        }
+        public class ShadowsSelectorWithoutInterface : Specification<Product, string> // OSPEC001
+        {
+            public new System.Linq.Expressions.Expression<Func<Product, string>>? Selector => p => p.Name;
+        }
+        public class StaticFactoryWhereOnly : Specification<Product, string> // OSPEC001
+        {
+            private StaticFactoryWhereOnly() { }
+            public static StaticFactoryWhereOnly Create()
+            {
+                var spec = new StaticFactoryWhereOnly();
+                spec.Query.Where(p => p.Price > 0);
+                return spec;
+            }
+        }
+        public class StaticFactoryOtherSpec : Specification<Product, string> // OSPEC001
+        {
+            private StaticFactoryOtherSpec() { }
+            public static Specification<Product, string> CreateOther()
+            {
+                var other = new Specification<Product, string>();
+                other.Query.Select(p => p.Name);
+                return other;
+            }
+        }
+        """);
+
+    [Fact]
+    public Task ReportsMultiConstructorMissingSelectorOnNonChainingConstructors() => VerifyAsync("""
+        public class TwoCtorsOneMissing : Specification<Product, string>
+        {
+            public TwoCtorsOneMissing() => Query.Select(p => p.Name);
+            public TwoCtorsOneMissing(decimal minPrice) => Query.Where(p => p.Price >= minPrice); // OSPEC001
+        }
+        public class TwoCtorsChainedForward : Specification<Product, string>
+        {
+            public TwoCtorsChainedForward() => Query.Select(p => p.Name);
+            public TwoCtorsChainedForward(decimal minPrice) : this() => Query.Where(p => p.Price >= minPrice);
+        }
+        public class TwoCtorsChainedBackward : Specification<Product, string>
+        {
+            public TwoCtorsChainedBackward() : this(0m) { }
+            public TwoCtorsChainedBackward(decimal minPrice) => Query.Where(p => p.Price >= minPrice).Select(p => p.Name);
+        }
+        public class PrivateSharedInit : Specification<Product, string>
+        {
+            private PrivateSharedInit() => Query.Where(p => p.Price > 0);
+            public PrivateSharedInit(bool byCategory) : this()
+            {
+                if (byCategory) Query.Select(p => p.Category);
+                else Query.Select(p => p.Name);
+            }
+        }
+        public class ProtectedBaseCtor : Specification<Product, string>
+        {
+            public ProtectedBaseCtor() => Query.Select(p => p.Name);
+            protected ProtectedBaseCtor(decimal minPrice) => Query.Where(p => p.Price >= minPrice);
+        }
+        public class HelperUsedByOnlyOneCtor : Specification<Product, string>
+        {
+            public HelperUsedByOnlyOneCtor() => Configure();
+            public HelperUsedByOnlyOneCtor(int id) => Query.Where(p => p.Id == id); // OSPEC001
+            public HelperUsedByOnlyOneCtor(string name) => FilterOnly(name); // OSPEC001
+            private void Configure() => Query.Select(p => p.Name);
+            private void FilterOnly(string name) => Query.Where(p => p.Name == name);
+        }
+        public class ChainedToMissingPublic : Specification<Product, string>
+        {
+            public ChainedToMissingPublic() => Query.Select(p => p.Name);
+            public ChainedToMissingPublic(string name) => Query.Where(p => p.Name == name); // OSPEC001
+            public ChainedToMissingPublic(int id) : this(id.ToString()) => Query.Where(p => p.Id == id);
+        }
+        public class ChainedToMissingPrivate : Specification<Product, string>
+        {
+            public ChainedToMissingPrivate() => Query.Select(p => p.Name);
+            private ChainedToMissingPrivate(string name) => Query.Where(p => p.Name == name);
+            public ChainedToMissingPrivate(int id) : this(id.ToString()) => Query.Where(p => p.Id == id); // OSPEC001
+        }
+        public class AllCtorsMissing : Specification<Product, string> // OSPEC001
+        {
+            public AllCtorsMissing() => Query.Where(p => p.Price > 0);
+            public AllCtorsMissing(int id) => Query.Where(p => p.Id == id);
+        }
+        public class PrimaryMissingExtraSelects(int id) : Specification<Product, string> // OSPEC001
+        {
+            public int Id { get; } = id;
+            public PrimaryMissingExtraSelects() : this(0) => Query.Select(p => p.Name);
+        }
+        public class PublicFluentMethodCoversAllCtors : Specification<Product, string>
+        {
+            public PublicFluentMethodCoversAllCtors() => Query.Where(p => p.Price > 0);
+            public PublicFluentMethodCoversAllCtors(int id) => Query.Where(p => p.Id == id);
+            public void ProjectNames() => Query.Select(p => p.Name);
+        }
+        """);
 }
 
 public class EntityOrderWithProjectionOrderTests
@@ -370,7 +551,7 @@ public class EntityOrderWithProjectionOrderTests
         }
         public class ThisChained : Specification<Product, string>
         {
-            public ThisChained() => Query.Skip(2);
+            public ThisChained() => Query.Skip(2); // OSPEC001
             public ThisChained(bool _) : this() => Query.GroupBy(p => p.Category).Select(g => g.Key); // OSPEC002
         }
         public class BaseAlreadyBroken : Specification<Product, string>
@@ -407,6 +588,153 @@ public class EntityOrderWithProjectionOrderTests
 
         diagnostics.Should().ContainSingle().Which.GetMessage().Should().Be(
             "Specification 'S' orders entities with OrderBy and also orders the projected results with Select(...).OrderBy(...), so evaluating it throws NotSupportedException. Order after the projection with Query.Select(...).OrderBy(...), or remove the entity OrderBy.");
+    }
+
+    [Fact]
+    public Task ReportsNonGroupedEntityPagingProjectionConflicts() => VerifyAsync("""
+        public class EntitySkipZeroDistinct : Specification<Product, string>
+        {
+            public EntitySkipZeroDistinct()
+            {
+                Query.Skip(0); // OSPEC002
+                Query.Select(p => p.Name).Distinct();
+            }
+        }
+        public class EntityTakePreDistinct : Specification<Product, string>
+        {
+            public EntityTakePreDistinct()
+            {
+                Query.Take(5).Distinct(); // OSPEC002
+                Query.Select(p => p.Name);
+            }
+        }
+        public class EntitySkipProjectedOrder : Specification<Product, string>
+        {
+            public EntitySkipProjectedOrder()
+            {
+                Query.Skip(2); // OSPEC002
+                Query.Select(p => p.Name).OrderBy(n => n);
+            }
+        }
+        public class EntityTakeProjectedOrderDesc : Specification<Product, string>
+        {
+            public EntityTakeProjectedOrderDesc()
+            {
+                Query.Take(5); // OSPEC002
+                Query.SelectMany(p => p.Tags).OrderByDescending(t => t);
+            }
+        }
+        public class EntitySkipProjectedTake : Specification<Product, string>
+        {
+            public EntitySkipProjectedTake()
+            {
+                Query.Skip(1); // OSPEC002
+                Query.Select(p => p.Name).Take(5);
+            }
+        }
+        public class EntityTakeProjectedSkipZero : Specification<Product, string>
+        {
+            public EntityTakeProjectedSkipZero()
+            {
+                Query.Take(5); // OSPEC002
+                Query.Select(p => p.Name).Skip(0);
+            }
+        }
+        public class CrossStageSameKindSkip : Specification<Product, string>
+        {
+            public CrossStageSameKindSkip()
+            {
+                Query.Skip(1);
+                Query.Select(p => p.Name).Skip(2); // OSPEC005
+            }
+        }
+        public class CrossStageSameKindTake : Specification<Product, string>
+        {
+            public CrossStageSameKindTake()
+            {
+                Query.Take(5);
+                Query.Select(p => p.Name).Take(2); // OSPEC005
+            }
+        }
+        public class ValidPreProjectionPaging : Specification<Product, string>
+        {
+            public ValidPreProjectionPaging()
+            {
+                Query.Skip(1).Take(5);
+                Query.Select(p => p.Name);
+            }
+        }
+        public class ValidPostProjectionPaging : Specification<Product, string>
+        {
+            public ValidPostProjectionPaging() => Query.Select(p => p.Name).Distinct().OrderBy(n => n).Skip(1).Take(5);
+        }
+        public abstract class BaseEntitySkip : Specification<Product, string>
+        {
+            protected BaseEntitySkip() => Query.Skip(2);
+        }
+        public class DerivedDistinctAfterBaseSkip : BaseEntitySkip
+        {
+            public DerivedDistinctAfterBaseSkip() => Query.Select(p => p.Name).Distinct(); // OSPEC002
+        }
+        public class DerivedProjectedOrderAfterBaseSkip : BaseEntitySkip
+        {
+            public DerivedProjectedOrderAfterBaseSkip() => Query.Select(p => p.Name).OrderBy(n => n); // OSPEC002
+        }
+        public class DerivedProjectedTakeAfterBaseSkip : BaseEntitySkip
+        {
+            public DerivedProjectedTakeAfterBaseSkip() => Query.Select(p => p.Name).Take(5); // OSPEC002
+        }
+        public class ThisChainedEntityTake : Specification<Product, string>
+        {
+            public ThisChainedEntityTake() => Query.Take(5); // OSPEC001
+            public ThisChainedEntityTake(int _) : this() => Query.Select(p => p.Name).Skip(1); // OSPEC002
+        }
+        public class BasePagingConflict : Specification<Product, string>
+        {
+            public BasePagingConflict()
+            {
+                Query.Skip(1); // OSPEC002
+                Query.Select(p => p.Name).Distinct();
+            }
+        }
+        public class DerivedDoesNotRepeatBasePagingConflict : BasePagingConflict
+        {
+            public DerivedDoesNotRepeatBasePagingConflict() => Query.Where(p => p.Price > 0);
+        }
+        public static class Inline
+        {
+            public static object SkipDistinct() => Specification.For<Product, string>(q =>
+            {
+                q.Skip(0); // OSPEC002
+                q.Select(p => p.Name).Distinct();
+            });
+            public static object TakeProjectedSkip() => Specification.For<Product, string>(q =>
+            {
+                q.Take(3); // OSPEC002
+                q.Select(p => p.Name).Skip(1);
+            });
+        }
+        """);
+
+    [Fact]
+    public async Task EntityPagingConflictMessagesNameTheProblemAndFix()
+    {
+        var distinct = await AnalyzeAsync("""
+            public class S : Specification<Product, string> { public S() { Query.Skip(0); Query.Select(p => p.Name).Distinct(); } }
+            """);
+        var order = await AnalyzeAsync("""
+            public class S : Specification<Product, string> { public S() { Query.Take(5); Query.Select(p => p.Name).OrderBy(n => n); } }
+            """);
+        var crossStage = await AnalyzeAsync("""
+            public class S : Specification<Product, string> { public S() { Query.Skip(1); Query.Select(p => p.Name).Take(5); } }
+            """);
+
+        distinct.Should().ContainSingle().Which.GetMessage().Should().Be(
+            "Specification 'S' applies entity Skip before Distinct(), so evaluating it throws NotSupportedException. Move Skip and Take after Select(...).Distinct() or SelectMany(...).Distinct().");
+        order.Should().ContainSingle().Which.GetMessage().Should().Be(
+            "Specification 'S' applies entity Take before post-projection OrderBy, so evaluating it throws NotSupportedException. Move Skip and Take after Select(...).OrderBy(...) or SelectMany(...).OrderBy(...).");
+        crossStage.Should().ContainSingle().Which.GetMessage().Should().Be(
+            "Specification 'S' combines entity Skip with post-projection Take, so evaluating it throws NotSupportedException. Use either entity Skip/Take before Select/SelectMany or post-projection Skip/Take after it, not both.");
     }
 }
 
@@ -564,6 +892,584 @@ public class PostProcessingNotSupportedTests
 
         diagnostics.Should().ContainSingle().Which.GetMessage().Should().Be(
             "Specification 'Reversed' defines a PostProcessingAction, which CountAsync doesn't support, so it throws NotSupportedException. Remove the PostProcessingAction, or use ListAsync, ToListAsync, ToEnumerableAsync or Evaluate.");
+    }
+
+    [Fact]
+    public Task ReportsGroupedEvaluateWithEntityPostProcessingAndWithProjectionOf() => VerifyAsync("""
+        public class Reversed : Specification<Product> { public Reversed() => Query.PostProcessingAction(items => items.Reverse()); }
+        public class Plain : Specification<Product> { public Plain() => Query.Where(p => p.Price > 0); }
+        public class FirstTen : Specification<Product> { public FirstTen() => Query.Take(10); }
+        public class Names : Specification<Product, string> { public Names() => Query.Select(p => p.Name); }
+        public class GroupedNames : Specification<Product, string> { public GroupedNames() => Query.GroupBy(p => p.Category).Select(g => g.Key); }
+        public class ProjectedTake : Specification<Product, string> { public ProjectedTake() => Query.Select(p => p.Name).Take(3); }
+        public class GroupTake : Specification<Product, string> { public GroupTake() => Query.GroupBy(p => p.Category).Take(2).Select(g => g.Key); }
+        public class EntityTakeNames : Specification<Product, string> { public EntityTakeNames() { Query.Take(5); Query.Select(p => p.Name); } }
+        public class ProjPostNames : Specification<Product, string> { public ProjPostNames() => Query.Select(p => p.Name).PostProcessingAction(x => x.Reverse()); }
+        public class GroupedProjPost : Specification<Product, string> { public GroupedProjPost() => Query.GroupBy(p => p.Category).Select(g => g.Key).PostProcessingAction(x => x.Reverse()); }
+        public class EntityPostSelect : Specification<Product, string>
+        {
+            public EntityPostSelect() { Query.Select(p => p.Name); ((ISpecificationBuilder<Product>)Query).PostProcessingAction(x => x.Reverse()); }
+        }
+        public class EntityPostGrouped : Specification<Product, string>
+        {
+            public EntityPostGrouped() { Query.GroupBy(p => p.Category).Select(g => g.Key); ((ISpecificationBuilder<Product>)Query).PostProcessingAction(x => x.Reverse()); }
+        }
+        public class MaybeGroupedEntityPost : Specification<Product, string>
+        {
+            public MaybeGroupedEntityPost() { Query.Select(p => p.Name); ((ISpecificationBuilder<Product>)Query).PostProcessingAction(x => x.Reverse()); }
+            public MaybeGroupedEntityPost(bool _) { Query.GroupBy(p => p.Category).Select(g => g.Key); ((ISpecificationBuilder<Product>)Query).PostProcessingAction(x => x.Reverse()); }
+        }
+        public class CustomInMemEvaluator : InMemorySpecificationEvaluator { }
+        public static class Calls
+        {
+            public static async Task Run(
+                ProductRepository repo,
+                ShopContext db,
+                InMemoryRepository<Product> memory,
+                IInMemorySpecificationEvaluator evalInterface,
+                CustomInMemEvaluator customEval,
+                IPagingFilter filter,
+                List<Product> products,
+                Specification<Product> unknownSource,
+                Specification<Product, string> unknownProj,
+                MaybeGroupedEntityPost maybeGrouped)
+            {
+                // Grouped Evaluate with entity-level PostProcessingAction
+                _ = new EntityPostGrouped().Evaluate(products); // OSPEC004
+                _ = InMemorySpecificationEvaluator.Default.Evaluate(products, new EntityPostGrouped()); // OSPEC004
+                _ = evalInterface.Evaluate(products, new EntityPostGrouped()); // OSPEC004
+                _ = customEval.Evaluate(products, new EntityPostGrouped()); // OSPEC004
+                _ = new MaybeGroupedEntityPost(true).Evaluate(products); // OSPEC004
+                _ = Specification.For<Product, string>(q =>
+                {
+                    ((ISpecificationBuilder<Product>)q).PostProcessingAction(x => x.Reverse());
+                    q.GroupBy(p => p.Category).Select(g => g.Key);
+                }).Evaluate(products); // OSPEC004
+
+                // Quiet Evaluate cases
+                _ = new EntityPostSelect().Evaluate(products);
+                _ = InMemorySpecificationEvaluator.Default.Evaluate(products, new EntityPostSelect());
+                _ = new GroupedProjPost().Evaluate(products);
+                _ = ((ISpecification<Product>)new EntityPostGrouped()).Evaluate(products);
+                _ = InMemorySpecificationEvaluator.Default.Evaluate(products, (ISpecification<Product>)new EntityPostGrouped());
+                _ = maybeGrouped.Evaluate(products);
+                _ = WhereEvaluator.Instance.Evaluate(products, new Reversed());
+
+                // WithProjectionOf propagation (OSPEC003 & OSPEC004)
+                await repo.PagedListAsync(new FirstTen().WithProjectionOf(new Names()), filter); // OSPEC003
+                await repo.PagedListAsync((ISpecification<Product>)new FirstTen().WithProjectionOf(new Names()), filter); // OSPEC003
+                await repo.PagedListAsync(new Plain().WithProjectionOf(new ProjectedTake()), filter); // OSPEC003
+                await repo.PagedListAsync(new Plain().WithProjectionOf(new GroupTake()), filter); // OSPEC003
+                await repo.PagedListAsync(unknownSource.WithProjectionOf(new GroupTake()), filter); // OSPEC003
+                await repo.PagedListAsync(new FirstTen().WithProjectionOf(unknownProj), filter); // OSPEC003
+                await repo.ListAsync(new Reversed().WithProjectionOf(new Names())); // OSPEC004
+                await db.Products.ToListAsync(new Reversed().WithProjectionOf(new Names())); // OSPEC004
+                await db.Products.ToEnumerableAsync(new Reversed().WithProjectionOf(new Names())); // OSPEC004
+                await repo.CountAsync(new Reversed().WithProjectionOf(new Names())); // OSPEC004
+                await repo.CountAsync(new Plain().WithProjectionOf(new ProjPostNames())); // OSPEC004
+                _ = new Reversed().WithProjectionOf(new GroupedNames()).Evaluate(products); // OSPEC004
+                _ = InMemorySpecificationEvaluator.Default.Evaluate(products, new Reversed().WithProjectionOf(new GroupedNames())); // OSPEC004
+                await repo.ListAsync(SpecificationExtensions.WithProjectionOf(projectionSpec: new Names(), source: new Reversed())); // OSPEC004
+
+                // Single-assignment local + chained WithProjectionOf
+                var srcLocal = Specification.For<Product>(q => q.PostProcessingAction(x => x.Reverse()));
+                var grpLocal = Specification.For<Product, string>(q => q.GroupBy(p => p.Category).Select(g => g.Key));
+                var composed = srcLocal.WithProjectionOf(grpLocal);
+                _ = composed.Evaluate(products); // OSPEC004
+                await memory.ListAsync(composed); // OSPEC004
+
+                // Uncopied sides of WithProjectionOf must stay quiet
+                await repo.PagedListAsync(new Plain().WithProjectionOf(new EntityTakeNames()), filter);
+                await repo.PagedListAsync(new ProjectedTake().WithProjectionOf(new Names()), filter);
+                await repo.PagedListAsync((ISpecification<Product>)new Plain().WithProjectionOf(new GroupTake()), filter);
+                await repo.ListAsync(new Plain().WithProjectionOf(new EntityPostSelect()));
+                await repo.CountAsync(new Plain().WithProjectionOf(new EntityPostSelect()));
+                await repo.CountAsync(new ProjPostNames().WithProjectionOf(new Names()));
+                await repo.ListAsync(new Plain().WithProjectionOf(new ProjPostNames()));
+                _ = new Reversed().WithProjectionOf(new Names()).Evaluate(products);
+                _ = new Plain().WithProjectionOf(new EntityPostGrouped()).Evaluate(products);
+            }
+        }
+        """);
+
+    [Fact]
+    public async Task GroupedEvaluateAndProjectionListMessagesGiveTargetedFix()
+    {
+        var grouped = await AnalyzeAsync("""
+            public class EntityPostGrouped : Specification<Product, string>
+            {
+                public EntityPostGrouped() { Query.GroupBy(p => p.Category).Select(g => g.Key); ((ISpecificationBuilder<Product>)Query).PostProcessingAction(x => x.Reverse()); }
+            }
+            public static class Calls { public static object Run(List<Product> products) => new EntityPostGrouped().Evaluate(products); }
+            """);
+
+        grouped.Should().ContainSingle().Which.GetMessage().Should().Be(
+            "Specification 'EntityPostGrouped' defines an entity-level PostProcessingAction, which Evaluate doesn't support, so it throws NotSupportedException. Remove the entity-level PostProcessingAction or move it to a projection-level PostProcessingAction.");
+    }
+
+    [Fact]
+    public Task RecognizesWithProjectionOfEvenWhenConsumerShadowsSpecificationExtensions() => VerifyAsync("""
+        namespace OpenSpecification
+        {
+            internal static class SpecificationExtensions { }
+        }
+        namespace ShadowedConsumer
+        {
+            public class Reversed : global::OpenSpecification.Specification<Product>
+            {
+                public Reversed() => Query.PostProcessingAction(items => items.Reverse());
+            }
+            public class Names : global::OpenSpecification.Specification<Product, string>
+            {
+                public Names() => Query.Select(p => p.Name);
+            }
+            public static class Calls
+            {
+                public static Task Run(ProductRepository repo) =>
+                    repo.ListAsync(new Reversed().WithProjectionOf(new Names())); // OSPEC004
+            }
+        }
+        """);
+}
+
+public class BulkProjectionNotSupportedTests
+{
+    [Fact]
+    public Task ReportsProjectionSpecificationsPassedToBulkOperations() => VerifyAsync("""
+        public class ProductFactoryRepo(IDbContextFactory<ShopContext> f) : ContextFactoryRepositoryBase<Product, ShopContext>(f);
+        public class Names : Specification<Product, string> { public Names() => Query.Select(p => p.Name); }
+        public class GroupedNames : Specification<Product, string> { public GroupedNames() => Query.GroupBy(p => p.Category).Select(g => g.Key); }
+        public class ReversedNames : Specification<Product, string> { public ReversedNames() => Query.Select(p => p.Name).PostProcessingAction(x => x.Reverse()); }
+        public class Plain : Specification<Product> { public Plain() => Query.Where(p => p.Price > 0); }
+        public class HybridSpec : Specification<Product>, ISpecification<Product, string>
+        {
+            public HybridSpec() => Query.Where(p => p.Price > 0);
+            public System.Linq.Expressions.Expression<Func<Product, string>>? Selector => p => p.Name;
+            public System.Linq.Expressions.Expression<Func<Product, IEnumerable<string>>>? SelectorMany => null;
+            public new Func<IEnumerable<string>, IEnumerable<string>>? PostProcessingAction => null;
+            public IEnumerable<OrderExpressionInfo<string>> ResultOrderExpressions => [];
+            public int ResultSkip => -1;
+            public int ResultTake => -1;
+            public bool IsGrouped => false;
+            public new IEnumerable<string> Evaluate(IEnumerable<Product> entities) => [];
+            public new PagedResult<string> EvaluatePaged(IEnumerable<Product> entities, IPagingFilter filter) => throw new NotImplementedException();
+            public new PagedResult<string> EvaluatePaged(IEnumerable<Product> entities, IPagingFilter filter, PaginationSettings settings) => throw new NotImplementedException();
+        }
+        public sealed class CustomProj : ISpecification<Product, string>
+        {
+            public System.Linq.Expressions.Expression<Func<Product, string>>? Selector => p => p.Name;
+            public System.Linq.Expressions.Expression<Func<Product, IEnumerable<string>>>? SelectorMany => null;
+            public Func<IEnumerable<string>, IEnumerable<string>>? PostProcessingAction => null;
+            public IEnumerable<OrderExpressionInfo<string>> ResultOrderExpressions => [];
+            public int ResultSkip => -1;
+            public int ResultTake => -1;
+            public bool IsGrouped => false;
+            public Dictionary<string, object> Items { get; } = [];
+            public IEnumerable<WhereExpressionInfo<Product>> WhereExpressions => [];
+            public IEnumerable<OrderExpressionInfo<Product>> OrderExpressions => [];
+            public IEnumerable<IncludeExpressionInfo<Product>> IncludeExpressions => [];
+            public IEnumerable<string> IncludeStrings => [];
+            public IEnumerable<SearchExpressionInfo<Product>> SearchCriterias => [];
+            public int Take => -1;
+            public int Skip => -1;
+            Func<IEnumerable<Product>, IEnumerable<Product>>? ISpecification<Product>.PostProcessingAction => null;
+            public IEnumerable<string> QueryTags => [];
+            public bool AsTracking => false;
+            public bool AsNoTracking => false;
+            public bool AsSplitQuery => false;
+            public bool AsNoTrackingWithIdentityResolution => false;
+            public bool IgnoreQueryFilters => false;
+            public bool IgnoreAutoIncludes => false;
+            public IEnumerable<string> IgnoredQueryFilters => [];
+            public bool IsDistinct => false;
+            public IEnumerable<string> Evaluate(IEnumerable<Product> entities) => [];
+            IEnumerable<Product> ISpecification<Product>.Evaluate(IEnumerable<Product> entities) => [];
+            public bool IsSatisfiedBy(Product entity) => true;
+            public PagedResult<string> EvaluatePaged(IEnumerable<Product> entities, IPagingFilter filter) => throw new NotImplementedException();
+            public PagedResult<string> EvaluatePaged(IEnumerable<Product> entities, IPagingFilter filter, PaginationSettings settings) => throw new NotImplementedException();
+            PagedResult<Product> ISpecification<Product>.EvaluatePaged(IEnumerable<Product> entities, IPagingFilter filter) => throw new NotImplementedException();
+            PagedResult<Product> ISpecification<Product>.EvaluatePaged(IEnumerable<Product> entities, IPagingFilter filter, PaginationSettings settings) => throw new NotImplementedException();
+        }
+        public static class Calls
+        {
+            public static async Task Run<TSpec>(
+                ProductRepository repo,
+                ProductFactoryRepo factoryRepo,
+                ShopContext db,
+                InMemoryRepository<Product> memory,
+                IRepositoryBase<Product> repoInterface,
+                ISpecification<Product, string> projInterface,
+                Specification<Product, string> projBase,
+                ISpecification<Product> unknownEntity,
+                TSpec constrainedProj)
+                where TSpec : ISpecification<Product, string>
+            {
+                await repo.DeleteRangeAsync(new Names()); // OSPEC007
+                await repo.ExecuteDeleteAsync(new Names()); // OSPEC007
+                await repo.ExecuteUpdateAsync(new Names(), s => s.SetProperty(p => p.Price, 1m)); // OSPEC007
+                await factoryRepo.DeleteRangeAsync(new GroupedNames()); // OSPEC007
+                await factoryRepo.ExecuteDeleteAsync(new GroupedNames()); // OSPEC007
+                await factoryRepo.ExecuteUpdateAsync(new GroupedNames(), s => s.SetProperty(p => p.Price, 1m)); // OSPEC007
+                await memory.DeleteRangeAsync(new Names()); // OSPEC007
+                await memory.ExecuteDeleteAsync(new Names()); // OSPEC007
+                await repoInterface.DeleteRangeAsync(projInterface); // OSPEC007
+                await repoInterface.ExecuteDeleteAsync(projBase); // OSPEC007
+                await db.Products.ExecuteDeleteAsync(Specification.For<Product, string>(q => q.Select(p => p.Name))); // OSPEC007
+                await db.Products.ExecuteUpdateAsync(new Plain().WithProjectionOf(new Names()), s => s.SetProperty(p => p.Price, 1m)); // OSPEC007
+                await repo.ExecuteDeleteAsync(new CustomProj()); // OSPEC007
+                await repo.ExecuteDeleteAsync(new HybridSpec()); // OSPEC007
+                await repo.ExecuteDeleteAsync((ISpecification<Product>)new Names()); // OSPEC007
+                await repo.ExecuteDeleteAsync((ISpecification<Product, string>)unknownEntity); // OSPEC007
+                await repo.ExecuteDeleteAsync(constrainedProj); // OSPEC007
+                await repo.ExecuteDeleteAsync(new ReversedNames()); // OSPEC004, OSPEC007
+
+                ISpecification<Product> localProj = new Names();
+                ISpecification<Product> localAlias = localProj;
+                ISpecification<Product> localDowncast = (ISpecification<Product, string>)unknownEntity;
+                await repo.DeleteRangeAsync(localProj); // OSPEC007
+                await repo.ExecuteDeleteAsync(localAlias); // OSPEC007
+                await repo.ExecuteDeleteAsync(localDowncast); // OSPEC007
+            }
+        }
+        """);
+
+    [Fact]
+    public Task IgnoresValidBulkCallsCrossEntitySpecsAndReassignedLocals() => VerifyAsync("""
+        public class Order { public int Id { get; set; } public string Code { get; set; } = ""; }
+        public class Plain : Specification<Product> { public Plain() => Query.Where(p => p.Price > 0); }
+        public class Names : Specification<Product, string> { public Names() => Query.Select(p => p.Name); }
+        public sealed class CrossEntitySpec : Specification<Product>, ISpecification<Order, string>
+        {
+            public CrossEntitySpec() => Query.Where(p => p.Price > 0);
+            System.Linq.Expressions.Expression<Func<Order, string>>? ISpecification<Order, string>.Selector => o => o.Code;
+            System.Linq.Expressions.Expression<Func<Order, IEnumerable<string>>>? ISpecification<Order, string>.SelectorMany => null;
+            Func<IEnumerable<string>, IEnumerable<string>>? ISpecification<Order, string>.PostProcessingAction => null;
+            IEnumerable<OrderExpressionInfo<string>> ISpecification<Order, string>.ResultOrderExpressions => [];
+            int ISpecification<Order, string>.ResultSkip => -1;
+            int ISpecification<Order, string>.ResultTake => -1;
+            bool ISpecification<Order, string>.IsGrouped => false;
+            Dictionary<string, object> ISpecification<Order>.Items => [];
+            IEnumerable<WhereExpressionInfo<Order>> ISpecification<Order>.WhereExpressions => [];
+            IEnumerable<OrderExpressionInfo<Order>> ISpecification<Order>.OrderExpressions => [];
+            IEnumerable<IncludeExpressionInfo<Order>> ISpecification<Order>.IncludeExpressions => [];
+            IEnumerable<string> ISpecification<Order>.IncludeStrings => [];
+            IEnumerable<SearchExpressionInfo<Order>> ISpecification<Order>.SearchCriterias => [];
+            int ISpecification<Order>.Take => -1;
+            int ISpecification<Order>.Skip => -1;
+            Func<IEnumerable<Order>, IEnumerable<Order>>? ISpecification<Order>.PostProcessingAction => null;
+            IEnumerable<string> ISpecification<Order>.QueryTags => [];
+            bool ISpecification<Order>.AsTracking => false;
+            bool ISpecification<Order>.AsNoTracking => false;
+            bool ISpecification<Order>.AsSplitQuery => false;
+            bool ISpecification<Order>.AsNoTrackingWithIdentityResolution => false;
+            bool ISpecification<Order>.IgnoreQueryFilters => false;
+            bool ISpecification<Order>.IgnoreAutoIncludes => false;
+            IEnumerable<string> ISpecification<Order>.IgnoredQueryFilters => [];
+            bool ISpecification<Order>.IsDistinct => false;
+            IEnumerable<string> ISpecification<Order, string>.Evaluate(IEnumerable<Order> entities) => [];
+            IEnumerable<Order> ISpecification<Order>.Evaluate(IEnumerable<Order> entities) => [];
+            bool ISpecification<Order>.IsSatisfiedBy(Order entity) => true;
+            PagedResult<string> ISpecification<Order, string>.EvaluatePaged(IEnumerable<Order> entities, IPagingFilter filter) => throw new NotImplementedException();
+            PagedResult<string> ISpecification<Order, string>.EvaluatePaged(IEnumerable<Order> entities, IPagingFilter filter, PaginationSettings settings) => throw new NotImplementedException();
+            PagedResult<Order> ISpecification<Order>.EvaluatePaged(IEnumerable<Order> entities, IPagingFilter filter) => throw new NotImplementedException();
+            PagedResult<Order> ISpecification<Order>.EvaluatePaged(IEnumerable<Order> entities, IPagingFilter filter, PaginationSettings settings) => throw new NotImplementedException();
+        }
+        public static class Calls
+        {
+            public static async Task Run(ProductRepository repo, ShopContext db, InMemoryRepository<Product> memory, ISpecification<Product> unknown, List<Product> products, bool flag)
+            {
+                await repo.DeleteRangeAsync(new Plain());
+                await repo.DeleteRangeAsync(products);
+                await repo.ExecuteDeleteAsync(new Plain());
+                await repo.ExecuteUpdateAsync(new Plain(), s => s.SetProperty(p => p.Price, 1m));
+                await repo.ExecuteDeleteAsync(Specification.For<Product>(q => q.Where(p => p.Price > 0)));
+                await repo.ExecuteDeleteAsync(unknown);
+                await repo.ExecuteDeleteAsync((ISpecification<Product>)null!);
+                await memory.DeleteRangeAsync(new CrossEntitySpec());
+                await db.Products.ExecuteDeleteAsync(new CrossEntitySpec());
+                await db.Products.ExecuteUpdateAsync(new CrossEntitySpec(), s => s.SetProperty(p => p.Price, 1m));
+
+                ISpecification<Product> reassigned = new Names();
+                if (flag) reassigned = new Plain();
+                await repo.ExecuteDeleteAsync(reassigned);
+            }
+        }
+        """);
+
+    [Fact]
+    public async Task MessageNamesTheSpecificationMethodAndFix()
+    {
+        var diagnostics = await AnalyzeAsync("""
+            public class Names : Specification<Product, string> { public Names() => Query.Select(p => p.Name); }
+            public static class Calls { public static Task<int> Run(ProductRepository repo) => repo.ExecuteDeleteAsync(new Names()); }
+            """);
+
+        diagnostics.Should().ContainSingle().Which.GetMessage().Should().Be(
+            "Specification 'Names' is a projection specification (ISpecification<T, TResult>), which ExecuteDeleteAsync doesn't support, so it throws NotSupportedException. Use an entity specification (ISpecification<T>) instead.");
+    }
+
+    [Fact]
+    public async Task ReportsCrossAssemblyProjectionSpecificationPassedToBulkOperation()
+    {
+        var lib = CreateCompilation("""
+            public class ExternalNames : Specification<Product, string>
+            {
+                public ExternalNames() => Query.Select(p => p.Name);
+            }
+            """);
+
+        var appTree = Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText("""
+            using System.Threading.Tasks;
+            public static class AppCalls
+            {
+                public static Task<int> Run(ProductRepository repo) => repo.ExecuteDeleteAsync(new ExternalNames());
+            }
+            """, new Microsoft.CodeAnalysis.CSharp.CSharpParseOptions(Microsoft.CodeAnalysis.CSharp.LanguageVersion.CSharp13), path: "App.cs");
+
+        var app = Microsoft.CodeAnalysis.CSharp.CSharpCompilation.Create(
+            "App",
+            [appTree],
+            lib.References.Append(lib.ToMetadataReference()),
+            new Microsoft.CodeAnalysis.CSharp.CSharpCompilationOptions(Microsoft.CodeAnalysis.OutputKind.DynamicallyLinkedLibrary));
+
+        app.GetDiagnostics().Where(d => d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error).Should().BeEmpty();
+
+        var diagnostics = await app
+            .WithAnalyzers([new OpenSpecification.Analyzers.SpecificationAnalyzer()])
+            .GetAllDiagnosticsAsync();
+
+        diagnostics.Where(d => d.Id == "AD0001").Should().BeEmpty();
+        diagnostics.Where(d => d.Id.StartsWith("OSPEC", StringComparison.Ordinal))
+            .Should().ContainSingle().Which.Id.Should().Be("OSPEC007");
+    }
+}
+
+public class ExecutionTargetPrecisionTests
+{
+    [Fact]
+    public Task IgnoresUnrelatedServicesAndExtensionsWithMatchingMethodNames() => VerifyAsync("""
+        public class TakeSpec : Specification<Product> { public TakeSpec() => Query.Take(10); }
+        public class PostSpec : Specification<Product> { public PostSpec() => Query.PostProcessingAction(x => x.Reverse()); }
+        public class NamesSpec : Specification<Product, string> { public NamesSpec() => Query.Select(p => p.Name); }
+        public class EntityPostGrouped : Specification<Product, string>
+        {
+            public EntityPostGrouped() { Query.GroupBy(p => p.Category).Select(g => g.Key); ((ISpecificationBuilder<Product>)Query).PostProcessingAction(x => x.Reverse()); }
+        }
+        public class UnrelatedService
+        {
+            public Task<PagedResult<Product>> PagedListAsync(ISpecification<Product> spec, IPagingFilter filter) => throw new NotImplementedException();
+            public Task<PagedResult<Product>> ToPagedListAsync(ISpecification<Product> spec, IPagingFilter filter) => throw new NotImplementedException();
+            public PagedResult<Product> EvaluatePaged(IEnumerable<Product> items, ISpecification<Product> spec, IPagingFilter filter) => throw new NotImplementedException();
+            public Task<Product?> FirstOrDefaultAsync(ISpecification<Product> spec) => Task.FromResult<Product?>(null);
+            public Task<Product?> SingleOrDefaultAsync(ISpecification<Product> spec) => Task.FromResult<Product?>(null);
+            public Task<int> CountAsync(ISpecification<Product> spec) => Task.FromResult(0);
+            public Task<bool> AnyAsync(ISpecification<Product> spec) => Task.FromResult(false);
+            public IAsyncEnumerable<Product> AsAsyncEnumerable(ISpecification<Product> spec) => throw new NotImplementedException();
+            public Task<List<string>> ListAsync(ISpecification<Product, string> spec) => Task.FromResult(new List<string>());
+            public Task<List<string>> ToListAsync(ISpecification<Product, string> spec) => Task.FromResult(new List<string>());
+            public Task<IEnumerable<string>> ToEnumerableAsync(ISpecification<Product, string> spec) => Task.FromResult<IEnumerable<string>>([]);
+            public IEnumerable<string> Evaluate(IEnumerable<Product> items, ISpecification<Product, string> spec) => [];
+            public Task<int> DeleteRangeAsync(ISpecification<Product> spec) => Task.FromResult(0);
+            public Task<int> ExecuteDeleteAsync(ISpecification<Product> spec) => Task.FromResult(0);
+            public Task<int> ExecuteUpdateAsync(ISpecification<Product> spec) => Task.FromResult(0);
+        }
+        public static class UserSpecExtensions
+        {
+            public static Task<int> CountAsync(this IReadRepositoryBase<Product> repo, ISpecification<Product> spec, string tag) => Task.FromResult(0);
+            public static Task<int> ExecuteDeleteAsync(this UnrelatedService svc, ISpecification<Product> spec) => Task.FromResult(0);
+        }
+        public static class Calls
+        {
+            public static async Task Run(UnrelatedService svc, IReadRepositoryBase<Product> repo, IPagingFilter filter, List<Product> products)
+            {
+                await svc.PagedListAsync(new TakeSpec(), filter);
+                await svc.ToPagedListAsync(new TakeSpec(), filter);
+                svc.EvaluatePaged(products, new TakeSpec(), filter);
+                await svc.FirstOrDefaultAsync(new PostSpec());
+                await svc.SingleOrDefaultAsync(new PostSpec());
+                await svc.CountAsync(new PostSpec());
+                await svc.AnyAsync(new PostSpec());
+                _ = svc.AsAsyncEnumerable(new PostSpec());
+                await svc.ListAsync(new EntityPostGrouped());
+                await svc.ToListAsync(new EntityPostGrouped());
+                await svc.ToEnumerableAsync(new EntityPostGrouped());
+                _ = svc.Evaluate(products, new EntityPostGrouped());
+                await svc.DeleteRangeAsync(new NamesSpec());
+                await svc.ExecuteDeleteAsync(new NamesSpec());
+                await svc.ExecuteUpdateAsync(new NamesSpec());
+                await repo.CountAsync(new PostSpec(), "custom");
+                await svc.ExecuteDeleteAsync(new PostSpec());
+            }
+        }
+        """);
+
+    [Fact]
+    public Task MatchesCustomRepositoryAndEvaluatorImplementations() => VerifyAsync("""
+        public class TakeSpec : Specification<Product> { public TakeSpec() => Query.Take(10); }
+        public class PostSpec : Specification<Product> { public PostSpec() => Query.PostProcessingAction(x => x.Reverse()); }
+        public class NamesSpec : Specification<Product, string> { public NamesSpec() => Query.Select(p => p.Name); }
+        public class EntityPostGrouped : Specification<Product, string>
+        {
+            public EntityPostGrouped() { Query.GroupBy(p => p.Category).Select(g => g.Key); ((ISpecificationBuilder<Product>)Query).PostProcessingAction(x => x.Reverse()); }
+        }
+        public interface IAppRepo : IRepositoryBase<Product> { }
+        public sealed class CustomRepo : IRepositoryBase<Product>
+        {
+            public Task<Product?> GetByIdAsync<TId>(TId id, System.Threading.CancellationToken ct = default) where TId : notnull => throw new NotImplementedException();
+            public Task<Product?> FirstOrDefaultAsync(ISpecification<Product> spec, System.Threading.CancellationToken ct = default) => throw new NotImplementedException();
+            public Task<TResult?> FirstOrDefaultAsync<TResult>(ISpecification<Product, TResult> spec, System.Threading.CancellationToken ct = default) => throw new NotImplementedException();
+            public Task<Product?> SingleOrDefaultAsync(ISpecification<Product> spec, System.Threading.CancellationToken ct = default) => throw new NotImplementedException();
+            public Task<TResult?> SingleOrDefaultAsync<TResult>(ISpecification<Product, TResult> spec, System.Threading.CancellationToken ct = default) => throw new NotImplementedException();
+            public Task<List<Product>> ListAsync(System.Threading.CancellationToken ct = default) => throw new NotImplementedException();
+            public Task<List<Product>> ListAsync(ISpecification<Product> spec, System.Threading.CancellationToken ct = default) => throw new NotImplementedException();
+            public Task<List<TResult>> ListAsync<TResult>(ISpecification<Product, TResult> spec, System.Threading.CancellationToken ct = default) => throw new NotImplementedException();
+            public Task<int> CountAsync(ISpecification<Product> spec, System.Threading.CancellationToken ct = default) => throw new NotImplementedException();
+            public Task<int> CountAsync(System.Threading.CancellationToken ct = default) => throw new NotImplementedException();
+            public Task<int> CountAsync<TResult>(ISpecification<Product, TResult> spec, System.Threading.CancellationToken ct = default) => throw new NotImplementedException();
+            public Task<bool> AnyAsync(ISpecification<Product> spec, System.Threading.CancellationToken ct = default) => throw new NotImplementedException();
+            public Task<bool> AnyAsync(System.Threading.CancellationToken ct = default) => throw new NotImplementedException();
+            public Task<bool> AnyAsync<TResult>(ISpecification<Product, TResult> spec, System.Threading.CancellationToken ct = default) => throw new NotImplementedException();
+            public Task<PagedResult<Product>> PagedListAsync(ISpecification<Product> spec, IPagingFilter filter, System.Threading.CancellationToken ct = default) => throw new NotImplementedException();
+            public Task<PagedResult<TResult>> PagedListAsync<TResult>(ISpecification<Product, TResult> spec, IPagingFilter filter, System.Threading.CancellationToken ct = default) => throw new NotImplementedException();
+            public IAsyncEnumerable<Product> AsAsyncEnumerable(ISpecification<Product> spec) => throw new NotImplementedException();
+            public IAsyncEnumerable<TResult> AsAsyncEnumerable<TResult>(ISpecification<Product, TResult> spec) => throw new NotImplementedException();
+            public Task<Product> AddAsync(Product entity, System.Threading.CancellationToken ct = default) => throw new NotImplementedException();
+            public Task<IEnumerable<Product>> AddRangeAsync(IEnumerable<Product> entities, System.Threading.CancellationToken ct = default) => throw new NotImplementedException();
+            public Task<int> UpdateAsync(Product entity, System.Threading.CancellationToken ct = default) => throw new NotImplementedException();
+            public Task<int> UpdateRangeAsync(IEnumerable<Product> entities, System.Threading.CancellationToken ct = default) => throw new NotImplementedException();
+            public Task<int> DeleteAsync(Product entity, System.Threading.CancellationToken ct = default) => throw new NotImplementedException();
+            public Task<int> DeleteRangeAsync(IEnumerable<Product> entities, System.Threading.CancellationToken ct = default) => throw new NotImplementedException();
+            public Task<int> DeleteRangeAsync(ISpecification<Product> spec, System.Threading.CancellationToken ct = default) => throw new NotImplementedException();
+            public Task<int> ExecuteDeleteAsync(ISpecification<Product> spec, System.Threading.CancellationToken ct = default) => throw new NotImplementedException();
+        }
+        public sealed class CustomEval : IInMemorySpecificationEvaluator
+        {
+            public IEnumerable<TResult> Evaluate<T, TResult>(IEnumerable<T> source, ISpecification<T, TResult> spec) => [];
+            public IEnumerable<T> Evaluate<T>(IEnumerable<T> source, ISpecification<T> spec) => [];
+            public PagedResult<TResult> EvaluatePaged<T, TResult>(IEnumerable<T> source, ISpecification<T, TResult> spec, IPagingFilter filter) => throw new NotImplementedException();
+            public PagedResult<TResult> EvaluatePaged<T, TResult>(IEnumerable<T> source, ISpecification<T, TResult> spec, IPagingFilter filter, PaginationSettings settings) => throw new NotImplementedException();
+            public PagedResult<T> EvaluatePaged<T>(IEnumerable<T> source, ISpecification<T> spec, IPagingFilter filter) => throw new NotImplementedException();
+            public PagedResult<T> EvaluatePaged<T>(IEnumerable<T> source, ISpecification<T> spec, IPagingFilter filter, PaginationSettings settings) => throw new NotImplementedException();
+        }
+        public static class Calls
+        {
+            public static async Task Run(IAppRepo appRepo, CustomRepo customRepo, CustomEval eval, IPagingFilter filter, List<Product> products)
+            {
+                await appRepo.PagedListAsync(new TakeSpec(), filter); // OSPEC003
+                await customRepo.CountAsync(new PostSpec()); // OSPEC004
+                await customRepo.ExecuteDeleteAsync(new NamesSpec()); // OSPEC007
+                eval.EvaluatePaged(products, new TakeSpec(), filter); // OSPEC003
+                _ = eval.Evaluate(products, new EntityPostGrouped()); // OSPEC004
+            }
+        }
+        """);
+
+    [Fact]
+    public async Task WorksWhenCompilationReferencesCoreOnlyWithoutEfCore()
+    {
+        var efCoreRefs = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
+            .Split(System.IO.Path.PathSeparator)
+            .Where(path => path.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)
+                && !System.IO.Path.GetFileName(path).Contains("EntityFrameworkCore", StringComparison.OrdinalIgnoreCase))
+            .Select(path => (Microsoft.CodeAnalysis.MetadataReference)Microsoft.CodeAnalysis.MetadataReference.CreateFromFile(path))
+            .ToArray();
+
+        var tree = Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText("""
+            using System.Collections.Generic;
+            using System.Linq;
+            using System.Threading.Tasks;
+            using OpenSpecification;
+            using OpenSpecification.Paging;
+            using OpenSpecification.Testing;
+            public class Item { public int Id { get; set; } public string Name { get; set; } = ""; }
+            public class TakeItems : Specification<Item> { public TakeItems() => Query.Take(5); }
+            public class ItemNames : Specification<Item, string> { public ItemNames() => Query.Select(i => i.Name); }
+            public static class CoreCalls
+            {
+                public static async Task Run(InMemoryRepository<Item> repo, IPagingFilter filter)
+                {
+                    await repo.PagedListAsync(new TakeItems(), filter);
+                    await repo.ExecuteDeleteAsync(new ItemNames());
+                }
+            }
+            """, new Microsoft.CodeAnalysis.CSharp.CSharpParseOptions(Microsoft.CodeAnalysis.CSharp.LanguageVersion.CSharp13), path: "CoreOnly.cs");
+
+        var compilation = Microsoft.CodeAnalysis.CSharp.CSharpCompilation.Create(
+            "CoreOnlyApp",
+            [tree],
+            efCoreRefs,
+            new Microsoft.CodeAnalysis.CSharp.CSharpCompilationOptions(Microsoft.CodeAnalysis.OutputKind.DynamicallyLinkedLibrary));
+
+        compilation.GetDiagnostics().Where(d => d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error).Should().BeEmpty();
+
+        var diagnostics = await compilation
+            .WithAnalyzers([new OpenSpecification.Analyzers.SpecificationAnalyzer()])
+            .GetAllDiagnosticsAsync();
+
+        diagnostics.Where(d => d.Id == "AD0001").Should().BeEmpty();
+        diagnostics.Where(d => d.Id.StartsWith("OSPEC", StringComparison.Ordinal))
+            .Select(d => d.Id)
+            .Should().BeEquivalentTo(["OSPEC003", "OSPEC007"]);
+    }
+
+    [Fact]
+    public void AnalyzeExecutionAllocatesNothingOnUnrelatedUserServiceInvocations()
+    {
+        var compilation = CreateCompilation("""
+            public class PostSpec : Specification<Product> { public PostSpec() => Query.PostProcessingAction(x => x.Reverse()); }
+            public class NamesSpec : Specification<Product, string> { public NamesSpec() => Query.Select(p => p.Name); }
+            public class UserService
+            {
+                public Task<int> CountAsync(ISpecification<Product> spec) => Task.FromResult(0);
+                public Task<int> ExecuteDeleteAsync(ISpecification<Product> spec) => Task.FromResult(0);
+                public Task<PagedResult<Product>> PagedListAsync(ISpecification<Product> spec, IPagingFilter filter) => throw new NotImplementedException();
+            }
+            public static class Calls
+            {
+                public static async Task Run(UserService svc, IPagingFilter filter)
+                {
+                    _ = await svc.CountAsync(new PostSpec());
+                    _ = await svc.ExecuteDeleteAsync(new NamesSpec());
+                    _ = await svc.PagedListAsync(new PostSpec(), filter);
+                }
+            }
+            """);
+
+        var symbols = OpenSpecification.Analyzers.KnownSymbols.Create(compilation)!;
+        var analysis = new OpenSpecification.Analyzers.SpecificationAnalyzer.CompilationAnalysis(compilation, symbols);
+        var tree = compilation.SyntaxTrees[0];
+        var model = compilation.GetSemanticModel(tree);
+        var invocations = tree.GetRoot()
+            .DescendantNodes()
+            .OfType<Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax>()
+            .Select(node => model.GetOperation(node))
+            .OfType<Microsoft.CodeAnalysis.Operations.IInvocationOperation>()
+            .Where(op => op.TargetMethod.ContainingType.Name == "UserService")
+            .ToArray();
+
+        invocations.Should().HaveCount(3);
+
+        var reported = 0;
+        Action<Microsoft.CodeAnalysis.Diagnostic> count = _ => reported++;
+        foreach (var invocation in invocations)
+        {
+            analysis.AnalyzeExecution(invocation, count);
+        }
+
+        reported.Should().Be(0);
+
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < 100; i++)
+        {
+            foreach (var invocation in invocations)
+            {
+                analysis.AnalyzeExecution(invocation, count);
+            }
+        }
+
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        allocated.Should().Be(0);
+        reported.Should().Be(0);
     }
 }
 
@@ -740,7 +1646,7 @@ public class DescriptorTests
     {
         var rules = new OpenSpecification.Analyzers.SpecificationAnalyzer().SupportedDiagnostics;
 
-        rules.Select(rule => rule.Id).Should().Equal("OSPEC001", "OSPEC002", "OSPEC003", "OSPEC004", "OSPEC005", "OSPEC006");
+        rules.Select(rule => rule.Id).Should().Equal("OSPEC001", "OSPEC002", "OSPEC003", "OSPEC004", "OSPEC005", "OSPEC006", "OSPEC007");
         rules.Should().OnlyContain(rule => rule.DefaultSeverity == Microsoft.CodeAnalysis.DiagnosticSeverity.Warning
             && rule.IsEnabledByDefault
             && rule.Category == "Usage"
