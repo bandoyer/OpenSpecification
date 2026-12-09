@@ -8,7 +8,7 @@ Since #180, both `PagedQuery.ToPagedResultAsync` overloads in `OpenSpecification
 - `projection-zero-count`: `Select`, `SelectMany` (matching parent with 0 children), `Distinct` (scalar and positional record across EF Core 10 and EF Core 11), and `GroupBy`+`Having` (filtering out all groups on a non-empty table) execute only 1 `COUNT` SQL command across `RepositoryBase<T>`, `ContextFactoryRepositoryBaseOfT<TEntity, TContext>`, and `DbSetExtensions`.
 - `concurrent-insert-consistency`: a row inserted between `COUNT` (returning `0`) and the page step under `READ COMMITTED` cannot produce `TotalItems == 0` with `Items.Count > 0` for either overload (`sql == 1`, `items == 0`).
 - `nonzero-threshold-1`: a specification matching `1` row executes 2 SQL commands (`COUNT` + `SELECT`) and returns the matched item with `TotalItems = 1, Page = 1, TotalPages = 1`.
-- `invalid-specs-empty-table`: `DuplicateOrderChainException`, `SelectorNotFoundException`, `ConcurrentSelectorsException`, entity `OrderBy` + `Distinct` (`NotSupportedException`), `PostProcessingAction` (`NotSupportedException`), and `Skip`/`Take` (`ArgumentException`) still throw on empty tables with `0` SQL commands.
+- `invalid-specs-empty-table`: invalid specifications (`DuplicateOrderChainException`, `SelectorNotFoundException`, `ConcurrentSelectorsException`, entity `OrderBy` + `Distinct`, `PostProcessingAction`, and separate `Skip` and `Take` rejections across repository, context-factory repository, and `DbSet` via typed `PagingRejectionEntryPoint` cases) still throw on empty tables with `0` SQL commands.
 - `multi-tfm-and-packed`: `verify warnings` on `OpenSpecification.EntityFrameworkCore` (`net10.0` and `net11.0`) reports `0` warnings and `net10.0`/`net11.0` consumers build and pass.
 
 ## How to get to it (user POV)
@@ -33,7 +33,7 @@ Preconditions:
   done
   ```
 
-  `PagedQueryZeroCountDriver.cs` asserts every check internally and exits `0` only when all 23 checks pass and prints `ALL CHECKS PASSED`.
+  `PagedQueryZeroCountDriver.cs` asserts every check internally (including separate `Skip` and `Take` rejections across repository, context-factory repository, and `DbSet` via typed `PagingRejectionEntryPoint` cases) and exits `0` only when every check passes and prints `ALL CHECKS PASSED`.
 
 - **Multi-TFM warnings and existing paging parity.** Check warnings on `OpenSpecification.EntityFrameworkCore` across `net10.0` and `net11.0`, and drive the `paged-results` EF Core driver ([Paged results](./paged-results.md)):
 
