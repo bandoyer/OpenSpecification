@@ -182,7 +182,7 @@ EOF
 
   for tfm in $(tr ';' '\n' <<< "$frameworks" | sed -n 's|^ *\([^ ]\{1,\}\) *$|\1|p'); do
     log="$smoke/build-$tfm.log"
-    if ! dotnet build "$smoke/Consumer.csproj" -c Release -f "$tfm" --disable-build-servers -p:UseSharedCompilation=false -nologo -tl:off > "$log" 2>&1; then
+    if ! NUGET_PACKAGES="$smoke/packages" dotnet build "$smoke/Consumer.csproj" -c Release -f "$tfm" --no-incremental --disable-build-servers -p:UseSharedCompilation=false -nologo -tl:off > "$log" 2>&1; then
       echo "FAIL OpenSpecification.EntityFrameworkCore $tfm transitive analyzer smoke build failed:"
       cat "$log"
       failed=1

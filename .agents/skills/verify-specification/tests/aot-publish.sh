@@ -1,8 +1,12 @@
 #!/usr/bin/env bash
 # Publishes and runs real NativeAOT (PublishAot=true) and trimmed JIT (PublishTrimmed=true, SelfContained=true)
 # consumers against OpenSpecification and OpenSpecification.EntityFrameworkCore on net10.0 and net11.0,
-# with TrimmerSingleWarn=false. Fails on any IL* publish warning from OpenSpecification* (and any IL* warning at all
-# on the core consumer or on net11.0 EF Core) or any runtime assertion failure.
+# with TrimmerSingleWarn=false:
+#   - core:           0 total IL* warnings on net10.0 & net11.0 (aot & trimmed), all runtime checks pass
+#   - efcore-include: 0 total IL* warnings on net11.0; 0 OpenSpecification* / unexpected IL* warnings on net10.0
+#                     (reporting upstream EF Core 10 internal warnings transparently), all runtime checks pass
+#   - fullroot:       TrimmerRootAssembly on both OpenSpecification and OpenSpecification.EntityFrameworkCore,
+#                     0 OpenSpecification*-origin IL* warnings on net10.0 & net11.0 (aot & trimmed)
 #
 # Usage: aot-publish.sh [--root <repo-or-tree>] [--tfm <tfm>]... [--mode <aot|trimmed|both>]
 set -euo pipefail
@@ -613,8 +617,40 @@ public static class Program
 CS
 }
 
+write_fullroot_program() {
+  cat > "$1/Program.cs" <<'CS'
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
+using OpenSpecification;
+using OpenSpecification.EntityFrameworkCore;
+
+public static class Program
+{
+    public static int Main()
+    {
+        var coreMeta = typeof(Specification<>).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
+            .ToDictionary(a => a.Key, a => a.Value, StringComparer.Ordinal);
+        var efMeta = typeof(RepositoryBase<>).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
+            .ToDictionary(a => a.Key, a => a.Value, StringComparer.Ordinal);
+        if (coreMeta.GetValueOrDefault("IsTrimmable") != "True"
+            || coreMeta.GetValueOrDefault("IsAotCompatible") != "True"
+            || efMeta.GetValueOrDefault("IsTrimmable") != "True")
+        {
+            Console.WriteLine("aot-publish: 1 FAILED (missing assembly metadata)");
+            return 1;
+        }
+
+        Console.WriteLine("aot-publish: ALL PASS");
+        return 0;
+    }
+}
+CS
+}
+
 write_csproj() {
-  local dir=$1 tfm=$2 mode=$3 probe=$4 mode_props refs
+  local dir=$1 tfm=$2 mode=$3 probe=$4 mode_props refs roots=""
   if [[ $mode == aot ]]; then
     mode_props="    <PublishAot>true</PublishAot>"
   else
@@ -624,6 +660,9 @@ write_csproj() {
     refs="    <ProjectReference Include=\"$CORE_PROJ\" />"
   else
     refs=$'    <ProjectReference Include="'"$CORE_PROJ"$'" />\n    <ProjectReference Include="'"$EFCORE_PROJ"$'" />'
+  fi
+  if [[ $probe == fullroot ]]; then
+    roots=$'\n    <TrimmerRootAssembly Include="OpenSpecification" />\n    <TrimmerRootAssembly Include="OpenSpecification.EntityFrameworkCore" />'
   fi
   cat > "$dir/AotProbe.csproj" <<XML
 <Project Sdk="Microsoft.NET.Sdk">
@@ -635,7 +674,7 @@ write_csproj() {
 $mode_props
   </PropertyGroup>
   <ItemGroup>
-$refs
+$refs$roots
   </ItemGroup>
 </Project>
 XML
@@ -647,14 +686,14 @@ run_case() {
   local out_dir="$case_dir/published"
   local pub_log="$case_dir/publish.log"
   local run_log="$case_dir/run.log"
-  local il_warnings
+  local il_warnings unexpected upstream upstream_count summary
   mkdir -p "$case_dir"
   write_csproj "$case_dir" "$tfm" "$mode" "$probe"
-  if [[ $probe == core ]]; then
-    write_core_program "$case_dir"
-  else
-    write_efcore_include_program "$case_dir"
-  fi
+  case "$probe" in
+    core) write_core_program "$case_dir" ;;
+    efcore-include) write_efcore_include_program "$case_dir" ;;
+    fullroot) write_fullroot_program "$case_dir" ;;
+  esac
 
   if ! dotnet publish "$case_dir/AotProbe.csproj" -c Release -r "$RID" -o "$out_dir" \
     --disable-build-servers -p:UseSharedCompilation=false -nologo -tl:off > "$pub_log" 2>&1; then
@@ -665,15 +704,38 @@ run_case() {
   fi
 
   il_warnings=$(grep -nE 'warning IL[0-9]{4}|(Trim|AOT) analysis warning' "$pub_log" || true)
-  # EF Core 10.0.x itself (upstream Microsoft.EntityFrameworkCore.dll, fixed in EF Core 11) emits two internal
-  # warnings when referenced by a trimmed/AOT consumer (QueryableMethods..cctor IL2026 and
-  # UpdateSettersBuilder.BuildSettersExpression IL3050). Filter only those two upstream EF Core 10 lines on
-  # the efcore-include net10.0 probe; every OpenSpecification* warning and every warning on core or net11.0 fails.
-  if [[ $probe == efcore-include && $tfm == net10.0 && -n $il_warnings ]]; then
-    il_warnings=$(printf '%s\n' "$il_warnings" \
+  summary="0 IL warnings"
+  if [[ $probe == fullroot ]]; then
+    unexpected=$(printf '%s\n' "$il_warnings" | grep -E 'IL[0-9]{4}: (OpenSpecification|Program)|/src/OpenSpecification|AotProbe/Program\.cs' || true)
+    upstream_count=$(printf '%s\n' "$il_warnings" | grep -c . || true)
+    if [[ -n $unexpected ]]; then
+      echo "FAIL $probe $tfm $mode: publish emitted OpenSpecification* IL trim/AOT warnings:"
+      echo "$unexpected"
+      failed=1
+      return
+    fi
+    if (( upstream_count > 0 )); then
+      summary="0 OpenSpecification* IL warnings ($upstream_count upstream dependency IL warnings)"
+    fi
+  elif [[ $probe == efcore-include && $tfm == net10.0 && -n $il_warnings ]]; then
+    # EF Core 10.0.x itself (upstream Microsoft.EntityFrameworkCore.dll, fixed in EF Core 11) emits two internal
+    # warnings when referenced by a trimmed/AOT consumer (QueryableMethods..cctor IL2026 and
+    # UpdateSettersBuilder.BuildSettersExpression IL3050). Report them transparently while failing on any other warning.
+    upstream=$(printf '%s\n' "$il_warnings" \
+      | grep -E 'Microsoft\.EntityFrameworkCore\.Query\.(QueryableMethods\.\.cctor|UpdateSettersBuilder\.BuildSettersExpression)\(\)' || true)
+    unexpected=$(printf '%s\n' "$il_warnings" \
       | grep -vE 'Microsoft\.EntityFrameworkCore\.Query\.(QueryableMethods\.\.cctor|UpdateSettersBuilder\.BuildSettersExpression)\(\)' || true)
-  fi
-  if [[ -n $il_warnings ]]; then
+    if [[ -n $unexpected ]]; then
+      echo "FAIL $probe $tfm $mode: publish emitted unexpected IL trim/AOT warnings:"
+      echo "$unexpected"
+      failed=1
+      return
+    fi
+    upstream_count=$(printf '%s\n' "$upstream" | grep -c . || true)
+    if (( upstream_count > 0 )); then
+      summary="0 OpenSpecification* IL warnings ($upstream_count upstream EF Core 10 IL warnings)"
+    fi
+  elif [[ -n $il_warnings ]]; then
     echo "FAIL $probe $tfm $mode: publish emitted IL trim/AOT warnings:"
     echo "$il_warnings"
     failed=1
@@ -694,11 +756,11 @@ run_case() {
     return
   fi
 
-  echo "ok $probe $tfm $mode ($RID): 0 IL warnings, all runtime checks passed"
+  echo "ok $probe $tfm $mode ($RID): $summary, all runtime checks passed"
 }
 
 failed=0
-for probe in core efcore-include; do
+for probe in core efcore-include fullroot; do
   for tfm in "${TFMS[@]}"; do
     for mode in "${MODES[@]}"; do
       run_case "$probe" "$tfm" "$mode"

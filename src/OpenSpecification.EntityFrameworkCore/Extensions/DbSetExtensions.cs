@@ -1,4 +1,5 @@
-﻿using Microsoft.EntityFrameworkCore.Query;
+﻿using System.Diagnostics.CodeAnalysis;
+using Microsoft.EntityFrameworkCore.Query;
 using OpenSpecification.Paging;
 
 namespace OpenSpecification.EntityFrameworkCore;
@@ -15,7 +16,7 @@ public static class DbSetExtensions
     /// <param name="specification">The encapsulated query logic.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The matching entities.</returns>
-    public static async Task<List<TSource>> ToListAsync<TSource>(
+    public static async Task<List<TSource>> ToListAsync<[DynamicallyAccessedMembers(EfCoreTrimAnnotations.EntityMemberTypes)] TSource>(
       this DbSet<TSource> source,
       ISpecification<TSource> specification,
       CancellationToken cancellationToken = default)
@@ -38,7 +39,7 @@ public static class DbSetExtensions
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The projected rows.</returns>
     /// <exception cref="NotSupportedException">If <paramref name="specification"/> also defines an entity-level <c>PostProcessingAction</c> (as <c>WithProjectionOf</c> can copy), which a projected query can't run because it never materializes the entities.</exception>
-    public static async Task<List<TResult>> ToListAsync<TSource, TResult>(
+    public static async Task<List<TResult>> ToListAsync<[DynamicallyAccessedMembers(EfCoreTrimAnnotations.EntityMemberTypes)] TSource, TResult>(
       this DbSet<TSource> source,
       ISpecification<TSource, TResult> specification,
       CancellationToken cancellationToken = default)
@@ -62,7 +63,7 @@ public static class DbSetExtensions
     /// <param name="specification">The encapsulated query logic.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The matching entities.</returns>
-    public static async Task<IEnumerable<TSource>> ToEnumerableAsync<TSource>(
+    public static async Task<IEnumerable<TSource>> ToEnumerableAsync<[DynamicallyAccessedMembers(EfCoreTrimAnnotations.EntityMemberTypes)] TSource>(
       this DbSet<TSource> source,
       ISpecification<TSource> specification,
       CancellationToken cancellationToken = default)
@@ -85,7 +86,7 @@ public static class DbSetExtensions
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The projected rows.</returns>
     /// <exception cref="NotSupportedException">If <paramref name="specification"/> also defines an entity-level <c>PostProcessingAction</c> (as <c>WithProjectionOf</c> can copy), which a projected query can't run because it never materializes the entities.</exception>
-    public static async Task<IEnumerable<TResult>> ToEnumerableAsync<TSource, TResult>(
+    public static async Task<IEnumerable<TResult>> ToEnumerableAsync<[DynamicallyAccessedMembers(EfCoreTrimAnnotations.EntityMemberTypes)] TSource, TResult>(
       this DbSet<TSource> source,
       ISpecification<TSource, TResult> specification,
       CancellationToken cancellationToken = default)
@@ -111,7 +112,7 @@ public static class DbSetExtensions
     /// <returns>The first matching entity, or <see langword="null"/>.</returns>
     /// <remarks>It reads the first row in the specification's order, so give it an <c>OrderBy</c> when several rows can match.</remarks>
     /// <exception cref="NotSupportedException">If <paramref name="specification"/> defines a <c>PostProcessingAction</c>, before any query runs: only <c>ListAsync</c>, the <c>DbSet</c> extensions <c>ToListAsync</c> and <c>ToEnumerableAsync</c>, and <c>Evaluate</c> apply one (analyzer rule OSPEC004). Express a filter in <c>Where</c>.</exception>
-    public static async Task<TSource?> FirstOrDefaultAsync<TSource>(
+    public static async Task<TSource?> FirstOrDefaultAsync<[DynamicallyAccessedMembers(EfCoreTrimAnnotations.EntityMemberTypes)] TSource>(
       this DbSet<TSource> source,
       ISpecification<TSource> specification,
       CancellationToken cancellationToken = default)
@@ -132,7 +133,7 @@ public static class DbSetExtensions
     /// <returns>The first projected row, or the default value.</returns>
     /// <remarks>It reads the first row in the specification's order, so give it an <c>OrderBy</c> when several rows can match.</remarks>
     /// <exception cref="NotSupportedException">If <paramref name="specification"/> defines an entity-level or projection-level <c>PostProcessingAction</c>, before any query runs: only <c>ListAsync</c>, the <c>DbSet</c> extensions <c>ToListAsync</c> and <c>ToEnumerableAsync</c>, and <c>Evaluate</c> apply one (analyzer rule OSPEC004).</exception>
-    public static async Task<TResult?> FirstOrDefaultAsync<TSource, TResult>(
+    public static async Task<TResult?> FirstOrDefaultAsync<[DynamicallyAccessedMembers(EfCoreTrimAnnotations.EntityMemberTypes)] TSource, TResult>(
       this DbSet<TSource> source,
       ISpecification<TSource, TResult> specification,
       CancellationToken cancellationToken = default)
@@ -153,7 +154,7 @@ public static class DbSetExtensions
     /// <returns>The matching entity, or <see langword="null"/>.</returns>
     /// <exception cref="InvalidOperationException">If more than one row matches.</exception>
     /// <exception cref="NotSupportedException">If <paramref name="specification"/> defines a <c>PostProcessingAction</c>, before any query runs: only <c>ListAsync</c>, the <c>DbSet</c> extensions <c>ToListAsync</c> and <c>ToEnumerableAsync</c>, and <c>Evaluate</c> apply one (analyzer rule OSPEC004). Express a filter in <c>Where</c>.</exception>
-    public static async Task<TSource?> SingleOrDefaultAsync<TSource>(
+    public static async Task<TSource?> SingleOrDefaultAsync<[DynamicallyAccessedMembers(EfCoreTrimAnnotations.EntityMemberTypes)] TSource>(
       this DbSet<TSource> source,
       ISpecification<TSource> specification,
       CancellationToken cancellationToken = default)
@@ -174,7 +175,7 @@ public static class DbSetExtensions
     /// <returns>The projected row, or the default value.</returns>
     /// <exception cref="InvalidOperationException">If more than one row matches.</exception>
     /// <exception cref="NotSupportedException">If <paramref name="specification"/> defines an entity-level or projection-level <c>PostProcessingAction</c>, before any query runs: only <c>ListAsync</c>, the <c>DbSet</c> extensions <c>ToListAsync</c> and <c>ToEnumerableAsync</c>, and <c>Evaluate</c> apply one (analyzer rule OSPEC004).</exception>
-    public static async Task<TResult?> SingleOrDefaultAsync<TSource, TResult>(
+    public static async Task<TResult?> SingleOrDefaultAsync<[DynamicallyAccessedMembers(EfCoreTrimAnnotations.EntityMemberTypes)] TSource, TResult>(
       this DbSet<TSource> source,
       ISpecification<TSource, TResult> specification,
       CancellationToken cancellationToken = default)
@@ -195,7 +196,7 @@ public static class DbSetExtensions
     /// <returns>The number of matching entities.</returns>
     /// <remarks>It evaluates the criteria only (<c>Where</c>, <c>Search</c> and entity <c>Distinct()</c>), so <c>Skip</c>, <c>Take</c>, ordering and includes don't change it. A projection specification binds to the <c>CountAsync{TResult}</c> overload, which counts projected results; cast it to <c>ISpecification&lt;T&gt;</c> to ask about its matching entities.</remarks>
     /// <exception cref="NotSupportedException">If <paramref name="specification"/> defines a <c>PostProcessingAction</c>, before any query runs: only <c>ListAsync</c>, the <c>DbSet</c> extensions <c>ToListAsync</c> and <c>ToEnumerableAsync</c>, and <c>Evaluate</c> apply one (analyzer rule OSPEC004). Express a filter in <c>Where</c>.</exception>
-    public static async Task<int> CountAsync<TSource>(
+    public static async Task<int> CountAsync<[DynamicallyAccessedMembers(EfCoreTrimAnnotations.EntityMemberTypes)] TSource>(
       this DbSet<TSource> source,
       ISpecification<TSource> specification,
       CancellationToken cancellationToken = default)
@@ -216,7 +217,7 @@ public static class DbSetExtensions
     /// <returns><see langword="true"/> if any entity matches.</returns>
     /// <remarks>It evaluates the criteria only (<c>Where</c>, <c>Search</c> and entity <c>Distinct()</c>), so <c>Skip</c>, <c>Take</c>, ordering and includes don't change it. A projection specification binds to the <c>AnyAsync{TResult}</c> overload, which counts projected results; cast it to <c>ISpecification&lt;T&gt;</c> to ask about its matching entities.</remarks>
     /// <exception cref="NotSupportedException">If <paramref name="specification"/> defines a <c>PostProcessingAction</c>, before any query runs: only <c>ListAsync</c>, the <c>DbSet</c> extensions <c>ToListAsync</c> and <c>ToEnumerableAsync</c>, and <c>Evaluate</c> apply one (analyzer rule OSPEC004). Express a filter in <c>Where</c>.</exception>
-    public static async Task<bool> AnyAsync<TSource>(
+    public static async Task<bool> AnyAsync<[DynamicallyAccessedMembers(EfCoreTrimAnnotations.EntityMemberTypes)] TSource>(
       this DbSet<TSource> source,
       ISpecification<TSource> specification,
       CancellationToken cancellationToken = default)
@@ -240,7 +241,7 @@ public static class DbSetExtensions
     /// <param name="specification">The encapsulated query logic.</param>
     /// <param name="cancellationToken">A <see cref="CancellationToken" /> to observe while waiting for the task to complete.</param>
     /// <returns>A task whose result contains the number of projected results.</returns>
-    public static async Task<int> CountAsync<TSource, TResult>(
+    public static async Task<int> CountAsync<[DynamicallyAccessedMembers(EfCoreTrimAnnotations.EntityMemberTypes)] TSource, TResult>(
       this DbSet<TSource> source,
       ISpecification<TSource, TResult> specification,
       CancellationToken cancellationToken = default)
@@ -263,7 +264,7 @@ public static class DbSetExtensions
     /// <param name="specification">The encapsulated query logic.</param>
     /// <param name="cancellationToken">A <see cref="CancellationToken" /> to observe while waiting for the task to complete.</param>
     /// <returns>A task whose result contains true if the specification yields any projected result; otherwise, false.</returns>
-    public static async Task<bool> AnyAsync<TSource, TResult>(
+    public static async Task<bool> AnyAsync<[DynamicallyAccessedMembers(EfCoreTrimAnnotations.EntityMemberTypes)] TSource, TResult>(
       this DbSet<TSource> source,
       ISpecification<TSource, TResult> specification,
       CancellationToken cancellationToken = default)
@@ -283,7 +284,7 @@ public static class DbSetExtensions
     /// <returns>The matching entities, read as they are enumerated.</returns>
     /// <remarks>It streams rows as the query reads them and doesn't apply a <c>PostProcessingAction</c>: a specification that defines one throws <see cref="NotSupportedException"/> when this method is called, before enumeration starts.</remarks>
     /// <exception cref="NotSupportedException">If <paramref name="specification"/> defines a <c>PostProcessingAction</c>, before any query runs: only <c>ListAsync</c>, the <c>DbSet</c> extensions <c>ToListAsync</c> and <c>ToEnumerableAsync</c>, and <c>Evaluate</c> apply one (analyzer rule OSPEC004). Express a filter in <c>Where</c>.</exception>
-    public static IAsyncEnumerable<TSource> AsAsyncEnumerable<TSource>(
+    public static IAsyncEnumerable<TSource> AsAsyncEnumerable<[DynamicallyAccessedMembers(EfCoreTrimAnnotations.EntityMemberTypes)] TSource>(
       this DbSet<TSource> source,
       ISpecification<TSource> specification)
       where TSource : class
@@ -302,7 +303,7 @@ public static class DbSetExtensions
     /// <returns>The projected rows, read as they are enumerated.</returns>
     /// <remarks>It streams rows as the query reads them and doesn't apply a <c>PostProcessingAction</c>: a specification that defines one throws <see cref="NotSupportedException"/> when this method is called, before enumeration starts.</remarks>
     /// <exception cref="NotSupportedException">If <paramref name="specification"/> defines an entity-level or projection-level <c>PostProcessingAction</c>, before any query runs: only <c>ListAsync</c>, the <c>DbSet</c> extensions <c>ToListAsync</c> and <c>ToEnumerableAsync</c>, and <c>Evaluate</c> apply one (analyzer rule OSPEC004).</exception>
-    public static IAsyncEnumerable<TResult> AsAsyncEnumerable<TSource, TResult>(
+    public static IAsyncEnumerable<TResult> AsAsyncEnumerable<[DynamicallyAccessedMembers(EfCoreTrimAnnotations.EntityMemberTypes)] TSource, TResult>(
       this DbSet<TSource> source,
       ISpecification<TSource, TResult> specification)
       where TSource : class
@@ -331,7 +332,7 @@ public static class DbSetExtensions
     /// <exception cref="ArgumentException">If <paramref name="specification"/> has Skip or Take.</exception>
     /// <exception cref="NotSupportedException">If <paramref name="specification"/> defines a <c>PostProcessingAction</c>.</exception>
     /// <remarks>The default page size and the page size limit are <see cref="PaginationSettings.Default"/>'s.</remarks>
-    public static Task<PagedResult<TSource>> ToPagedListAsync<TSource>(
+    public static Task<PagedResult<TSource>> ToPagedListAsync<[DynamicallyAccessedMembers(EfCoreTrimAnnotations.EntityMemberTypes)] TSource>(
       this DbSet<TSource> source,
       ISpecification<TSource> specification,
       IPagingFilter filter,
@@ -359,7 +360,7 @@ public static class DbSetExtensions
     /// <exception cref="ArgumentNullException">If <paramref name="source"/>, <paramref name="specification"/>, <paramref name="filter"/>, or <paramref name="settings"/> is null.</exception>
     /// <exception cref="ArgumentException">If <paramref name="specification"/> has Skip or Take.</exception>
     /// <exception cref="NotSupportedException">If <paramref name="specification"/> defines a <c>PostProcessingAction</c>.</exception>
-    public static async Task<PagedResult<TSource>> ToPagedListAsync<TSource>(
+    public static async Task<PagedResult<TSource>> ToPagedListAsync<[DynamicallyAccessedMembers(EfCoreTrimAnnotations.EntityMemberTypes)] TSource>(
       this DbSet<TSource> source,
       ISpecification<TSource> specification,
       IPagingFilter filter,
@@ -395,7 +396,7 @@ public static class DbSetExtensions
     /// <exception cref="ArgumentException">If <paramref name="specification"/> has Skip or Take.</exception>
     /// <exception cref="NotSupportedException">If <paramref name="specification"/> defines an entity-level or projection-level <c>PostProcessingAction</c>.</exception>
     /// <remarks>The default page size and the page size limit are <see cref="PaginationSettings.Default"/>'s.</remarks>
-    public static Task<PagedResult<TResult>> ToPagedListAsync<TSource, TResult>(
+    public static Task<PagedResult<TResult>> ToPagedListAsync<[DynamicallyAccessedMembers(EfCoreTrimAnnotations.EntityMemberTypes)] TSource, TResult>(
       this DbSet<TSource> source,
       ISpecification<TSource, TResult> specification,
       IPagingFilter filter,
@@ -427,7 +428,7 @@ public static class DbSetExtensions
     /// <exception cref="ArgumentNullException">If <paramref name="source"/>, <paramref name="specification"/>, <paramref name="filter"/>, or <paramref name="settings"/> is null.</exception>
     /// <exception cref="ArgumentException">If <paramref name="specification"/> has Skip or Take.</exception>
     /// <exception cref="NotSupportedException">If <paramref name="specification"/> defines an entity-level or projection-level <c>PostProcessingAction</c>.</exception>
-    public static async Task<PagedResult<TResult>> ToPagedListAsync<TSource, TResult>(
+    public static async Task<PagedResult<TResult>> ToPagedListAsync<[DynamicallyAccessedMembers(EfCoreTrimAnnotations.EntityMemberTypes)] TSource, TResult>(
       this DbSet<TSource> source,
       ISpecification<TSource, TResult> specification,
       IPagingFilter filter,
@@ -459,7 +460,7 @@ public static class DbSetExtensions
     /// </returns>
     /// <exception cref="ArgumentNullException">If <paramref name="source" /> or <paramref name="specification" /> is <see langword="null" />.</exception>
     /// <exception cref="NotSupportedException">If <paramref name="specification" /> is a projection specification (<see cref="ISpecification{T, TResult}" />) or defines a <c>PostProcessingAction</c>.</exception>
-    public static async Task<int> ExecuteDeleteAsync<TSource>(
+    public static async Task<int> ExecuteDeleteAsync<[DynamicallyAccessedMembers(EfCoreTrimAnnotations.EntityMemberTypes)] TSource>(
       this DbSet<TSource> source,
       ISpecification<TSource> specification,
       CancellationToken cancellationToken = default)
@@ -491,7 +492,7 @@ public static class DbSetExtensions
     /// </returns>
     /// <exception cref="ArgumentNullException">If <paramref name="source" />, <paramref name="specification" />, or <paramref name="setPropertyCalls" /> is <see langword="null" />.</exception>
     /// <exception cref="NotSupportedException">If <paramref name="specification" /> is a projection specification (<see cref="ISpecification{T, TResult}" />) or defines a <c>PostProcessingAction</c>.</exception>
-    public static async Task<int> ExecuteUpdateAsync<TSource>(
+    public static async Task<int> ExecuteUpdateAsync<[DynamicallyAccessedMembers(EfCoreTrimAnnotations.EntityMemberTypes)] TSource>(
       this DbSet<TSource> source,
       ISpecification<TSource> specification,
       Action<UpdateSettersBuilder<TSource>> setPropertyCalls,

@@ -16,14 +16,8 @@ namespace OpenSpecification.EntityFrameworkCore;
 /// <typeparam name="TEntity">The type of entity being operated on by this repository.</typeparam>
 /// <typeparam name="TContext">The <see cref="DbContext"/> the factory creates.</typeparam>
 public abstract class ContextFactoryRepositoryBase<
-    [DynamicallyAccessedMembers(
-        DynamicallyAccessedMemberTypes.PublicConstructors
-        | DynamicallyAccessedMemberTypes.NonPublicConstructors
-        | DynamicallyAccessedMemberTypes.PublicFields
-        | DynamicallyAccessedMemberTypes.NonPublicFields
-        | DynamicallyAccessedMemberTypes.PublicProperties
-        | DynamicallyAccessedMemberTypes.NonPublicProperties
-        | DynamicallyAccessedMemberTypes.Interfaces)] TEntity, TContext> : IRepositoryBase<TEntity>
+    [DynamicallyAccessedMembers(EfCoreTrimAnnotations.EntityMemberTypes)] TEntity,
+    [DynamicallyAccessedMembers(EfCoreTrimAnnotations.ContextMemberTypes)] TContext> : IRepositoryBase<TEntity>
   where TEntity : class
   where TContext : DbContext
 {
