@@ -43,7 +43,7 @@ Preconditions:
   .agents/skills/verify-specification/tests/feature-compatibility.sh
   ```
 
-  Expect exit `0` with `3/3 marked lines rejected` (`CS0200`, `CS0246`) and all registered drivers green on `HEAD` and declared historical baselines (`94a3f00`).
+  Expect exit `0` with `LegacyContextFactoryNameChecks.cs (1/1 marked lines rejected: CS0246)`, `ReadOnlyProtectedMemberChecks.cs (2/2 marked lines rejected: CS0200)`, and all registered drivers green on `HEAD` and declared historical baselines (`94a3f00`).
 
 - **Docs snippets and multi-TFM warnings.** Run:
 
