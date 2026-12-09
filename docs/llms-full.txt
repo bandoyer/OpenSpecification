@@ -488,6 +488,12 @@ Source: https://github.com/bandoyer/OpenSpecification/blob/main/CHANGELOG.md
 
 The notes for versions up to 9.3.1 are in [ardalis/Specification's GitHub Releases](https://github.com/ardalis/Specification/releases).
 
+## Unreleased
+
+### Other changes
+
+- Restored zero-allocation `OneOrMany<T>` fast paths for named `Specification<T>` and `Specification<T, TResult>` subclasses across all eight collection properties (`WhereExpressions`, `SearchCriterias`, `OrderExpressions`, `IncludeExpressions`, `IncludeStrings`, `QueryTags`, `IgnoredQueryFilters`, `ResultOrderExpressions`), `Items`, `ResultOrderHelper.HasOwnOrdering`, and `IgnoreQueryFiltersEvaluator` by extending the trim- and NativeAOT-safe explicit-interface `[ThreadStatic]` sentinel-probe pattern lazily per property with a per-`Type` tri-state bitmask cache (without `Type.GetInterfaceMap`), eliminating single-clause `T[1]` array allocations and `Interlocked.CompareExchange` on first evaluation or `Describe()` while preserving 100% explicit/implicit `ISpecification` re-implementation fidelity and avoiding eager probing of unrequested getters. Attached `ProjectionTypeCache<T>` entries lazily onto the same per-`Type` cache for named `Specification<T>` subclasses across `PostProcessingGuard`, `BulkSpecificationGuard`, `DistinctEvaluator`, and `Describe()`, documented the custom upcast `ISpecification<T, TResult>` trimming caveat, removed `UntypedSequenceCounter.CountTyped<TElement>` `MakeGenericMethod` reflection and its `IL2060`/`IL3050` suppressions in favor of direct non-reflecting `ICollection` / `IReadOnlyCollection<object>` / `IEnumerable` counting, and added a `NamedSpec` benchmark case to `Benchmark1_IQueryable`. [#216](https://github.com/bandoyer/OpenSpecification/issues/216)
+
 ## 12.0.0 (2026-12-09)
 
 ### Breaking changes

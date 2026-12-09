@@ -266,11 +266,21 @@ void VerifyISpecificationDescribe()
     ISpecification<Customer> projSelectUpcast = projSelectBacked;
     var projDirectDesc = projSelectDirect.Describe();
     var projUpcastDesc = projSelectUpcast.Describe();
-    Check("describe-extension-custom-projected-non-enumerating",
+    Check("describe-extension-custom-projected-select-backed",
         projDirectDesc == "CustomProjectedSelectBackedSpec: Select, ResultOrderBy(2)"
-        && projUpcastDesc == projDirectDesc
-        && projSelectBacked.FactoryCalls == 0,
-        $"direct={projDirectDesc}, upcast={projUpcastDesc}, calls={projSelectBacked.FactoryCalls}");
+        && projUpcastDesc == projDirectDesc,
+        $"direct={projDirectDesc}, upcast={projUpcastDesc}");
+
+    var projReadOnlyBacked = new CustomProjectedReadOnlyBackedSpec();
+    ISpecification<Customer, string> projReadOnlyDirect = projReadOnlyBacked;
+    ISpecification<Customer> projReadOnlyUpcast = projReadOnlyBacked;
+    var projRoDirectDesc = projReadOnlyDirect.Describe();
+    var projRoUpcastDesc = projReadOnlyUpcast.Describe();
+    Check("describe-extension-custom-projected-non-enumerating",
+        projRoDirectDesc == "CustomProjectedReadOnlyBackedSpec: Select, ResultOrderBy(2)"
+        && projRoUpcastDesc == projRoDirectDesc
+        && projReadOnlyBacked.OrderSequence.GetEnumeratorCalls == 0,
+        $"direct={projRoDirectDesc}, upcast={projRoUpcastDesc}, enums={projReadOnlyBacked.OrderSequence.GetEnumeratorCalls}");
 
     var observedEmptyIncludes = new ObservedEmptyIncludes();
     ISpecification<Customer> emptyIncludesSpec = new CustomEmptyIncludesSpec(observedEmptyIncludes);
@@ -621,6 +631,51 @@ public sealed class CustomSelectBackedSpec : ISpecification<Customer>
     public bool IsSatisfiedBy(Customer entity) => true;
     public PagedResult<Customer> EvaluatePaged(IEnumerable<Customer> entities, IPagingFilter filter) => InMemorySpecificationEvaluator.Default.EvaluatePaged(entities, this, filter);
     public PagedResult<Customer> EvaluatePaged(IEnumerable<Customer> entities, IPagingFilter filter, PaginationSettings settings) => InMemorySpecificationEvaluator.Default.EvaluatePaged(entities, this, filter, settings);
+}
+
+public sealed class ReadOnlyCountOnly<TItem>(int count) : IReadOnlyCollection<TItem>
+{
+    public int Count => count;
+    public int GetEnumeratorCalls { get; private set; }
+    public IEnumerator<TItem> GetEnumerator() { GetEnumeratorCalls++; throw new InvalidOperationException("ENUMERATED"); }
+    IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+}
+
+public sealed class CustomProjectedReadOnlyBackedSpec : ISpecification<Customer, string>
+{
+    public ReadOnlyCountOnly<OrderExpressionInfo<string>> OrderSequence { get; } = new(2);
+    public Expression<Func<Customer, string>>? Selector => c => c.Name;
+    public Expression<Func<Customer, IEnumerable<string>>>? SelectorMany => null;
+    public Func<IEnumerable<string>, IEnumerable<string>>? PostProcessingAction => null;
+    Func<IEnumerable<Customer>, IEnumerable<Customer>>? ISpecification<Customer>.PostProcessingAction => null;
+    public IEnumerable<OrderExpressionInfo<string>> ResultOrderExpressions => OrderSequence;
+    public int ResultSkip => -1;
+    public int ResultTake => -1;
+    public bool IsGrouped => false;
+    public Dictionary<string, object> Items { get; } = [];
+    public IEnumerable<WhereExpressionInfo<Customer>> WhereExpressions => [];
+    public IEnumerable<OrderExpressionInfo<Customer>> OrderExpressions => [];
+    public IEnumerable<IncludeExpressionInfo<Customer>> IncludeExpressions => [];
+    public IEnumerable<string> IncludeStrings => [];
+    public IEnumerable<SearchExpressionInfo<Customer>> SearchCriterias => [];
+    public int Take => -1;
+    public int Skip => -1;
+    public IEnumerable<string> QueryTags => [];
+    public bool AsTracking => false;
+    public bool AsNoTracking => false;
+    public bool AsSplitQuery => false;
+    public bool AsNoTrackingWithIdentityResolution => false;
+    public bool IgnoreQueryFilters => false;
+    public bool IgnoreAutoIncludes => false;
+    public IEnumerable<string> IgnoredQueryFilters => [];
+    public bool IsDistinct => false;
+    public IEnumerable<string> Evaluate(IEnumerable<Customer> entities) => [];
+    IEnumerable<Customer> ISpecification<Customer>.Evaluate(IEnumerable<Customer> entities) => entities;
+    public bool IsSatisfiedBy(Customer entity) => true;
+    public PagedResult<string> EvaluatePaged(IEnumerable<Customer> entities, IPagingFilter filter) => InMemorySpecificationEvaluator.Default.EvaluatePaged(entities, this, filter);
+    public PagedResult<string> EvaluatePaged(IEnumerable<Customer> entities, IPagingFilter filter, PaginationSettings settings) => InMemorySpecificationEvaluator.Default.EvaluatePaged(entities, this, filter, settings);
+    PagedResult<Customer> ISpecification<Customer>.EvaluatePaged(IEnumerable<Customer> entities, IPagingFilter filter) => InMemorySpecificationEvaluator.Default.EvaluatePaged(entities, (ISpecification<Customer>)this, filter);
+    PagedResult<Customer> ISpecification<Customer>.EvaluatePaged(IEnumerable<Customer> entities, IPagingFilter filter, PaginationSettings settings) => InMemorySpecificationEvaluator.Default.EvaluatePaged(entities, (ISpecification<Customer>)this, filter, settings);
 }
 
 public sealed class CustomProjectedSelectBackedSpec : ISpecification<Customer, string>

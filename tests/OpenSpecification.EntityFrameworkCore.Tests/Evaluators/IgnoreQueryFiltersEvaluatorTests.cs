@@ -260,6 +260,57 @@ public class IgnoreQueryFiltersEvaluatorTests(TestFactory factory) : Integration
         }
     }
 
+    [Fact]
+    public void NamedSubclass_UsesOwnFastPath_ForZeroOneAndMultipleNamedFilterKeys_AndHonorsConditionalBaseDelegation()
+    {
+        using var namedContext = CreateNamedFiltersContext();
+
+        var emptyNamed = new EmptyNamedFilterSpec();
+        var oneNamed = new SingleNamedFilterSpec();
+        var twoNamed = new MultiNamedFilterSpec();
+
+        _evaluator.GetQuery(namedContext.Entities, emptyNamed).ToQueryString()
+            .Should().Be(namedContext.Entities.ToQueryString());
+        _evaluator.GetQuery(namedContext.Entities, oneNamed).ToQueryString()
+            .Should().Be(namedContext.Entities.IgnoreQueryFilters(["SoftDelete"]).ToQueryString());
+        _evaluator.GetQuery(namedContext.Entities, twoNamed).ToQueryString()
+            .Should().Be(namedContext.Entities.IgnoreQueryFilters(["SoftDelete", "MultiTenant"]).ToQueryString());
+
+        // Single-filter repeated calls reuse cached array on OneOrMany without re-allocating.
+        var cachedRef = oneNamed.IgnoredQueryFilters;
+        ReferenceEquals(cachedRef, oneNamed.IgnoredQueryFilters).Should().BeTrue();
+
+        // Conditional delegation to base.IgnoredQueryFilters must NOT falsely cache Own.
+        var conditional = new ConditionalBaseIgnoredFilterSpec { UseCustom = false };
+        _evaluator.GetQuery(namedContext.Entities, conditional).ToQueryString()
+            .Should().Be(namedContext.Entities.IgnoreQueryFilters(["SoftDelete"]).ToQueryString());
+        conditional.UseCustom = true;
+        FluentActions.Invoking(() => _evaluator.GetQuery(namedContext.Entities, conditional))
+            .Should().Throw<ArgumentException>().WithParameterName("specification");
+    }
+
+    private sealed class EmptyNamedFilterSpec : Specification<FilteredEntity>;
+
+    private sealed class SingleNamedFilterSpec : Specification<FilteredEntity>
+    {
+        public SingleNamedFilterSpec() => Query.IgnoreQueryFilters("SoftDelete");
+    }
+
+    private sealed class MultiNamedFilterSpec : Specification<FilteredEntity>
+    {
+        public MultiNamedFilterSpec() => Query.IgnoreQueryFilters("SoftDelete", "MultiTenant");
+    }
+
+    private sealed class ConditionalBaseIgnoredFilterSpec : Specification<FilteredEntity>, ISpecification<FilteredEntity>
+    {
+        public bool UseCustom { get; set; }
+
+        public ConditionalBaseIgnoredFilterSpec() => Query.IgnoreQueryFilters("SoftDelete");
+
+        IEnumerable<string> ISpecification<FilteredEntity>.IgnoredQueryFilters
+            => UseCustom ? ["SoftDelete", "   "] : base.IgnoredQueryFilters;
+    }
+
     private NamedFiltersTestDbContext CreateNamedFiltersContext()
     {
         var options = new DbContextOptionsBuilder<NamedFiltersTestDbContext>()

@@ -5,6 +5,15 @@ namespace OpenSpecification;
 /// <summary>
 /// Represents a specification with a selector for projecting entities of type <typeparamref name="T"/> to <typeparamref name="TResult"/>.
 /// </summary>
+/// <remarks>
+/// Standard <see cref="Specification{T, TResult}"/> subclasses are detected without reflection under trimming and
+/// NativeAOT. Custom <see cref="ISpecification{T, TResult}"/> implementations or hybrid
+/// (<see cref="Specification{T}"/> + <see cref="ISpecification{T, TResult}"/>) types passed upcast solely as
+/// <see cref="ISpecification{T}"/> rely on interface metadata inspection (<see cref="Type.GetInterfaces"/>) in guards,
+/// <see cref="DistinctEvaluator"/>, and <see cref="SpecificationExtensions.Describe{T}"/>; under trimming or NativeAOT,
+/// prefer deriving from <see cref="Specification{T, TResult}"/> or ensure the closed
+/// <see cref="ISpecification{T, TResult}"/> interface is statically referenced.
+/// </remarks>
 /// <typeparam name="T">The type being queried against.</typeparam>
 /// <typeparam name="TResult">The type of the result.</typeparam>
 public interface ISpecification<T, TResult> : ISpecification<T>
