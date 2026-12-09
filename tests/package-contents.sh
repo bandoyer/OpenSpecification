@@ -13,6 +13,8 @@ export DOTNET_CLI_USE_MSBUILD_SERVER=0
 export UseSharedCompilation=false
 
 root=$(cd "$(dirname "$0")/.." && pwd)
+# shellcheck source=../.agents/skills/verify-specification/bin/isolated-nuget.sh
+source "$root/.agents/skills/verify-specification/bin/isolated-nuget.sh"
 feed=$(mktemp -d "${TMPDIR:-/tmp}/package-contents.XXXXXX")
 trap 'rm -rf -- "$feed"' EXIT
 
@@ -121,28 +123,7 @@ packed_efcore_triggers_transitive_ospec001() {
 
   smoke="$feed/analyzer-smoke"
   mkdir -p "$smoke"
-  cat > "$smoke/NuGet.config" <<EOF
-<?xml version="1.0" encoding="utf-8"?>
-<configuration>
-  <config>
-    <add key="globalPackagesFolder" value="packages" />
-  </config>
-  <packageSources>
-    <clear />
-    <add key="feed" value="$feed" />
-    <add key="nuget.org" value="https://api.nuget.org/v3/index.json" />
-  </packageSources>
-  <packageSourceMapping>
-    <packageSource key="feed">
-      <package pattern="OpenSpecification" />
-      <package pattern="OpenSpecification.*" />
-    </packageSource>
-    <packageSource key="nuget.org">
-      <package pattern="*" />
-    </packageSource>
-  </packageSourceMapping>
-</configuration>
-EOF
+  write_isolated_nuget_config "$smoke" "$feed"
   cat > "$smoke/Consumer.csproj" <<EOF
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
@@ -182,7 +163,7 @@ EOF
 
   for tfm in $(tr ';' '\n' <<< "$frameworks" | sed -n 's|^ *\([^ ]\{1,\}\) *$|\1|p'); do
     log="$smoke/build-$tfm.log"
-    if ! NUGET_PACKAGES="$smoke/packages" dotnet build "$smoke/Consumer.csproj" -c Release -f "$tfm" --no-incremental --disable-build-servers -p:UseSharedCompilation=false -nologo -tl:off > "$log" 2>&1; then
+    if ! run_with_isolated_nuget "$smoke" dotnet build "$smoke/Consumer.csproj" -c Release -f "$tfm" --no-incremental --disable-build-servers -p:UseSharedCompilation=false -nologo -tl:off > "$log" 2>&1; then
       echo "FAIL OpenSpecification.EntityFrameworkCore $tfm transitive analyzer smoke build failed:"
       cat "$log"
       failed=1
