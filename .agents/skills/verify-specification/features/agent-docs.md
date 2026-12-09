@@ -1,6 +1,6 @@
-# Agent-facing docs (package readme, consumer skill, llms.txt)
+# Agent-facing docs (package readme, consumer skill, llms.txt, llms-full.txt)
 
-A coding agent in a project that consumes the packages reads three things without being asked: `readme-nuget.md`, which both packages carry at their root, the XML docs beside each assembly in `~/.nuget/packages/<id>/<version>/lib/<tfm>/`, and, when a developer installs it, the consumer skill `skills/openspecification/SKILL.md`. The docs site adds `docs/llms.txt`, a link map of its pages. Since #137 each is written against the v11 API, and its examples compile against the packed packages.
+A coding agent in a project that consumes the packages reads three things without being asked: `readme-nuget.md`, which both packages carry at their root, the XML docs beside each assembly in `~/.nuget/packages/<id>/<version>/lib/<tfm>/`, and, when a developer installs it, the consumer skill `skills/openspecification/SKILL.md`. The docs site adds `docs/llms.txt`, a link map of its pages, and since #176 `docs/llms-full.txt`, a single-file reference inlining `docs/llms.txt`'s non-`Optional` pages in order (generated and drift-checked by `scripts/generate-llms-full.py` and `tests/llms-full.sh`). Since #137 each is written against the v11 API, and its examples compile against the packed packages.
 
 ## Sub-features
 
@@ -8,6 +8,7 @@ A coding agent in a project that consumes the packages reads three things withou
 - `examples`: every ```csharp block of `readme-nuget.md` and of `skills/openspecification/SKILL.md` compiles in a package consumer, through `agent-docs/docs-example.sh`.
 - `pitfall-*`: each "don't" in the skill's pitfalls list, run as written by `agent-docs/efcore/PitfallDriver.cs` on SQL Server, throws the exception the skill names with 0 SQL commands, and a package consumer's build shows the OSPEC warning the skill names.
 - `xml-docs`: the packed `lib/<tfm>/*.xml` files hold each member's rules, such as which execution paths reject a `PostProcessingAction`.
+- `llms-full`: `scripts/generate-llms-full.py --check` confirms `docs/llms-full.txt` matches `docs/llms.txt`'s non-`Optional` pages in order (with source YAML front matter stripped and LF line endings), and `tests/llms-full.sh` exercises generation, drift detection, and non-destructive failure paths in isolated `--root` fixtures.
 
 ## How to get to it (user POV)
 
@@ -46,6 +47,8 @@ Recipes:
   The build ends `build: exit 0` with one warning each of OSPEC001 to OSPEC006, all in `PitfallDriver.cs`, on the specification its comment names. The run prints `PASS control-list: 2 rows, 1 sql`, then one `PASS pitfall-<id>: <exception>, 0 sql` per pitfall, then `agent-docs pitfalls: ALL PASS`, and exits 0. Compare each line with the skill's pitfalls list: the exception and the OSPEC code must match what the skill says for that line.
 
 - **XML docs.** `unzip -p "$F"/OpenSpecification.[0-9]*.nupkg lib/net11.0/OpenSpecification.xml` and the EF Core package's `lib/net11.0/OpenSpecification.EntityFrameworkCore.xml`; read the `<member name="M:...">` entries of the methods the criterion names.
+
+- **Single-file docs (`llms-full.txt`).** For a tree at #176 or later, run `python3 "$T"/scripts/generate-llms-full.py --check --root "$T"` (prints the up-to-date page/section count and exits 0; regenerating in a copy leaves `docs/llms-full.txt` byte-identical) and `"$T"/tests/llms-full.sh` (exercises manifest ordering, `Optional` omission, front-matter stripping, CRLF normalization, drift detection, and non-destructive error paths in isolated `--root` fixtures).
 
 ## Gotchas
 

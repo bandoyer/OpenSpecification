@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs the local verification suite (Release build across all target frameworks, net10.0 and net11.0 tests under the
-# shared spec-sql lock, package-contents check, and verify-specification helper tests). Pass
+# shared spec-sql lock, package-contents check, llms-full drift and regression checks, and skill helper tests). Pass
 # --filter <expr> [--framework <tfm>] [target ...] to run filtered tests on uncommitted work without re-typing the
 # connection string or lock command.
 set -euo pipefail
@@ -18,7 +18,7 @@ export UseSharedCompilation=false
 usage() {
   cat <<'EOF'
 Usage:
-  tests/check.sh                                               Run full Release build, net10.0 & net11.0 suites, package check, and verify tests
+  tests/check.sh                                               Run full Release build, net10.0 & net11.0 suites, package/docs checks, and skill tests
   tests/check.sh --filter <expr> [--framework <tfm>] [target...] Run filtered tests under the spec-sql lock (default: net11.0, ci.slnf)
 EOF
 }
@@ -95,6 +95,12 @@ echo "=== tests/package-contents.sh"
 
 echo "=== tests/spec-sql-lock.sh"
 "$root/tests/spec-sql-lock.sh"
+
+echo "=== scripts/generate-llms-full.py --check"
+python3 "$root/scripts/generate-llms-full.py" --check
+
+echo "=== tests/llms-full.sh"
+"$root/tests/llms-full.sh"
 
 for test in "$root"/.agents/skills/verify-specification/tests/*.sh; do
   echo "=== ${test#"$root"/}"
