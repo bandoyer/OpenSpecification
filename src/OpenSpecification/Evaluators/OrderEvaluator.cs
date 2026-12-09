@@ -23,9 +23,17 @@ public class OrderEvaluator : IEvaluator, IInMemoryEvaluator
             if (ownOrders.IsEmpty) return query;
             if (ownOrders.SingleOrDefault is { } orderExpression)
             {
-                return orderExpression.OrderType is OrderTypeEnum.OrderBy or OrderTypeEnum.OrderByDescending
-                    ? orderExpression.ApplyPrimary(query)
-                    : query;
+                if (orderExpression.IsPrimary)
+                {
+                    return orderExpression.ApplyPrimary(query);
+                }
+
+                if (orderExpression.IsSecondary)
+                {
+                    throw SpecificationErrors.LeadingThenBy(specification);
+                }
+
+                return query;
             }
 
             return ApplyOrderList(query, ownOrders.List, specification);
@@ -49,9 +57,17 @@ public class OrderEvaluator : IEvaluator, IInMemoryEvaluator
             if (ownOrders.IsEmpty) return query;
             if (ownOrders.SingleOrDefault is { } orderExpression)
             {
-                return orderExpression.OrderType is OrderTypeEnum.OrderBy or OrderTypeEnum.OrderByDescending
-                    ? orderExpression.ApplyPrimary(query)
-                    : query;
+                if (orderExpression.IsPrimary)
+                {
+                    return orderExpression.ApplyPrimary(query);
+                }
+
+                if (orderExpression.IsSecondary)
+                {
+                    throw SpecificationErrors.LeadingThenBy(specification);
+                }
+
+                return query;
             }
 
             return ApplyOrderList(query, ownOrders.List, specification);
@@ -104,13 +120,13 @@ public class OrderEvaluator : IEvaluator, IInMemoryEvaluator
         OrderExpressionInfo<T> orderExpression,
         ISpecification<T> specification)
     {
-        if (orderExpression.OrderType is OrderTypeEnum.OrderBy or OrderTypeEnum.OrderByDescending)
+        if (orderExpression.IsPrimary)
         {
             chainCount++;
             if (chainCount == 2) throw SpecificationErrors.DuplicateOrderChain(specification);
             orderedQuery = orderExpression.ApplyPrimary(query);
         }
-        else if (orderExpression.OrderType is OrderTypeEnum.ThenBy or OrderTypeEnum.ThenByDescending)
+        else if (orderExpression.IsSecondary)
         {
             orderedQuery = orderExpression.ApplyThen(orderedQuery ?? throw SpecificationErrors.LeadingThenBy(specification));
         }
@@ -123,13 +139,13 @@ public class OrderEvaluator : IEvaluator, IInMemoryEvaluator
         OrderExpressionInfo<T> orderExpression,
         ISpecification<T> specification)
     {
-        if (orderExpression.OrderType is OrderTypeEnum.OrderBy or OrderTypeEnum.OrderByDescending)
+        if (orderExpression.IsPrimary)
         {
             chainCount++;
             if (chainCount == 2) throw SpecificationErrors.DuplicateOrderChain(specification);
             orderedQuery = orderExpression.ApplyPrimary(query);
         }
-        else if (orderExpression.OrderType is OrderTypeEnum.ThenBy or OrderTypeEnum.ThenByDescending)
+        else if (orderExpression.IsSecondary)
         {
             orderedQuery = orderExpression.ApplyThen(orderedQuery ?? throw SpecificationErrors.LeadingThenBy(specification));
         }

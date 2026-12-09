@@ -80,8 +80,6 @@ public class Specification<T, TResult> : Specification<T>, ISpecification<T, TRe
 
     internal OneOrMany<OrderExpressionInfo<TResult>> OneOrManyResultOrderSteps => _resultOrderSteps;
 
-    internal bool HasResultOrdering => ResultOrderHelper.HasPrimary(_resultOrderSteps);
-
     internal void AddResultOrderStep<TOrderKey>(Expression<Func<TResult, TOrderKey>> keySelector, OrderTypeEnum orderType)
     {
         _resultOrderSteps.Add(OrderExpressionInfo<TResult>.Create(keySelector, orderType));

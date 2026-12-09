@@ -33,6 +33,7 @@ public abstract class OrderExpressionInfo<T>
         => new TypedOrderExpressionInfo<TKey>(keySelector, orderType);
 
     internal bool IsPrimary => OrderType is OrderTypeEnum.OrderBy or OrderTypeEnum.OrderByDescending;
+    internal bool IsSecondary => OrderType is OrderTypeEnum.ThenBy or OrderTypeEnum.ThenByDescending;
 
     internal abstract IOrderedQueryable<T> ApplyPrimary(IQueryable<T> source);
     internal abstract IOrderedQueryable<T> ApplyThen(IOrderedQueryable<T> source);

@@ -46,3 +46,4 @@ oneormany-and-hotpath-allocs-efcore	replace	oneormany-and-hotpath-allocs/efcore	
 pagedquery-zero-count-efcore	replace	pagedquery-zero-count/efcore	-	HEAD
 reimplemented-ispecification-members-efcore	replace	reimplemented-ispecification-members/efcore	-	HEAD
 context-factory-cleanup-efcore	replace	context-factory-cleanup/efcore	-	HEAD
+leading-thenby-consistency-efcore	replace	leading-thenby-consistency/efcore	-	HEAD

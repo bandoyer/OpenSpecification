@@ -27,8 +27,8 @@ internal static class SpecificationErrors
     internal static DuplicateGroupByException DuplicateGroupBy(object specification)
         => new($"Specification '{TypeName(specification)}' calls GroupBy() more than once. {DuplicateGroupByException.FIX}");
 
-    internal static ArgumentException LeadingThenBy(object specification)
-        => new($"Specification '{TypeName(specification)}' starts its OrderExpressions with ThenBy or ThenByDescending. " +
+    internal static ArgumentException LeadingThenBy(object specification, string orderSource = "OrderExpressions")
+        => new($"Specification '{TypeName(specification)}' starts its {orderSource} with ThenBy or ThenByDescending. " +
             "An order chain needs a leading OrderBy or OrderByDescending step before any ThenBy or ThenByDescending step.",
             nameof(specification));
 

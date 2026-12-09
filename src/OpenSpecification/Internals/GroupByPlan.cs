@@ -38,6 +38,7 @@ internal abstract class GroupOrderStep<T, TKey>
     public OrderTypeEnum OrderType { get; }
 
     public bool IsPrimary => OrderType is OrderTypeEnum.OrderBy or OrderTypeEnum.OrderByDescending;
+    public bool IsSecondary => OrderType is OrderTypeEnum.ThenBy or OrderTypeEnum.ThenByDescending;
 
     protected GroupOrderStep(OrderTypeEnum orderType)
     {
@@ -107,31 +108,7 @@ internal sealed class GroupingStagePlan<T, TKey, TResult> : IGroupByPlan<T, TRes
 
     public bool HasResultSelector => _resultSelector is not null;
 
-    public bool HasOrdering
-    {
-        get
-        {
-            if (_orderSteps.SingleOrDefault is { } single)
-            {
-                return single.IsPrimary;
-            }
-
-            if (_orderSteps.IsEmpty)
-            {
-                return false;
-            }
-
-            foreach (var step in _orderSteps.List)
-            {
-                if (step.IsPrimary)
-                {
-                    return true;
-                }
-            }
-
-            return false;
-        }
-    }
+    public bool HasOrdering => !_orderSteps.IsEmpty;
 
     private bool _hasSkip;
     private bool _hasTake;
@@ -235,6 +212,10 @@ internal sealed class GroupingStagePlan<T, TKey, TResult> : IGroupByPlan<T, TRes
             {
                 grouped = singleOrder.ApplyPrimary(grouped);
             }
+            else if (singleOrder.IsSecondary)
+            {
+                throw SpecificationErrors.LeadingThenBy(specification, "group ordering");
+            }
         }
         else if (!_orderSteps.IsEmpty)
         {
@@ -248,9 +229,9 @@ internal sealed class GroupingStagePlan<T, TKey, TResult> : IGroupByPlan<T, TRes
                     if (chainCount == 2) throw SpecificationErrors.DuplicateOrderChain(specification);
                     ordered = step.ApplyPrimary(grouped);
                 }
-                else if (ordered is not null)
+                else if (step.IsSecondary)
                 {
-                    ordered = step.ApplyThen(ordered);
+                    ordered = step.ApplyThen(ordered ?? throw SpecificationErrors.LeadingThenBy(specification, "group ordering"));
                 }
             }
 
@@ -318,6 +299,10 @@ internal sealed class GroupingStagePlan<T, TKey, TResult> : IGroupByPlan<T, TRes
             {
                 grouped = singleOrder.ApplyPrimary(grouped);
             }
+            else if (singleOrder.IsSecondary)
+            {
+                throw SpecificationErrors.LeadingThenBy(specification, "group ordering");
+            }
         }
         else if (!_orderSteps.IsEmpty)
         {
@@ -331,9 +316,9 @@ internal sealed class GroupingStagePlan<T, TKey, TResult> : IGroupByPlan<T, TRes
                     if (chainCount == 2) throw SpecificationErrors.DuplicateOrderChain(specification);
                     ordered = step.ApplyPrimary(grouped);
                 }
-                else if (ordered is not null)
+                else if (step.IsSecondary)
                 {
-                    ordered = step.ApplyThen(ordered);
+                    ordered = step.ApplyThen(ordered ?? throw SpecificationErrors.LeadingThenBy(specification, "group ordering"));
                 }
             }
 
@@ -443,7 +428,7 @@ internal static class GroupByHelper
         ValidateBeforeResultOrder(specification, plan);
 
         var resultOrderSteps = ResultOrderHelper.GetSteps(specification);
-        if (plan.HasOrdering && ResultOrderHelper.HasPrimary(resultOrderSteps))
+        if (plan.HasOrdering && ResultOrderHelper.HasOrdering(resultOrderSteps))
             throw SpecificationErrors.NotSupported(specification, "combines group OrderBy with post-select OrderBy", "Remove either group OrderBy or post-select OrderBy from the specification.");
 
         return resultOrderSteps;
