@@ -1618,11 +1618,10 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
                     {
                         if (model.GetOperation(invocation) is IInvocationOperation thisCall)
                         {
-                            // Classic C# extension methods (IsExtensionMethod) and C# 14 extension-block members
-                            // (declared on an external extension type, not on type or a base class) both hand this
-                            // to external code that may configure Query.
-                            if (thisCall.TargetMethod.IsExtensionMethod
-                                || !IsTypeOrBaseOf(thisCall.TargetMethod.ContainingType, type))
+                            // Classic extension methods and C# 14 extension-block members hand `this` to external code
+                            // that may configure Query; invoking an own delegate field/property/event through `this.`
+                            // does not pass `this` to Delegate.Invoke.
+                            if (PassesThisToExternalCode(thisCall, type))
                             {
                                 return true;
                             }
@@ -1691,7 +1690,7 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
                         : simpleName;
                     if (target.Parent is not InvocationExpressionSyntax
                         && model.GetOperation(target) is IMethodReferenceOperation { Method: { IsStatic: false } methodRef, Instance: { } instance }
-                        && Root.Strip(instance) is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance }
+                        && IsThisInstance(instance)
                         && selectingHelpers!.Contains(methodRef.OriginalDefinition))
                     {
                         return true;
@@ -1702,11 +1701,42 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
             return false;
         }
 
+        private static bool IsThisInstance(IOperation? operation)
+            => operation is not null
+                && Root.Strip(operation) is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance };
+
+        private static bool PassesThisToExternalCode(IInvocationOperation call, INamedTypeSymbol type)
+        {
+            if (call.TargetMethod.IsExtensionMethod)
+            {
+                return IsThisInstance(Root.ReceiverOf(call));
+            }
+
+            if (call.Instance is null)
+            {
+                return false;
+            }
+
+            var instance = Root.Strip(call.Instance);
+            if (instance is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance })
+            {
+                return !IsTypeOrBaseOf(call.TargetMethod.ContainingType, type);
+            }
+
+            // Delegate returned from a C# 14 extension-block property: this.BlockDelegate().
+            if (instance is IPropertyReferenceOperation property)
+            {
+                return IsThisInstance(property.Instance)
+                    && !IsTypeOrBaseOf(property.Property.ContainingType, type);
+            }
+
+            return false;
+        }
+
         private static bool IsOwnInstanceHelperCall(IInvocationOperation call, HashSet<IMethodSymbol> selectingHelpers)
             => !call.TargetMethod.IsStatic
                 && !call.TargetMethod.IsExtensionMethod
-                && call.Instance is not null
-                && Root.Strip(call.Instance) is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance }
+                && IsThisInstance(call.Instance)
                 && selectingHelpers.Contains(call.TargetMethod.OriginalDefinition);
 
         private static bool IsTypeOrBaseOf(INamedTypeSymbol? candidate, INamedTypeSymbol type)

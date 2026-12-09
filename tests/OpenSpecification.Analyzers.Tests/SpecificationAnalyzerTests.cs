@@ -445,7 +445,106 @@ public class MissingSelectorTests
                 return spec;
             }
         }
+        public class DelegateFieldInvokedThroughThis : Specification<Product, string> // OSPEC001
+        {
+            private readonly Action _log = static () => { };
+            public DelegateFieldInvokedThroughThis()
+            {
+                this._log();
+                Query.Where(p => p.Id > 0);
+            }
+        }
+        public class DelegatePropertyInvokedThroughThis : Specification<Product, string> // OSPEC001
+        {
+            private Action<string> Log { get; } = static _ => { };
+            public DelegatePropertyInvokedThroughThis()
+            {
+                this.Log("built");
+                Query.Where(p => p.Id > 0);
+            }
+        }
+        public class DelegateEventInvokedThroughThis : Specification<Product, string> // OSPEC001
+        {
+            private event Action Built = static () => { };
+            public DelegateEventInvokedThroughThis()
+            {
+                this.Built();
+                Query.Where(p => p.Id > 0);
+            }
+        }
+        public sealed class MultiCtorDelegateInvokedThroughThis : Specification<Product, string>
+        {
+            private readonly Action _notify = static () => { };
+            public MultiCtorDelegateInvokedThroughThis() => Query.Select(p => p.Name);
+            public MultiCtorDelegateInvokedThroughThis(int id) => this._notify(); // OSPEC001
+            public MultiCtorDelegateInvokedThroughThis(string name) => _notify(); // OSPEC001
+        }
+        public class PublicMethodInvokingOwnDelegateThroughThis : Specification<Product, string> // OSPEC001
+        {
+            private readonly Action _log = static () => { };
+            public PublicMethodInvokingOwnDelegateThroughThis() => Query.Where(p => p.Id > 0);
+            public void Notify() => this._log();
+        }
+        public class DelegateFieldPassingThisStaysQuiet : Specification<Product, string>
+        {
+            private readonly Action<Specification<Product, string>> _configure = static s => s.Query.Select(p => p.Name);
+            public DelegateFieldPassingThisStaysQuiet() => this._configure(this);
+        }
+        public class DelegateFieldPassingQueryStaysQuiet : Specification<Product, string>
+        {
+            private readonly Action<ISpecificationBuilder<Product, string>> _configure = static q => q.Select(p => p.Name);
+            public DelegateFieldPassingQueryStaysQuiet() => this._configure(this.Query);
+        }
         """);
+
+    [Fact]
+    public Task StaysQuietOnCSharp14ExtensionBlockMembersWhileReportingThisDelegates() => VerifyAsync("""
+        public static class CSharp14BlockExtensions
+        {
+            extension(Specification<Product, string> spec)
+            {
+                public void ProjectBlock() => spec.Query.Select(p => p.Name);
+                public Action ProjectBlockDelegate => () => spec.Query.Select(p => p.Name);
+            }
+
+            extension(ISpecification<Product, string> spec)
+            {
+                public void ProjectInterfaceBlock() { }
+            }
+
+            extension<T>(Specification<T, string> spec)
+            {
+                public void ProjectGenericBlock() { }
+            }
+        }
+
+        public class BlockMethodSpec : Specification<Product, string>
+        {
+            public BlockMethodSpec() => this.ProjectBlock();
+        }
+
+        public class InterfaceBlockMethodSpec : Specification<Product, string>
+        {
+            public InterfaceBlockMethodSpec() => this.ProjectInterfaceBlock();
+        }
+
+        public class GenericBlockMethodSpec : Specification<Product, string>
+        {
+            public GenericBlockMethodSpec() => this.ProjectGenericBlock();
+        }
+
+        public class BlockDelegatePropertySpec : Specification<Product, string>
+        {
+            public BlockDelegatePropertySpec() => this.ProjectBlockDelegate();
+        }
+
+        public class MultiCtorBlockAndDelegateSpec : Specification<Product, string>
+        {
+            private readonly Action _log = static () => { };
+            public MultiCtorBlockAndDelegateSpec() => this.ProjectBlock();
+            public MultiCtorBlockAndDelegateSpec(int id) => this._log(); // OSPEC001
+        }
+        """, Microsoft.CodeAnalysis.CSharp.LanguageVersion.Preview);
 }
 
 public class EntityOrderWithProjectionOrderTests
