@@ -58,36 +58,14 @@ internal sealed class BuilderCall
 // lambda passed to Specification.For. Its builder is Query on the instance, or the lambda's parameter.
 internal sealed class Root
 {
-    private readonly KnownSymbols _symbols;
-    private readonly IOperation _body;
-    private readonly IParameterSymbol? _parameter;
-    private readonly int _exitStart;
-
     public Root(KnownSymbols symbols, IOperation body, IParameterSymbol? parameter)
     {
-        _symbols = symbols;
-        _body = body;
-        _parameter = parameter;
-        _exitStart = FirstExit();
-        Calls = Collect();
+        Calls = Collect(symbols, body, parameter);
     }
 
     public IReadOnlyList<BuilderCall> Calls { get; }
 
     public IEnumerable<BuilderCall> Unconditional => Calls.Where(static call => call.Unconditional);
-
-    // Whether the operation is this root's builder: Query read on this instance, or the lambda's parameter.
-    public bool IsBuilder(IOperation operation)
-    {
-        operation = Strip(operation);
-        if (_parameter is not null)
-        {
-            return operation is IParameterReferenceOperation reference
-                && SymbolEqualityComparer.Default.Equals(reference.Parameter, _parameter);
-        }
-
-        return _symbols.IsQueryOnThis(operation);
-    }
 
     // Whether a reference to a builder escapes its own chains: passed to a method, stored, returned, or its chain's
     // result used for anything but a statement of its own. A specification whose builder escapes may be configured
@@ -115,54 +93,77 @@ internal sealed class Root
         }
     }
 
-    private List<BuilderCall> Collect()
+    // Walks body.Descendants() once to find both the first top-level return/goto and every builder extension call on
+    // this root's builder. Throws are excluded because a thrown guard aborts construction without returning a spec.
+    private static IReadOnlyList<BuilderCall> Collect(KnownSymbols symbols, IOperation body, IParameterSymbol? parameter)
     {
-        var calls = new List<BuilderCall>();
-        foreach (var operation in _body.Descendants())
+        var firstExit = int.MaxValue;
+        List<(IInvocationOperation Invocation, Stage Stage, bool TopLevelWithoutCondition)>? candidates = null;
+
+        foreach (var operation in body.Descendants())
         {
-            if (operation is not IInvocationOperation invocation || !_symbols.IsBuilderExtension(invocation.TargetMethod))
+            if (operation is IReturnOperation { IsImplicit: false } or IBranchOperation { BranchKind: BranchKind.GoTo })
+            {
+                if (operation.Syntax.SpanStart < firstExit && !InsideNestedFunction(operation, body))
+                {
+                    firstExit = operation.Syntax.SpanStart;
+                }
+
+                continue;
+            }
+
+            if (operation is not IInvocationOperation invocation || !symbols.IsBuilderExtension(invocation.TargetMethod))
             {
                 continue;
             }
 
             // Only calls whose chain starts at this root's builder; another specification's Query is another root.
-            if (!StartsAtBuilder(invocation))
+            if (!StartsAtBuilder(symbols, invocation, parameter))
             {
                 continue;
             }
 
-            calls.Add(new BuilderCall(invocation, StageOf(invocation.TargetMethod), IsUnconditional(invocation)));
+            candidates ??= [];
+            candidates.Add((invocation, StageOf(invocation.TargetMethod), IsTopLevelWithoutCondition(symbols, body, invocation)));
         }
 
-        // Descendants lists outer calls of a chain before inner ones; source order is what runs first.
-        calls.Sort(static (a, b) => a.Operation.Syntax.SpanStart.CompareTo(b.Operation.Syntax.SpanStart) is var c && c != 0
-            ? c
-            : a.Operation.Syntax.Span.Length.CompareTo(b.Operation.Syntax.Span.Length));
+        if (candidates is null)
+        {
+            return [];
+        }
+
+        var calls = new List<BuilderCall>(candidates.Count);
+        foreach (var (invocation, stage, topLevelWithoutCondition) in candidates)
+        {
+            calls.Add(new BuilderCall(invocation, stage, topLevelWithoutCondition && invocation.Syntax.SpanStart < firstExit));
+        }
+
+        if (calls.Count > 1)
+        {
+            // Descendants lists outer calls of a chain before inner ones; source order is what runs first.
+            calls.Sort(static (a, b) => a.Operation.Syntax.SpanStart.CompareTo(b.Operation.Syntax.SpanStart) is var c && c != 0
+                ? c
+                : a.Operation.Syntax.Span.Length.CompareTo(b.Operation.Syntax.Span.Length));
+        }
+
         return calls;
     }
 
-    // Where the first return or goto in the root's own body starts; a call after it may not run. Those in a lambda or
-    // local function inside the body leave that function, not the root. Throws are excluded because a thrown guard
-    // aborts construction without returning a specification.
-    private int FirstExit()
+    private static bool IsBuilder(KnownSymbols symbols, IOperation operation, IParameterSymbol? parameter)
     {
-        var first = int.MaxValue;
-        foreach (var operation in _body.Descendants())
+        operation = Strip(operation);
+        if (parameter is not null)
         {
-            if (operation is IReturnOperation { IsImplicit: false } or IBranchOperation { BranchKind: BranchKind.GoTo }
-                && operation.Syntax.SpanStart < first
-                && !InsideNestedFunction(operation))
-            {
-                first = operation.Syntax.SpanStart;
-            }
+            return operation is IParameterReferenceOperation reference
+                && SymbolEqualityComparer.Default.Equals(reference.Parameter, parameter);
         }
 
-        return first;
+        return symbols.IsQueryOnThis(operation);
     }
 
-    private bool InsideNestedFunction(IOperation operation)
+    private static bool InsideNestedFunction(IOperation operation, IOperation body)
     {
-        for (var parent = operation.Parent; parent is not null && !ReferenceEquals(parent, _body); parent = parent.Parent)
+        for (var parent = operation.Parent; parent is not null && !ReferenceEquals(parent, body); parent = parent.Parent)
         {
             if (parent is IAnonymousFunctionOperation or ILocalFunctionOperation)
             {
@@ -173,8 +174,8 @@ internal sealed class Root
         return false;
     }
 
-    private bool StartsAtBuilder(IInvocationOperation invocation)
-        => ChainStart(_symbols, invocation) is { } start && IsBuilder(start);
+    private static bool StartsAtBuilder(KnownSymbols symbols, IInvocationOperation invocation, IParameterSymbol? parameter)
+        => ChainStart(symbols, invocation) is { } start && IsBuilder(symbols, start, parameter);
 
     // The operation a chain of builder calls starts from: Query, a lambda's parameter, or anything else.
     internal static IOperation? ChainStart(KnownSymbols symbols, IInvocationOperation invocation)
@@ -188,7 +189,7 @@ internal sealed class Root
         return current;
     }
 
-    private bool IsUnconditional(IInvocationOperation invocation)
+    private static bool IsTopLevelWithoutCondition(KnownSymbols symbols, IOperation body, IInvocationOperation invocation)
     {
         foreach (var argument in invocation.Arguments)
         {
@@ -198,11 +199,11 @@ internal sealed class Root
             }
         }
 
-        return invocation.Syntax.SpanStart < _exitStart && IsTopLevelStatement(invocation);
+        return IsTopLevelStatement(symbols, body, invocation);
     }
 
     // Whether the chain holding the invocation is a statement of its own directly in the root's body (blocks aside).
-    private bool IsTopLevelStatement(IOperation operation)
+    private static bool IsTopLevelStatement(KnownSymbols symbols, IOperation body, IOperation operation)
     {
         var current = operation;
         while (true)
@@ -210,7 +211,7 @@ internal sealed class Root
             var parent = current.Parent;
             if (parent is IConversionOperation
                 || (parent is IArgumentOperation { Parameter.Ordinal: 0 } && parent.Parent is IInvocationOperation outer
-                    && _symbols.IsBuilderExtension(outer.TargetMethod)))
+                    && symbols.IsBuilderExtension(outer.TargetMethod)))
             {
                 current = parent is IArgumentOperation ? parent.Parent! : parent;
                 continue;
@@ -227,7 +228,7 @@ internal sealed class Root
 
         for (var parent = current.Parent; parent is not null; parent = parent.Parent)
         {
-            if (ReferenceEquals(parent, _body))
+            if (ReferenceEquals(parent, body))
             {
                 return true;
             }

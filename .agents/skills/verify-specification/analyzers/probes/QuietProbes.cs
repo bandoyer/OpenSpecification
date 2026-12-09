@@ -1,5 +1,6 @@
 // #135's false-positive set: specifications that may well be valid, and calls on paths that support them. Every
 // PROBE line expects no OSPEC warning, and none may appear anywhere in this file.
+using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using OpenSpecification;
 using OpenSpecification.EntityFrameworkCore;
@@ -116,6 +117,121 @@ public class ProjectionReversed : Specification<Product, string>
     public ProjectionReversed() { Query.Select(p => p.Name); Query.PostProcessingAction(names => names.Reverse()); }
 }
 
+public static class QuietSpecExtensions
+{
+    public static void ConfigureNameProjection(this Specification<Product, string> spec) => spec.Query.Select(p => p.Name);
+    public static Task<int> CountAsync(this UnrelatedProductService service, ISpecification<Product> spec) => Task.FromResult(0);
+}
+
+public class ExtensionThisSelector : Specification<Product, string> // PROBE quiet-ospec001-this-extension: none
+{
+    public ExtensionThisSelector() => this.ConfigureNameProjection();
+}
+
+public class ExplicitInterfaceSelector : Specification<Product, string>, ISpecification<Product, string> // PROBE quiet-ospec001-explicit-interface: none
+{
+    Expression<Func<Product, string>>? ISpecification<Product, string>.Selector => p => p.Name;
+}
+
+public class ImplicitInterfaceSelectorMany : Specification<Product, string>, ISpecification<Product, string> // PROBE quiet-ospec001-implicit-interface: none
+{
+    public new Expression<Func<Product, IEnumerable<string>>>? SelectorMany => p => p.Tags;
+}
+
+public class StaticFactoryConfigured : Specification<Product, string> // PROBE quiet-ospec001-static-factory: none
+{
+    private StaticFactoryConfigured() => Query.Where(p => p.Price > 0);
+
+    public static StaticFactoryConfigured Create()
+    {
+        var spec = new StaticFactoryConfigured();
+        spec.Query.Select(p => p.Name);
+        return spec;
+    }
+}
+
+public class PrivateSharedInitCtor : Specification<Product, string> // PROBE quiet-ospec001-private-shared-ctor: none
+{
+    private PrivateSharedInitCtor() => Query.Where(p => p.Price > 0);
+    public PrivateSharedInitCtor(bool _) : this() => Query.Select(p => p.Name);
+}
+
+public class QuietEntityReversedSelect : Specification<Product, string>
+{
+    public QuietEntityReversedSelect()
+    {
+        Query.Select(p => p.Name);
+        ((ISpecificationBuilder<Product>)Query).PostProcessingAction(items => items.Reverse());
+    }
+}
+
+public class QuietGroupedProjectionPost : Specification<Product, string>
+{
+    public QuietGroupedProjectionPost()
+    {
+        Query.GroupBy(p => p.Category).Select(g => g.Key).PostProcessingAction(keys => keys.Reverse());
+    }
+}
+
+public class QuietEntityTakeProjection : Specification<Product, string>
+{
+    public QuietEntityTakeProjection()
+    {
+        Query.Take(5);
+        Query.Select(p => p.Name);
+    }
+}
+
+public sealed class CrossEntityProjectionSpec : Specification<Product>, ISpecification<Order, string>
+{
+    public CrossEntityProjectionSpec() => Query.Where(p => p.Price > 0);
+
+    Expression<Func<Order, string>>? ISpecification<Order, string>.Selector => o => o.Code;
+    Expression<Func<Order, IEnumerable<string>>>? ISpecification<Order, string>.SelectorMany => null;
+    Func<IEnumerable<string>, IEnumerable<string>>? ISpecification<Order, string>.PostProcessingAction => null;
+    IEnumerable<OrderExpressionInfo<string>> ISpecification<Order, string>.ResultOrderExpressions => [];
+    int ISpecification<Order, string>.ResultSkip => -1;
+    int ISpecification<Order, string>.ResultTake => -1;
+    bool ISpecification<Order, string>.IsGrouped => false;
+    Dictionary<string, object> ISpecification<Order>.Items => [];
+    IEnumerable<WhereExpressionInfo<Order>> ISpecification<Order>.WhereExpressions => [];
+    IEnumerable<OrderExpressionInfo<Order>> ISpecification<Order>.OrderExpressions => [];
+    IEnumerable<IncludeExpressionInfo<Order>> ISpecification<Order>.IncludeExpressions => [];
+    IEnumerable<string> ISpecification<Order>.IncludeStrings => [];
+    IEnumerable<SearchExpressionInfo<Order>> ISpecification<Order>.SearchCriterias => [];
+    int ISpecification<Order>.Take => -1;
+    int ISpecification<Order>.Skip => -1;
+    Func<IEnumerable<Order>, IEnumerable<Order>>? ISpecification<Order>.PostProcessingAction => null;
+    IEnumerable<string> ISpecification<Order>.QueryTags => [];
+    bool ISpecification<Order>.AsTracking => false;
+    bool ISpecification<Order>.AsNoTracking => false;
+    bool ISpecification<Order>.AsSplitQuery => false;
+    bool ISpecification<Order>.AsNoTrackingWithIdentityResolution => false;
+    bool ISpecification<Order>.IgnoreQueryFilters => false;
+    bool ISpecification<Order>.IgnoreAutoIncludes => false;
+    IEnumerable<string> ISpecification<Order>.IgnoredQueryFilters => [];
+    bool ISpecification<Order>.IsDistinct => false;
+    IEnumerable<string> ISpecification<Order, string>.Evaluate(IEnumerable<Order> entities) => [];
+    IEnumerable<Order> ISpecification<Order>.Evaluate(IEnumerable<Order> entities) => [];
+    bool ISpecification<Order>.IsSatisfiedBy(Order entity) => true;
+    PagedResult<string> ISpecification<Order, string>.EvaluatePaged(IEnumerable<Order> entities, IPagingFilter filter) => throw new NotImplementedException();
+    PagedResult<string> ISpecification<Order, string>.EvaluatePaged(IEnumerable<Order> entities, IPagingFilter filter, PaginationSettings settings) => throw new NotImplementedException();
+    PagedResult<Order> ISpecification<Order>.EvaluatePaged(IEnumerable<Order> entities, IPagingFilter filter) => throw new NotImplementedException();
+    PagedResult<Order> ISpecification<Order>.EvaluatePaged(IEnumerable<Order> entities, IPagingFilter filter, PaginationSettings settings) => throw new NotImplementedException();
+}
+
+public class UnrelatedProductService
+{
+    public Task<int> CountAsync(ISpecification<Product> spec) => Task.FromResult(0);
+    public Task<Product?> FirstOrDefaultAsync(ISpecification<Product> spec) => Task.FromResult<Product?>(null);
+    public Task<PagedResult<Product>> PagedListAsync(ISpecification<Product> spec, IPagingFilter filter) => throw new NotImplementedException();
+    public Task<List<string>> ListAsync(ISpecification<Product, string> spec) => Task.FromResult(new List<string>());
+    public IEnumerable<string> Evaluate(IEnumerable<Product> items, ISpecification<Product, string> spec) => [];
+    public Task<int> DeleteRangeAsync(ISpecification<Product> spec) => Task.FromResult(0);
+    public Task<int> ExecuteDeleteAsync(ISpecification<Product> spec) => Task.FromResult(0);
+    public Task<int> ExecuteUpdateAsync(ISpecification<Product> spec) => Task.FromResult(0);
+}
+
 public static class QuietProbes
 {
     public static object InlineSelect()
@@ -151,5 +267,29 @@ public static class QuietProbes
         if (flag) reassigned = Specification.For<Product>(q => q.Where(p => p.Price > 0));
         await repository.PagedListAsync(reassigned, Filters.FirstPage); // PROBE quiet-reassigned-local: none
         _ = new CheapProducts().Evaluate(products);
+        _ = new QuietEntityReversedSelect().Evaluate(products); // PROBE quiet-evaluate-nongrouped-entity-post: none
+        _ = new QuietGroupedProjectionPost().Evaluate(products); // PROBE quiet-evaluate-grouped-proj-post: none
+        _ = ((ISpecification<Product>)new QuietGroupedProjectionPost()).Evaluate(products); // PROBE quiet-evaluate-upcast-entity: none
+        await repository.PagedListAsync(new CheapProducts().WithProjectionOf(new QuietEntityTakeProjection()), Filters.FirstPage); // PROBE quiet-with-projection-uncopied-take: none
+        await repository.ListAsync(new CheapProducts().WithProjectionOf(new QuietEntityReversedSelect()), CancellationToken.None); // PROBE quiet-with-projection-uncopied-entity-post: none
+        await repository.DeleteRangeAsync(new CheapProducts()); // PROBE quiet-bulk-entity-spec: none
+        await repository.DeleteRangeAsync(products); // PROBE quiet-bulk-entity-collection: none
+        await repository.ExecuteDeleteAsync(new CrossEntityProjectionSpec()); // PROBE quiet-bulk-cross-entity: none
+        ISpecification<Product> reassignedBulk = new ProjectionReversed();
+        if (flag) reassignedBulk = new CheapProducts();
+        await repository.ExecuteDeleteAsync(reassignedBulk); // PROBE quiet-bulk-reassigned-local: none
+
+        var service = new UnrelatedProductService();
+        var takeSpec = Specification.For<Product>(q => q.Take(5));
+        var postSpec = Specification.For<Product>(q => q.PostProcessingAction(x => x.Reverse()));
+        await service.PagedListAsync(takeSpec, Filters.FirstPage); // PROBE quiet-service-paged: none
+        await service.CountAsync(postSpec); // PROBE quiet-service-count: none
+        await service.FirstOrDefaultAsync(postSpec); // PROBE quiet-service-first: none
+        await service.ListAsync(new QuietEntityReversedSelect()); // PROBE quiet-service-list: none
+        _ = service.Evaluate(products, new QuietEntityReversedSelect()); // PROBE quiet-service-evaluate: none
+        await service.DeleteRangeAsync(new ProjectionReversed()); // PROBE quiet-service-delete-range: none
+        await service.ExecuteDeleteAsync(new ProjectionReversed()); // PROBE quiet-service-execute-delete: none
+        await service.ExecuteUpdateAsync(new ProjectionReversed()); // PROBE quiet-service-execute-update: none
+        await QuietSpecExtensions.CountAsync(service, postSpec); // PROBE quiet-custom-extension-count: none
     }
 }
