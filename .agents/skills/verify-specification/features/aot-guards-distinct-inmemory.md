@@ -4,7 +4,7 @@ Since #183, `OpenSpecification` caches projection-interface inspection per `(spe
 
 ## Sub-features
 
-- `trim-aot-analyzers`: `OpenSpecification` builds cleanly on `net10.0` and `net11.0` with `-p:IsTrimmable=true -p:IsAotCompatible=true -p:EnableTrimAnalyzer=true -p:EnableAotAnalyzer=true` (zero `IL2026`/`IL2070`/`IL2075`/`IL3050` warnings).
+- `trim-aot-publish`: `OpenSpecification` builds cleanly with `<IsTrimmable>true</IsTrimmable>` and `<IsAotCompatible>true</IsAotCompatible>` (with `IL2xxx`/`IL3xxx` treated as errors in `src/`), and `tests/aot-publish.sh` publishes and runs real NativeAOT (`PublishAot=true`) and trimmed JIT (`PublishTrimmed=true`, `SelfContained=true`, `TrimmerSingleWarn=false`) consumers on `net10.0` and `net11.0` with zero `IL*` warnings.
 - `distinct-cross-entity-and-hybrid`: `DistinctEvaluator` applies entity `Distinct()` for `CrossEntityCustomSpec` and `CrossEntityHybridSpec` evaluated as `ISpecification<Customer>`, and skips entity `Distinct()` for `HybridProjectionPostSpec` (deduplicating once post-projection), across both In-Memory and EF Core SQL Server.
 - `guards-parity`: `PostProcessingGuard` and `BulkSpecificationGuard` fail fast with `NotSupportedException` (0 SQL, 0 enumerations, 0 deletions) for named, upcast, custom, and hybrid projections/post-processing actions while allowing cross-entity specs on the non-projection entity.
 - `inmemory-grouped-count-any`: `InMemoryRepository<T>` grouped `CountAsync`, `AnyAsync`, and `PagedListAsync` match EF Core `RepositoryBase<T>` across non-distinct, distinct (including colliding projected values), single/multiple `Having`, all-filtered `Having`, ignored group `Skip`/`Take`, empty sources, selector non-invocation on non-distinct `CountAsync`/`AnyAsync`, and invalid grouped spec fail-fast, with zero `AsQueryable()` calls in `InMemorySpecificationEvaluator.cs`.
@@ -33,15 +33,14 @@ Preconditions:
 
   `verify build` ends `build: exit 0` with `warnings: 0`. `verify run` exits `0` and prints `aot-guards-distinct-inmemory: ALL PASS`.
 
-- **Trim and NativeAOT analyzer check (`net10.0` and `net11.0`):**
+- **Real NativeAOT + trimmed JIT publish-and-run check (`net10.0` and `net11.0`):**
 
   ```bash
-  dotnet build "$T/src/OpenSpecification/OpenSpecification.csproj" -c Release \
-    -p:IsTrimmable=true -p:IsAotCompatible=true -p:EnableTrimAnalyzer=true -p:EnableAotAnalyzer=true \
-    --no-incremental
+  verify warnings "$T/src/OpenSpecification/OpenSpecification.csproj"
+  .agents/skills/verify-specification/tests/aot-publish.sh --root "$T"
   ```
 
-  Exits `0` with zero `IL2026`, `IL2070`, `IL2075`, and `IL3050` warnings on both `net10.0` and `net11.0`.
+  `verify warnings` reports 0 warnings on `net10.0` and `net11.0` (`IsTrimmable` and `IsAotCompatible` are enabled in `OpenSpecification.csproj` since #186). `aot-publish.sh` publishes and executes real NativeAOT and trimmed JIT binaries on both `net10.0` and `net11.0` exercising `PostProcessingGuard`, `BulkSpecificationGuard`, `DistinctEvaluator`, `InMemorySpecificationEvaluator`/`InMemoryRepository<T>`, and `Describe()`, exiting `0` with zero `IL*` publish warnings.
 
 ## Gotchas
 
