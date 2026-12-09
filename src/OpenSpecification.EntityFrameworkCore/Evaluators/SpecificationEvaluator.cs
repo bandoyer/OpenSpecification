@@ -43,9 +43,20 @@ public class SpecificationEvaluator : ISpecificationEvaluator
     /// Initializes a new instance of the <see cref="SpecificationEvaluator"/> class with the specified evaluators.
     /// </summary>
     /// <param name="evaluators">The partial evaluators to apply when building EF Core queries.</param>
+    /// <exception cref="ArgumentNullException">If <paramref name="evaluators"/> is <see langword="null"/> or contains a <see langword="null"/> element.</exception>
     public SpecificationEvaluator(IEnumerable<IEvaluator> evaluators)
     {
-        Evaluators = evaluators.ToList();
+        ArgumentNullException.ThrowIfNull(evaluators);
+        var list = evaluators.ToList();
+        for (var i = 0; i < list.Count; i++)
+        {
+            if (list[i] is null)
+            {
+                throw new ArgumentNullException(nameof(evaluators), "The evaluators collection cannot contain null elements.");
+            }
+        }
+
+        Evaluators = list;
     }
 
     /// <inheritdoc/>
