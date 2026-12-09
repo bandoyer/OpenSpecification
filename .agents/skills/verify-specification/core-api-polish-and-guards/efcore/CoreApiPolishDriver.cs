@@ -137,7 +137,7 @@ async Task VerifyIncludeEvaluatorInstanceAsync()
     var prop = typeof(IncludeEvaluator).GetProperty(nameof(IncludeEvaluator.Instance), BindingFlags.Public | BindingFlags.Static);
     var field = typeof(IncludeEvaluator).GetField(nameof(IncludeEvaluator.Instance), BindingFlags.Public | BindingFlags.Static);
     Check("include-evaluator-instance-property",
-        prop is not null && prop.CanRead && !prop.CanWrite && field is null && IncludeEvaluator.Instance is not null,
+        prop is not null && prop.CanRead && !prop.CanWrite && field is null && prop.GetValue(null) is IncludeEvaluator,
         $"prop={prop is not null}, canRead={prop?.CanRead}, canWrite={prop?.CanWrite}, field={field is not null}");
 
     await using var db = new PolishDbContext(options);
@@ -199,7 +199,7 @@ void VerifySpecificationItemsLookup()
 
     // Concurrent reads on a shared empty spec never allocate or throw.
     var sharedEmpty = new Specification<Customer>();
-    Parallel.For(0, 64, _ =>
+    Parallel.For(0, 64, _i =>
     {
         if (sharedEmpty.HasItems || sharedEmpty.TryGetItem("k", out _))
         {
@@ -263,9 +263,9 @@ async Task VerifyInMemoryRepositoryParityAsync()
     var filter = new PagingFilter { Page = 1, PageSize = 10 };
 
     var evalCount = 0;
-    bool CountEval() { evalCount++; return true; }
-    var entitySpec = Specification.For<Customer>(q => q.Where(c => CountEval() && c.Id > 0));
-    var projSpec = Specification.For<Customer, string>(q => q.Where(c => CountEval() && c.Id > 0).Select(c => c.Name));
+    Func<bool> countEval = () => { evalCount++; return true; };
+    var entitySpec = Specification.For<Customer>(q => q.Where(c => countEval() && c.Id > 0));
+    var projSpec = Specification.For<Customer, string>(q => q.Where(c => countEval() && c.Id > 0).Select(c => c.Name));
 
     await CheckThrowsAsync<OperationCanceledException>("inmem-cancel-getbyid", () => repo.GetByIdAsync(1, canceled));
     await CheckThrowsAsync<OperationCanceledException>("inmem-cancel-first-entity", () => repo.FirstOrDefaultAsync(entitySpec, canceled));
