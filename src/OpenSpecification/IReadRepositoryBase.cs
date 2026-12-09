@@ -43,7 +43,7 @@ public interface IReadRepositoryBase<T> where T : class
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>
     /// A task that represents the asynchronous operation.
-    /// The task result contains the <typeparamref name="TResult" />, or <see langword="null"/>.
+    /// The task result contains the <typeparamref name="TResult" />, or the default value.
     /// </returns>
     /// <remarks>It reads the first row in the specification's order, so give it an <c>OrderBy</c> when several rows can match.</remarks>
     /// <exception cref="NotSupportedException">If <paramref name="specification"/> defines an entity-level or projection-level <c>PostProcessingAction</c>, before any query runs: only <c>ListAsync</c>, the <c>DbSet</c> extensions <c>ToListAsync</c> and <c>ToEnumerableAsync</c>, and <c>Evaluate</c> apply one (analyzer rule OSPEC004).</exception>
@@ -69,7 +69,7 @@ public interface IReadRepositoryBase<T> where T : class
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>
     /// A task that represents the asynchronous operation.
-    /// The task result contains the <typeparamref name="TResult" />, or <see langword="null"/>.
+    /// The task result contains the <typeparamref name="TResult" />, or the default value.
     /// </returns>
     /// <exception cref="InvalidOperationException">If more than one row matches.</exception>
     /// <exception cref="NotSupportedException">If <paramref name="specification"/> defines an entity-level or projection-level <c>PostProcessingAction</c>, before any query runs: only <c>ListAsync</c>, the <c>DbSet</c> extensions <c>ToListAsync</c> and <c>ToEnumerableAsync</c>, and <c>Evaluate</c> apply one (analyzer rule OSPEC004).</exception>

@@ -7,15 +7,30 @@ namespace OpenSpecification.EntityFrameworkCore;
 /// <inheritdoc/>
 public abstract class RepositoryBase<[DynamicallyAccessedMembers(EfCoreTrimAnnotations.EntityMemberTypes)] T> : IRepositoryBase<T>, IUnitOfWork where T : class
 {
+    /// <summary>
+    /// Gets or sets the <see cref="Microsoft.EntityFrameworkCore.DbContext"/> backing this repository.
+    /// </summary>
     protected DbContext DbContext { get; set; }
+
+    /// <summary>
+    /// Gets or sets the <see cref="ISpecificationEvaluator"/> used to translate specifications into EF Core queries.
+    /// </summary>
     protected ISpecificationEvaluator SpecificationEvaluator { get; set; }
 
+    /// <summary>
+    /// Initializes a new instance of the <see cref="RepositoryBase{T}"/> class using <see cref="SpecificationEvaluator.Default"/>.
+    /// </summary>
+    /// <param name="dbContext">The EF Core <see cref="Microsoft.EntityFrameworkCore.DbContext"/>.</param>
     public RepositoryBase(DbContext dbContext)
         : this(dbContext, EntityFrameworkCore.SpecificationEvaluator.Default)
     {
     }
 
-    /// <inheritdoc/>
+    /// <summary>
+    /// Initializes a new instance of the <see cref="RepositoryBase{T}"/> class with a custom <see cref="ISpecificationEvaluator"/>.
+    /// </summary>
+    /// <param name="dbContext">The EF Core <see cref="Microsoft.EntityFrameworkCore.DbContext"/>.</param>
+    /// <param name="specificationEvaluator">The specification evaluator used to build EF Core queries.</param>
     public RepositoryBase(DbContext dbContext, ISpecificationEvaluator specificationEvaluator)
     {
         DbContext = dbContext;

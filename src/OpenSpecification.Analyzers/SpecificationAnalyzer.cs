@@ -14,6 +14,9 @@ namespace OpenSpecification.Analyzers;
 // Reports the specifications that compile but fail at their first query. It reads only what always runs: unconditional
 // builder calls in a specification subclass's constructors or in a Specification.For lambda. A call with a bool
 // condition, a call under an if or a loop, a helper method, or a builder handed to other code never makes a rule fire.
+/// <summary>
+/// Roslyn diagnostic analyzer that reports OpenSpecification misuse at build time (<c>OSPEC001</c> to <c>OSPEC006</c>).
+/// </summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
 {
@@ -31,6 +34,7 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
 
     private static readonly HashSet<string> SelectorMethods = ["Select", "SelectMany"];
 
+    /// <inheritdoc/>
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics { get; } =
     [
         Descriptors.MissingSelector,
@@ -41,6 +45,7 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
         Descriptors.ConcurrentSelectors,
     ];
 
+    /// <inheritdoc/>
     public override void Initialize(AnalysisContext context)
     {
         context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);

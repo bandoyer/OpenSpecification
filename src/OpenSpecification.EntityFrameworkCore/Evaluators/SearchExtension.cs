@@ -3,6 +3,9 @@ using System.Reflection;
 
 namespace OpenSpecification.EntityFrameworkCore;
 
+/// <summary>
+/// Extension methods that translate <see cref="SearchExpressionInfo{T}"/> criteria into parameterized EF Core <c>EF.Functions.Like</c> predicates.
+/// </summary>
 public static class SearchExtension
 {
     // We'll name the property Format just so we match the produced SQL query parameter name (in case of interpolated strings).
@@ -18,6 +21,13 @@ public static class SearchExtension
     private static MemberExpression StringAsExpression(string value)
         => Expression.Property(Expression.Constant(new StringVar(value)), _stringFormatProperty);
 
+    /// <summary>
+    /// Applies a single SQL <c>LIKE</c> filter to <paramref name="source"/>.
+    /// </summary>
+    /// <typeparam name="T">The type of the entity.</typeparam>
+    /// <param name="source">The queryable source.</param>
+    /// <param name="searchExpression">The search expression describing the selector and <c>LIKE</c> pattern.</param>
+    /// <returns>The filtered query.</returns>
     public static IQueryable<T> ApplySingleLike<T>(this IQueryable<T> source, SearchExpressionInfo<T> searchExpression)
     {
         Debug.Assert(_likeMethodInfo is not null);
@@ -36,6 +46,13 @@ public static class SearchExtension
         return source.Where(Expression.Lambda<Func<T, bool>>(likeExpr, param));
     }
 
+    /// <summary>
+    /// Combines all <paramref name="searchExpressions"/> with logical OR and applies the resulting SQL <c>LIKE</c> predicate to <paramref name="source"/>.
+    /// </summary>
+    /// <typeparam name="T">The type of the entity.</typeparam>
+    /// <param name="source">The queryable source.</param>
+    /// <param name="searchExpressions">The search expressions belonging to one OR group.</param>
+    /// <returns>The filtered query, or <paramref name="source"/> unchanged if <paramref name="searchExpressions"/> is empty.</returns>
     [System.Runtime.CompilerServices.OverloadResolutionPriority(1)]
     public static IQueryable<T> ApplyLikesAsOrGroup<T>(this IQueryable<T> source, ReadOnlySpan<SearchExpressionInfo<T>> searchExpressions)
     {
@@ -55,6 +72,13 @@ public static class SearchExtension
             : source.Where(Expression.Lambda<Func<T, bool>>(combinedExpr, mainParam));
     }
 
+    /// <summary>
+    /// Combines all <paramref name="searchExpressions"/> with logical OR and applies the resulting SQL <c>LIKE</c> predicate to <paramref name="source"/>.
+    /// </summary>
+    /// <typeparam name="T">The type of the entity.</typeparam>
+    /// <param name="source">The queryable source.</param>
+    /// <param name="searchExpressions">The search expressions belonging to one OR group.</param>
+    /// <returns>The filtered query, or <paramref name="source"/> unchanged if <paramref name="searchExpressions"/> is empty.</returns>
     public static IQueryable<T> ApplyLikesAsOrGroup<T>(this IQueryable<T> source, IEnumerable<SearchExpressionInfo<T>> searchExpressions)
     {
         Debug.Assert(_likeMethodInfo is not null);
@@ -113,17 +137,26 @@ public static class SearchExtension
     }
 }
 
+/// <summary>
+/// An <see cref="ExpressionVisitor"/> that substitutes one <see cref="ParameterExpression"/> with another <see cref="Expression"/>.
+/// </summary>
 public sealed class ParameterReplacerVisitor : ExpressionVisitor
 {
     private ParameterExpression _oldParameter;
     private Expression _newExpression;
 
+    /// <summary>
+    /// Initializes a new instance of the <see cref="ParameterReplacerVisitor"/> class.
+    /// </summary>
+    /// <param name="oldParameter">The parameter expression to replace.</param>
+    /// <param name="newExpression">The replacement expression.</param>
     public ParameterReplacerVisitor(ParameterExpression oldParameter, Expression newExpression) =>
         (_oldParameter, _newExpression) = (oldParameter, newExpression);
 
     internal void Update(ParameterExpression oldParameter, Expression newExpression) =>
         (_oldParameter, _newExpression) = (oldParameter, newExpression);
 
+    /// <inheritdoc/>
     protected override Expression VisitParameter(ParameterExpression node) =>
         node == _oldParameter ? _newExpression : node;
 }

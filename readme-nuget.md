@@ -1,7 +1,7 @@
 A .NET library for building query specifications: reusable, testable query objects for EF Core and in-memory collections. OpenSpecification continues Ardalis.Specification under the MIT license.
 
-- `OpenSpecification`: specifications, the `Query` builder, repository interfaces, in-memory evaluation, `InMemoryRepository<T>` for tests, and build-time analyzers (OSPEC001 to OSPEC006).
-- `OpenSpecification.EntityFrameworkCore`: `RepositoryBase<T>`, `ContextFactoryRepositoryBase<TEntity, TContext>` and `DbSet` extensions.
+- `OpenSpecification`: specifications, the `Query` builder, repository interfaces, in-memory evaluation, `InMemoryRepository<T>` for tests, and build-time analyzers (OSPEC001 to OSPEC006). Trim- and NativeAOT-compatible (`IsTrimmable`, `IsAotCompatible`).
+- `OpenSpecification.EntityFrameworkCore`: `RepositoryBase<T>`, `ContextFactoryRepositoryBase<TEntity, TContext>` and `DbSet` extensions. Trim-compatible (`IsTrimmable`).
 - Targets `net10.0` (EF Core 10) and `net11.0` (EF Core 11). EF6 and older frameworks stay on 10.x.
 - Install with `dotnet add package OpenSpecification.EntityFrameworkCore` (it brings `OpenSpecification`). Namespaces: `OpenSpecification`, `OpenSpecification.EntityFrameworkCore`, `OpenSpecification.Paging`, `OpenSpecification.Testing`.
 
@@ -37,9 +37,9 @@ public class CustomerNamesSpec : Specification<Customer, CustomerDto>
 }
 ```
 
-Group with `Query.GroupBy(c => c.City).Having(g => g.Count() > 1).Select(g => new CityCount(g.Key, g.Count()))` in a `Specification<Customer, CityCount>`. Inline, for a query used once: `Specification.For<Customer>(q => q.Where(c => c.Age >= 18))`. Reuse another specification's `Where`/`Search` with `Query.ApplyCriteria(spec)`. `spec.Describe()` prints a one-line summary of its clauses.
+Group with `Query.GroupBy(c => c.City).Having(g => g.Count() > 1).Select(g => new CityCount(g.Key, g.Count()))` in a `Specification<Customer, CityCount>`. Inline, for a query used once: `Specification.For<Customer>(q => q.Where(c => c.Age >= 18))`. Reuse another specification's `Where`/`Search` with `Query.ApplyCriteria(spec)`. `spec.Describe()` prints a one-line summary of its clauses on any `ISpecification<T>`. Custom evaluators can read `Specification<T>.HasItems` / `TryGetItem` without allocating `Items`.
 
-After `Select`/`SelectMany`, `Distinct()` and `OrderBy` then run on the projected values; `Skip`/`Take` run after the projection when one of them is set, and otherwise on the entities before it (so `SelectMany(...).Take(2)` alone takes two entities and returns all their rows). EF Core can't translate an `OrderBy` on a positional record's member after `Select`; order the entities first, as above, or project to a scalar or a member-initialized DTO.
+After `Select`/`SelectMany`, `Distinct()`, `OrderBy`, and `Skip`/`Take` always run on the projected values (so `SelectMany(...).Take(2)` returns at most two flattened rows; place `Take(2)` before `SelectMany(...)` to take two entities first, and don't combine pre- and post-projection `Skip`/`Take`). Negative active `Skip`/`Take` values throw `ArgumentOutOfRangeException`. EF Core can't translate an `OrderBy` on a positional record's member after `Select`; order the entities first, as above, or project to a scalar or a member-initialized DTO.
 
 ## Run it
 
@@ -70,7 +70,7 @@ var page = await repository.PagedListAsync(new ActiveCustomersSpec(), new Paging
 // page.Items, page.Pagination.TotalItems, TotalPages, HasNext ...
 ```
 
-The `IPagingFilter` sets the page, so a paged specification has no `Skip` or `Take` (it throws `ArgumentException`). Also `ToPagedListAsync` on a `DbSet` and `EvaluatePaged` in memory.
+The `IPagingFilter` sets the page, so a paged specification has no `Skip > 0` or `Take >= 0` (`Skip(0)` is accepted; otherwise it throws `ArgumentException`). Also `ToPagedListAsync` on a `DbSet` and `EvaluatePaged` in memory.
 
 ## Test without a mock
 

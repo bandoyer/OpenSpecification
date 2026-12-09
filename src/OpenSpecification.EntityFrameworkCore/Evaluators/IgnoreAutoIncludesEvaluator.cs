@@ -6,11 +6,17 @@
 public class IgnoreAutoIncludesEvaluator : IEvaluator
 {
     private IgnoreAutoIncludesEvaluator() { }
+
+    /// <summary>
+    /// Gets the singleton instance of <see cref="IgnoreAutoIncludesEvaluator"/>.
+    /// </summary>
     public static IgnoreAutoIncludesEvaluator Instance { get; } = new IgnoreAutoIncludesEvaluator();
 
+    /// <inheritdoc/>
     public bool AppliesTo(SpecificationEvaluationStage stage)
         => stage is SpecificationEvaluationStage.Full or SpecificationEvaluationStage.CriteriaOnly or SpecificationEvaluationStage.ProjectionInput;
 
+    /// <inheritdoc/>
     public IQueryable<T> GetQuery<T>(IQueryable<T> query, ISpecification<T> specification) where T : class
     {
         if (specification.IgnoreAutoIncludes)

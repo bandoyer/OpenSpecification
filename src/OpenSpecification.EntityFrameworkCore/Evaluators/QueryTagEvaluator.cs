@@ -1,13 +1,22 @@
 ﻿namespace OpenSpecification.EntityFrameworkCore;
 
+/// <summary>
+/// Applies EF Core's <c>TagWith</c> query tags from <see cref="ISpecification{T}.QueryTags"/> to a query.
+/// </summary>
 public class QueryTagEvaluator : IEvaluator
 {
     private QueryTagEvaluator() { }
+
+    /// <summary>
+    /// Gets the singleton instance of <see cref="QueryTagEvaluator"/>.
+    /// </summary>
     public static QueryTagEvaluator Instance { get; } = new QueryTagEvaluator();
 
+    /// <inheritdoc/>
     public bool AppliesTo(SpecificationEvaluationStage stage)
         => stage is SpecificationEvaluationStage.Full or SpecificationEvaluationStage.CriteriaOnly or SpecificationEvaluationStage.ProjectionInput;
 
+    /// <inheritdoc/>
     public IQueryable<T> GetQuery<T>(IQueryable<T> query, ISpecification<T> specification) where T : class
     {
         if (Specification<T>.TryGetOwnQueryTags(specification, out var ownTags, out var fallbackTags))

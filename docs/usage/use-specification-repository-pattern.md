@@ -14,8 +14,8 @@ Let's assume we have the following entity.
 ```csharp
 public class Hero
 {
-    public string Name { get; set; }
-    public string SuperPower { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public string SuperPower { get; set; } = string.Empty;
     public bool IsAlive { get; set; }
     public bool IsAvenger { get; set; }
 }
@@ -24,10 +24,9 @@ public class Hero
 We can implement a repository for Hero as follows. Instead of having multiple methods (e.g. GetAllAliveHeroes, GetAllAvengerHeroes, etc.), we may have a single method that accepts a specification as a parameter.
 
 ```csharp
-
 public interface IHeroRepository
 {
-    List<Hero> ListHeroes(Specifcation<Hero> specification);
+    List<Hero> ListHeroes(ISpecification<Hero> spec);
 }
 
 public class HeroRepository : IHeroRepository
@@ -54,7 +53,7 @@ public class AliveHeroSpec : Specification<Hero>
 {
     public AliveHeroSpec()
     {
-        Query.Where(h => h.IsAlive == true);
+        Query.Where(h => h.IsAlive);
     }
 }
 
@@ -62,12 +61,12 @@ public class AliveAvengerHeroSpec : Specification<Hero>
 {
     public AliveAvengerHeroSpec()
     {
-        Query.Where(h => h.IsAlive == true && x.IsAvenger == true);
+        Query.Where(h => h.IsAlive && h.IsAvenger);
     }
 }
 ```
 
-```
+```csharp
 var aliveHeroes = _repository.ListHeroes(new AliveHeroSpec());
 var aliveAvengerHeroes = _repository.ListHeroes(new AliveAvengerHeroSpec());
 ```

@@ -13,7 +13,11 @@ public class QueryTagEvaluator : IEvaluator
 
     public IQueryable<T> GetQuery<T>(IQueryable<T> query, ISpecification<T> specification) where T : class
     {
-        if (specification.Items.TryGetValue("TagWith", out var value) && value is string tag)
+        var hasTag = specification is Specification<T> concrete
+            ? concrete.TryGetItem("TagWith", out var value)
+            : specification.Items.TryGetValue("TagWith", out value);
+
+        if (hasTag && value is string tag)
         {
             query = query.TagWith(tag);
         }

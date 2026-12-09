@@ -8,7 +8,7 @@ parent: Features
 
 # WithProjectionOf Feature
 
-The `WithProjectionOf` extension method allows you to create a new specification by reusing an existing specification's filtering, ordering, and other query logic, but apply a projection from a different specification (a `Select`, `SelectMany`, or `GroupBy` projection, along with its `PostProcessingAction` and `Distinct` setting). It returns a new combined specification while the input specifications remain unchanged. 
+The `WithProjectionOf` extension method allows you to create a new specification by reusing an existing specification's filtering, ordering, and other query logic, while applying a projection from a different specification (a `Select`, `SelectMany`, or `GroupBy` projection, along with its `PostProcessingAction`, `Distinct` setting, post-projection ordering, and post-projection `Skip`/`Take`). It returns a new combined specification while the input specifications remain unchanged, and throws `ArgumentNullException` if either `source` or `projectionSpec` is `null`.
 
 This is useful in various scenarios:
 - You want to project to a different shapes of data (DTOs, VMs, etc.) from the same base query logic, without duplicating the logic.
@@ -148,9 +148,10 @@ var newSpec2 = customerSpec2.WithProjectionOf(customerDtoSpec);
 `source.WithProjectionOf(projectionSpec)` copies the following projection state from `projectionSpec` onto a clone of `source`:
 
 - `Selector` and `SelectorMany`
-- `PostProcessingAction`
+- Projection-level `PostProcessingAction` (note: any entity-level `PostProcessingAction` on `source` is still cloned onto the combined specification; see fail-fast notes below)
 - `IsDistinct` (replaces `source`'s `IsDistinct`: entity `Distinct()` on `source` runs before projection, and kept on the combined projection specification it would deduplicate projected values instead; see [Composition with `WithProjectionOf`](./distinct.md#composition-with-withprojectionof))
 - Post-projection ordering steps (post-projection `OrderBy`/`ThenBy` on `Select`/`SelectMany` or grouped post-select `OrderBy`/`ThenBy`, cloned without mutation leakage)
+- Post-projection `Skip`/`Take` (`ResultSkip`/`ResultTake` set after `Select`/`SelectMany` on `projectionSpec`)
 - `GroupBy` plan (cloned, including key selector, `Having`, group `OrderBy`/`ThenBy`, group `Skip`/`Take`, and grouped `Select`)
 
 Because the `GroupBy` plan, post-projection ordering steps, and criteria collections are cloned, mutating either original specification afterwards does not affect the combined specification:
@@ -165,8 +166,10 @@ var summaries = await repository.ListAsync(combined);
 
 Watch out for fail-fast rules when combining specifications:
 
-- If `projectionSpec` uses `Distinct()` or active post-projection `OrderBy` (on `Select` or `SelectMany`) and `source` defines an active entity `OrderBy`, evaluating the combined specification throws `NotSupportedException`.
-- If `projectionSpec` uses `GroupBy(...)` and `source` defines an active entity `OrderBy`, `Skip`, or `Take`, evaluating the combined specification throws `NotSupportedException`.
+- **Entity-level `PostProcessingAction` on `source`**: `WithProjectionOf` clones `source`'s entity-level `PostProcessingAction` onto the combined projection specification. Evaluating that combined specification through `ListAsync<TResult>`, `ToListAsync<TSource, TResult>`, `ToEnumerableAsync<TSource, TResult>`, or in-memory `GroupBy` `Evaluate<T, TResult>` (as well as non-list paths) throws `NotSupportedException`. See [PostProcessingAction](./postprocessingaction.md#unsupported-paths-fail-fast-with-notsupportedexception).
+- **Entity `OrderBy` with `Distinct()` or post-projection `OrderBy`**: If `projectionSpec` uses `Distinct()` or active post-projection `OrderBy` (on `Select` or `SelectMany`) and `source` defines an active entity `OrderBy`, evaluating the combined specification throws `NotSupportedException`.
+- **Entity `Skip`/`Take` with post-projection stages**: If `source` defines an active entity `Skip` or `Take` and `projectionSpec` uses `Distinct()`, active post-projection `OrderBy`, or post-projection `Skip`/`Take` (`ResultSkip`/`ResultTake`), evaluating the combined specification throws `NotSupportedException`. See [Skip](./skip.md#projections-and-groupby) and [Take](./take.md#projections-and-groupby).
+- **`GroupBy` with entity `OrderBy`, `Skip`, or `Take`**: If `projectionSpec` uses `GroupBy(...)` and `source` defines an active entity `OrderBy`, `Skip`, or `Take`, evaluating the combined specification throws `NotSupportedException`. See [GroupBy](./groupby.md#fail-fast-rules-and-exceptions).
 
 ---
 
