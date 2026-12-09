@@ -285,7 +285,16 @@ public class ContextFactoryRepository_ContractTests(TestFactory factory) : Integ
 
         await act.Should().ThrowAsync<OperationCanceledException>();
         asyncFactory.SyncCallCount.Should().Be(0);
-        if (method == "DeleteRangeAsync(spec)")
+        var isWriteMethod = method is "AddAsync"
+            or "AddRangeAsync"
+            or "UpdateAsync"
+            or "UpdateRangeAsync"
+            or "DeleteAsync"
+            or "DeleteRangeAsync(entities)"
+            or "DeleteRangeAsync(spec)"
+            or "ExecuteUpdateAsync"
+            or "ExecuteDeleteAsync";
+        if (isWriteMethod)
         {
             asyncFactory.AsyncCallCount.Should().Be(0);
         }

@@ -18,4 +18,16 @@ public class ParameterReplacerVisitorTests
 
         result.ToString().Should().Be(expected.ToString());
     }
+
+    [Fact]
+    public void Constructor_ThrowsArgumentNullException_GivenNullArguments()
+    {
+        var oldParameter = Expression.Parameter(typeof(int), "x");
+        var newExpression = Expression.Parameter(typeof(int), "y");
+
+        FluentActions.Invoking(() => new ParameterReplacerVisitor(null!, newExpression))
+            .Should().Throw<ArgumentNullException>().WithParameterName("oldParameter");
+        FluentActions.Invoking(() => new ParameterReplacerVisitor(oldParameter, null!))
+            .Should().Throw<ArgumentNullException>().WithParameterName("newExpression");
+    }
 }

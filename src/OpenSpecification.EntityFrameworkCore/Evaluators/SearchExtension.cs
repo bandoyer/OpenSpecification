@@ -28,8 +28,11 @@ public static class SearchExtension
     /// <param name="source">The queryable source.</param>
     /// <param name="searchExpression">The search expression describing the selector and <c>LIKE</c> pattern.</param>
     /// <returns>The filtered query.</returns>
+    /// <exception cref="ArgumentNullException">If <paramref name="source"/> or <paramref name="searchExpression"/> is <see langword="null"/>.</exception>
     public static IQueryable<T> ApplySingleLike<T>(this IQueryable<T> source, SearchExpressionInfo<T> searchExpression)
     {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(searchExpression);
         Debug.Assert(_likeMethodInfo is not null);
 
         var param = searchExpression.Selector.Parameters[0];
@@ -53,9 +56,11 @@ public static class SearchExtension
     /// <param name="source">The queryable source.</param>
     /// <param name="searchExpressions">The search expressions belonging to one OR group.</param>
     /// <returns>The filtered query, or <paramref name="source"/> unchanged if <paramref name="searchExpressions"/> is empty.</returns>
+    /// <exception cref="ArgumentNullException">If <paramref name="source"/> is <see langword="null"/> or <paramref name="searchExpressions"/> contains a <see langword="null"/> element.</exception>
     [System.Runtime.CompilerServices.OverloadResolutionPriority(1)]
     public static IQueryable<T> ApplyLikesAsOrGroup<T>(this IQueryable<T> source, ReadOnlySpan<SearchExpressionInfo<T>> searchExpressions)
     {
+        ArgumentNullException.ThrowIfNull(source);
         Debug.Assert(_likeMethodInfo is not null);
 
         Expression? combinedExpr = null;
@@ -64,6 +69,11 @@ public static class SearchExtension
 
         foreach (var searchExpression in searchExpressions)
         {
+            if (searchExpression is null)
+            {
+                throw new ArgumentNullException(nameof(searchExpressions), "The search expressions collection cannot contain null elements.");
+            }
+
             ApplyLikeAsOrGroup(ref combinedExpr, ref mainParam, ref visitor, searchExpression);
         }
 
@@ -79,8 +89,11 @@ public static class SearchExtension
     /// <param name="source">The queryable source.</param>
     /// <param name="searchExpressions">The search expressions belonging to one OR group.</param>
     /// <returns>The filtered query, or <paramref name="source"/> unchanged if <paramref name="searchExpressions"/> is empty.</returns>
+    /// <exception cref="ArgumentNullException">If <paramref name="source"/> or <paramref name="searchExpressions"/> is <see langword="null"/>, or <paramref name="searchExpressions"/> contains a <see langword="null"/> element.</exception>
     public static IQueryable<T> ApplyLikesAsOrGroup<T>(this IQueryable<T> source, IEnumerable<SearchExpressionInfo<T>> searchExpressions)
     {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(searchExpressions);
         Debug.Assert(_likeMethodInfo is not null);
 
         Expression? combinedExpr = null;
@@ -89,6 +102,11 @@ public static class SearchExtension
 
         foreach (var searchExpression in searchExpressions)
         {
+            if (searchExpression is null)
+            {
+                throw new ArgumentNullException(nameof(searchExpressions), "The search expressions collection cannot contain null elements.");
+            }
+
             ApplyLikeAsOrGroup(ref combinedExpr, ref mainParam, ref visitor, searchExpression);
         }
 
@@ -150,8 +168,13 @@ public sealed class ParameterReplacerVisitor : ExpressionVisitor
     /// </summary>
     /// <param name="oldParameter">The parameter expression to replace.</param>
     /// <param name="newExpression">The replacement expression.</param>
-    public ParameterReplacerVisitor(ParameterExpression oldParameter, Expression newExpression) =>
+    /// <exception cref="ArgumentNullException">If <paramref name="oldParameter"/> or <paramref name="newExpression"/> is <see langword="null"/>.</exception>
+    public ParameterReplacerVisitor(ParameterExpression oldParameter, Expression newExpression)
+    {
+        ArgumentNullException.ThrowIfNull(oldParameter);
+        ArgumentNullException.ThrowIfNull(newExpression);
         (_oldParameter, _newExpression) = (oldParameter, newExpression);
+    }
 
     internal void Update(ParameterExpression oldParameter, Expression newExpression) =>
         (_oldParameter, _newExpression) = (oldParameter, newExpression);

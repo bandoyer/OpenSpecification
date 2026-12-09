@@ -378,14 +378,14 @@ try
 
         var orphanRefSpec = new SingleOrphanThenIncludeSpec(
             IncludeExpressionInfo<IncStore>.ThenInclude((IncCompany c) => c.Country));
-        var orphanRefThrew = await ThrowsInvalidCastAsync(() => repo.ListAsync(orphanRefSpec));
+        var orphanRefThrew = await ThrowsInvalidCastAsync(() => repo.ListAsync(orphanRefSpec), nameof(SingleOrphanThenIncludeSpec));
 
         var orphanEnumSpec = new SingleOrphanThenIncludeSpec(
             IncludeExpressionInfo<IncStore>.ThenIncludeAfterEnumerable((IncProduct p) => p.Tags));
-        var orphanEnumThrew = await ThrowsInvalidCastAsync(() => repo.ListAsync(orphanEnumSpec));
+        var orphanEnumThrew = await ThrowsInvalidCastAsync(() => repo.ListAsync(orphanEnumSpec), nameof(SingleOrphanThenIncludeSpec));
 
         var mismatchSpec = new CustomMismatchedChainSpec();
-        var mismatchThrew = await ThrowsInvalidCastAsync(() => repo.ListAsync(mismatchSpec));
+        var mismatchThrew = await ThrowsInvalidCastAsync(() => repo.ListAsync(mismatchSpec), nameof(CustomMismatchedChainSpec));
 
         var sqlDelta = sqlCounter.Count - beforeSql;
 
@@ -428,16 +428,17 @@ static bool ThrowsArgNull(string expectedParam, Action action)
     }
 }
 
-static async Task<bool> ThrowsInvalidCastAsync(Func<Task> action)
+static async Task<bool> ThrowsInvalidCastAsync(Func<Task> action, string expectedSpecName)
 {
     try
     {
         await action();
         return false;
     }
-    catch (InvalidCastException)
+    catch (InvalidCastException ex)
     {
-        return true;
+        return ex.GetType() == typeof(InvalidCastException)
+            && ex.Message.Contains($"Specification '{expectedSpecName}'", StringComparison.Ordinal);
     }
 }
 

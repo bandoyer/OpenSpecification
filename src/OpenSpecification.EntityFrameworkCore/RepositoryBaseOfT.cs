@@ -21,6 +21,7 @@ public abstract class RepositoryBase<[DynamicallyAccessedMembers(EfCoreTrimAnnot
     /// Initializes a new instance of the <see cref="RepositoryBase{T}"/> class using <see cref="SpecificationEvaluator.Default"/>.
     /// </summary>
     /// <param name="dbContext">The EF Core <see cref="Microsoft.EntityFrameworkCore.DbContext"/>.</param>
+    /// <exception cref="ArgumentNullException">If <paramref name="dbContext"/> is <see langword="null"/>.</exception>
     public RepositoryBase(DbContext dbContext)
         : this(dbContext, EntityFrameworkCore.SpecificationEvaluator.Default)
     {
@@ -31,8 +32,11 @@ public abstract class RepositoryBase<[DynamicallyAccessedMembers(EfCoreTrimAnnot
     /// </summary>
     /// <param name="dbContext">The EF Core <see cref="Microsoft.EntityFrameworkCore.DbContext"/>.</param>
     /// <param name="specificationEvaluator">The specification evaluator used to build EF Core queries.</param>
+    /// <exception cref="ArgumentNullException">If <paramref name="dbContext"/> or <paramref name="specificationEvaluator"/> is <see langword="null"/>.</exception>
     public RepositoryBase(DbContext dbContext, ISpecificationEvaluator specificationEvaluator)
     {
+        ArgumentNullException.ThrowIfNull(dbContext);
+        ArgumentNullException.ThrowIfNull(specificationEvaluator);
         DbContext = dbContext;
         SpecificationEvaluator = specificationEvaluator;
     }
@@ -40,6 +44,8 @@ public abstract class RepositoryBase<[DynamicallyAccessedMembers(EfCoreTrimAnnot
     /// <inheritdoc/>
     public virtual async Task<T> AddAsync(T entity, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(entity);
+        cancellationToken.ThrowIfCancellationRequested();
         DbContext.Set<T>().Add(entity);
 
         if (AutoSaveChanges)
@@ -53,17 +59,17 @@ public abstract class RepositoryBase<[DynamicallyAccessedMembers(EfCoreTrimAnnot
     /// <inheritdoc/>
     public virtual async Task<IEnumerable<T>> AddRangeAsync(IEnumerable<T> entities, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(entities);
-        var materialized = entities as ICollection<T> ?? entities.ToList();
+        var validated = EntityUpdateHelper.ValidateEntityRange(entities, out _);
+        cancellationToken.ThrowIfCancellationRequested();
 
-        DbContext.Set<T>().AddRange(materialized);
+        DbContext.Set<T>().AddRange(validated);
 
         if (AutoSaveChanges)
         {
             await SaveChangesAsync(cancellationToken);
         }
 
-        return materialized;
+        return validated;
     }
 
     /// <summary>
@@ -89,6 +95,8 @@ public abstract class RepositoryBase<[DynamicallyAccessedMembers(EfCoreTrimAnnot
     /// <exception cref="ArgumentNullException">If <paramref name="entity"/> is <see langword="null"/>.</exception>
     public virtual async Task<int> UpdateAsync(T entity, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(entity);
+        cancellationToken.ThrowIfCancellationRequested();
         EntityUpdateHelper.StageUpdate(DbContext, entity);
 
         return AutoSaveChanges
@@ -118,6 +126,7 @@ public abstract class RepositoryBase<[DynamicallyAccessedMembers(EfCoreTrimAnnot
     public virtual async Task<int> UpdateRangeAsync(IEnumerable<T> entities, CancellationToken cancellationToken = default)
     {
         var validated = EntityUpdateHelper.ValidateUpdateRange(entities);
+        cancellationToken.ThrowIfCancellationRequested();
         EntityUpdateHelper.StageUpdateRange(DbContext, validated);
 
         return AutoSaveChanges
@@ -128,6 +137,8 @@ public abstract class RepositoryBase<[DynamicallyAccessedMembers(EfCoreTrimAnnot
     /// <inheritdoc/>
     public virtual async Task<int> DeleteAsync(T entity, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(entity);
+        cancellationToken.ThrowIfCancellationRequested();
         DbContext.Set<T>().Remove(entity);
 
         return AutoSaveChanges
@@ -138,7 +149,9 @@ public abstract class RepositoryBase<[DynamicallyAccessedMembers(EfCoreTrimAnnot
     /// <inheritdoc/>
     public virtual async Task<int> DeleteRangeAsync(IEnumerable<T> entities, CancellationToken cancellationToken = default)
     {
-        DbContext.Set<T>().RemoveRange(entities);
+        var validated = EntityUpdateHelper.ValidateEntityRange(entities, out _);
+        cancellationToken.ThrowIfCancellationRequested();
+        DbContext.Set<T>().RemoveRange(validated);
 
         return AutoSaveChanges
             ? await SaveChangesAsync(cancellationToken)
@@ -153,7 +166,7 @@ public abstract class RepositoryBase<[DynamicallyAccessedMembers(EfCoreTrimAnnot
         BulkSpecificationGuard.EnsureEntitySpecification(specification);
         cancellationToken.ThrowIfCancellationRequested();
 
-        var entities = await ApplySpecification(specification).ToListAsync(cancellationToken);
+        var entities = await ApplySpecification(specification).AsTracking().ToListAsync(cancellationToken);
         DbContext.Set<T>().RemoveRange(entities);
 
         return AutoSaveChanges
@@ -184,6 +197,7 @@ public abstract class RepositoryBase<[DynamicallyAccessedMembers(EfCoreTrimAnnot
         ArgumentNullException.ThrowIfNull(specification);
         PostProcessingGuard.EnsureNotSet(specification, nameof(ExecuteDeleteAsync));
         BulkSpecificationGuard.EnsureEntitySpecification(specification);
+        cancellationToken.ThrowIfCancellationRequested();
         return await ApplySpecification(specification).ExecuteDeleteAsync(cancellationToken);
     }
 
@@ -215,6 +229,7 @@ public abstract class RepositoryBase<[DynamicallyAccessedMembers(EfCoreTrimAnnot
         ArgumentNullException.ThrowIfNull(setPropertyCalls);
         PostProcessingGuard.EnsureNotSet(specification, nameof(ExecuteUpdateAsync));
         BulkSpecificationGuard.EnsureEntitySpecification(specification);
+        cancellationToken.ThrowIfCancellationRequested();
         return await ApplySpecification(specification).ExecuteUpdateAsync(setPropertyCalls, cancellationToken);
     }
 
@@ -271,6 +286,7 @@ public abstract class RepositoryBase<[DynamicallyAccessedMembers(EfCoreTrimAnnot
     /// <inheritdoc/>
     public virtual async Task<List<T>> ListAsync(ISpecification<T> specification, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(specification);
         var queryResult = await ApplySpecification(specification).ToListAsync(cancellationToken);
 
         return specification.PostProcessingAction is null

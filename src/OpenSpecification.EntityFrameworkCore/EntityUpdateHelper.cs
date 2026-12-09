@@ -18,6 +18,29 @@ internal static class EntityUpdateHelper
         }
     }
 
+    internal static IEnumerable<T> ValidateEntityRange<T>(IEnumerable<T> entities, out int count) where T : class
+    {
+        ArgumentNullException.ThrowIfNull(entities);
+
+        if (entities is ICollection<T> collection)
+        {
+            foreach (var entity in collection)
+            {
+                if (entity is null)
+                {
+                    throw NullElementException(nameof(entities));
+                }
+            }
+
+            count = collection.Count;
+            return collection;
+        }
+
+        var list = MaterializeAndValidate(entities);
+        count = list.Count;
+        return list;
+    }
+
     internal static IReadOnlyList<T> ValidateUpdateRange<T>(IEnumerable<T> entities) where T : class
     {
         ArgumentNullException.ThrowIfNull(entities);
@@ -28,19 +51,24 @@ internal static class EntityUpdateHelper
             {
                 if (readOnlyList[i] is null)
                 {
-                    throw new ArgumentNullException(nameof(entities), "The entities collection cannot contain null elements.");
+                    throw NullElementException(nameof(entities));
                 }
             }
 
             return readOnlyList;
         }
 
-        var list = new List<T>();
+        return MaterializeAndValidate(entities);
+    }
+
+    private static List<T> MaterializeAndValidate<T>(IEnumerable<T> entities) where T : class
+    {
+        var list = entities is ICollection<T> { Count: > 0 } collection ? new List<T>(collection.Count) : new List<T>();
         foreach (var entity in entities)
         {
             if (entity is null)
             {
-                throw new ArgumentNullException(nameof(entities), "The entities collection cannot contain null elements.");
+                throw NullElementException(nameof(entities));
             }
 
             list.Add(entity);
@@ -48,6 +76,9 @@ internal static class EntityUpdateHelper
 
         return list;
     }
+
+    private static ArgumentNullException NullElementException(string paramName)
+        => new(paramName, "The entities collection cannot contain null elements.");
 
     internal static void StageUpdateRange<T>(DbContext dbContext, IReadOnlyList<T> entities) where T : class
     {

@@ -28,12 +28,12 @@ public class IncludeEvaluator : IEvaluator
             var specBuilder = EfCoreIncludeQueryBuilder<T>.Instance;
             if (ownIncludes.SingleOrDefault is { } single)
             {
-                return single.Apply(query, specBuilder);
+                return ApplyStep(query, single, specBuilder, specification);
             }
 
             foreach (var includeExpression in ownIncludes.List)
             {
-                query = includeExpression.Apply(query, specBuilder);
+                query = ApplyStep(query, includeExpression, specBuilder, specification);
             }
 
             return query;
@@ -42,10 +42,36 @@ public class IncludeEvaluator : IEvaluator
         var builder = EfCoreIncludeQueryBuilder<T>.Instance;
         foreach (var includeExpression in fallbackIncludes!)
         {
-            query = includeExpression.Apply(query, builder);
+            query = ApplyStep(query, includeExpression, builder, specification);
         }
 
         return query;
+    }
+
+    private static IQueryable<T> ApplyStep<T>(
+        IQueryable<T> query,
+        IncludeExpressionInfo<T> includeExpression,
+        EfCoreIncludeQueryBuilder<T> builder,
+        ISpecification<T> specification) where T : class
+    {
+        try
+        {
+            return includeExpression.Apply(query, builder);
+        }
+        catch (IncludeChainMismatchException ex)
+        {
+            var expectedType = SpecificationErrors.FormatTypeName(ex.ExpectedPreviousProperty);
+            var message = ex.AfterEnumerable
+                ? $"Specification '{SpecificationErrors.TypeName(specification)}' has a malformed ThenIncludeAfterEnumerable step expecting a preceding collection Include yielding 'IEnumerable<{expectedType}>'. Ensure a matching collection Include(...) precedes ThenIncludeAfterEnumerable(...), and use ThenInclude(...) after reference navigations."
+                : $"Specification '{SpecificationErrors.TypeName(specification)}' has a malformed ThenInclude step expecting a preceding Include yielding '{expectedType}'. Ensure a matching Include(...) precedes ThenInclude(...), and use ThenIncludeAfterEnumerable(...) after collection navigations.";
+            throw new InvalidCastException(message);
+        }
+    }
+
+    private sealed class IncludeChainMismatchException(Type expectedPreviousProperty, bool afterEnumerable) : Exception
+    {
+        public Type ExpectedPreviousProperty { get; } = expectedPreviousProperty;
+        public bool AfterEnumerable { get; } = afterEnumerable;
     }
 
     private sealed class EfCoreIncludeQueryBuilder<T> : IIncludeQueryBuilder<T> where T : class
@@ -60,15 +86,25 @@ public class IncludeEvaluator : IEvaluator
         public IQueryable<T> ThenInclude<TPreviousProperty, TProperty>(
             IQueryable<T> query,
             Expression<Func<TPreviousProperty, TProperty>> navigationSelector)
-            => EntityFrameworkQueryableExtensions.ThenInclude(
-                (IIncludableQueryable<T, TPreviousProperty>)query,
-                navigationSelector);
+        {
+            if (query is IIncludableQueryable<T, TPreviousProperty> includable)
+            {
+                return EntityFrameworkQueryableExtensions.ThenInclude(includable, navigationSelector);
+            }
+
+            throw new IncludeChainMismatchException(typeof(TPreviousProperty), afterEnumerable: false);
+        }
 
         public IQueryable<T> ThenIncludeAfterEnumerable<TPreviousProperty, TProperty>(
             IQueryable<T> query,
             Expression<Func<TPreviousProperty, TProperty>> navigationSelector)
-            => EntityFrameworkQueryableExtensions.ThenInclude(
-                (IIncludableQueryable<T, IEnumerable<TPreviousProperty>>)query,
-                navigationSelector);
+        {
+            if (query is IIncludableQueryable<T, IEnumerable<TPreviousProperty>> includable)
+            {
+                return EntityFrameworkQueryableExtensions.ThenInclude(includable, navigationSelector);
+            }
+
+            throw new IncludeChainMismatchException(typeof(TPreviousProperty), afterEnumerable: true);
+        }
     }
 }

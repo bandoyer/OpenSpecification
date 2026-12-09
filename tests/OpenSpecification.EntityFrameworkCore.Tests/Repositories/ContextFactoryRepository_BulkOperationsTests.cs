@@ -125,14 +125,27 @@ public class ContextFactoryRepository_BulkOperationsTests(TestFactory factory) :
         await SeedAsync(new Country { Name = "Keep", No = 1 });
         var repo = new FactoryRepository(_contextFactory);
         var spec = new Specification<Country>();
-        using var cts = new CancellationTokenSource();
-        cts.Cancel();
+        using var preCanceled = new CancellationTokenSource();
+        preCanceled.Cancel();
 
-        var del = () => repo.ExecuteDeleteAsync(spec, cts.Token);
-        var upd = () => repo.ExecuteUpdateAsync(spec, s => s.SetProperty(x => x.No, 2), cts.Token);
+        var del = () => repo.ExecuteDeleteAsync(spec, preCanceled.Token);
+        var upd = () => repo.ExecuteUpdateAsync(spec, s => s.SetProperty(x => x.No, 2), preCanceled.Token);
 
         await del.Should().ThrowAsync<OperationCanceledException>();
         await upd.Should().ThrowAsync<OperationCanceledException>();
+        _contextFactory.Made.Should().BeEmpty();
+
+        // Mid-operation cancellation after context creation still disposes every created context.
+        using var midCanceled = new CancellationTokenSource();
+        var cancelingRepo = new CancelingApplyFactoryRepository(_contextFactory, midCanceled);
+        await FluentActions.Awaiting(() => cancelingRepo.ExecuteDeleteAsync(spec, midCanceled.Token))
+            .Should().ThrowAsync<OperationCanceledException>();
+
+        using var midCanceled2 = new CancellationTokenSource();
+        var cancelingRepo2 = new CancelingApplyFactoryRepository(_contextFactory, midCanceled2);
+        await FluentActions.Awaiting(() => cancelingRepo2.ExecuteUpdateAsync(spec, s => s.SetProperty(x => x.No, 2), midCanceled2.Token))
+            .Should().ThrowAsync<OperationCanceledException>();
+
         _contextFactory.Made.Should().HaveCount(2);
         _contextFactory.Made.Should().AllSatisfy(c => c.IsDisposed.Should().BeTrue());
         (await ReadAllCountriesFreshAsync()).Select(x => (x.Name, x.No)).Should().Equal(("Keep", 1));
@@ -161,6 +174,21 @@ public class ContextFactoryRepository_BulkOperationsTests(TestFactory factory) :
 
     private sealed class FactoryRepository(IDbContextFactory<TestDbContext> dbContextFactory)
         : ContextFactoryRepositoryBase<Country, TestDbContext>(dbContextFactory);
+
+    private sealed class CancelingApplyFactoryRepository(
+        IDbContextFactory<TestDbContext> dbContextFactory,
+        CancellationTokenSource cts)
+        : ContextFactoryRepositoryBase<Country, TestDbContext>(dbContextFactory)
+    {
+        protected override IQueryable<Country> ApplySpecification(
+            ISpecification<Country> specification,
+            TestDbContext dbContext,
+            SpecificationEvaluationStage stage = SpecificationEvaluationStage.Full)
+        {
+            cts.Cancel();
+            return base.ApplySpecification(specification, dbContext, stage);
+        }
+    }
 
     private sealed class ProtectedFactoryRepository(
         IDbContextFactory<TestDbContext> dbContextFactory,

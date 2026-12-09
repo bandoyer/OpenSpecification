@@ -48,3 +48,4 @@ reimplemented-ispecification-members-efcore	replace	reimplemented-ispecification
 context-factory-cleanup-efcore	replace	context-factory-cleanup/efcore	-	HEAD
 leading-thenby-consistency-efcore	replace	leading-thenby-consistency/efcore	-	HEAD
 core-api-polish-and-guards-efcore	replace	core-api-polish-and-guards/efcore	-	HEAD
+efcore-repo-hardening-efcore	replace	efcore-repo-hardening/efcore	-	HEAD

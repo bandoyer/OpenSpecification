@@ -359,6 +359,15 @@ public class SpecificationEvaluatorTests(TestFactory factory) : IntegrationTest(
     }
 
     [Fact]
+    public void Constructor_ThrowsArgumentNullException_GivenNullEvaluatorsOrNullElement()
+    {
+        FluentActions.Invoking(() => new SpecificationEvaluator(null!))
+            .Should().Throw<ArgumentNullException>().WithParameterName("evaluators");
+        FluentActions.Invoking(() => new SpecificationEvaluator([WhereEvaluator.Instance, null!]))
+            .Should().Throw<ArgumentNullException>().WithParameterName("evaluators");
+    }
+
+    [Fact]
     public void DerivedSpecificationEvaluatorCanAlterDefaultEvaluator()
     {
         var evaluator = new SpecificationEvaluatorDerived();
