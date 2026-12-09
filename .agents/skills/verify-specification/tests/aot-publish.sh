@@ -680,13 +680,39 @@ $refs$roots
 XML
 }
 
+classify_il_warnings() {
+  local allow_origin_re=$1 raw=$2
+  local line body prefix origin
+  local trailing_proj_re='^(.*)[[:space:]]\[[^]]*\]$'
+  local diag_re='^(.*):[[:space:]]*((Trim|AOT)[[:space:]]+analysis[[:space:]]+)?warning[[:space:]]+IL[0-9]{4}:[[:space:]]*([^:( ]+)'
+  local tool_prefix_re='^[[:space:]]*(ILLink|ILC)[[:space:]]*$'
+  upstream_count=0
+  unexpected=""
+  while IFS= read -r line; do
+    [[ -n $line ]] || continue
+    body=${line#*:}
+    if [[ $body =~ $trailing_proj_re ]]; then
+      body=${BASH_REMATCH[1]}
+    fi
+    if [[ $body =~ $diag_re ]]; then
+      prefix=${BASH_REMATCH[1]}
+      origin=${BASH_REMATCH[4]}
+      if [[ $prefix =~ $tool_prefix_re && $origin =~ $allow_origin_re ]]; then
+        upstream_count=$((upstream_count + 1))
+        continue
+      fi
+    fi
+    unexpected+="${unexpected:+$'\n'}$line"
+  done <<< "$raw"
+}
+
 run_case() {
   local probe=$1 tfm=$2 mode=$3
   local case_dir="$WORK/${probe}-${tfm}-${mode}"
   local out_dir="$case_dir/published"
   local pub_log="$case_dir/publish.log"
   local run_log="$case_dir/run.log"
-  local il_warnings unexpected upstream upstream_count summary
+  local il_warnings unexpected upstream_count summary
   mkdir -p "$case_dir"
   write_csproj "$case_dir" "$tfm" "$mode" "$probe"
   case "$probe" in
@@ -706,10 +732,11 @@ run_case() {
   il_warnings=$(grep -nE 'warning IL[0-9]{4}|(Trim|AOT) analysis warning' "$pub_log" || true)
   summary="0 IL warnings"
   if [[ $probe == fullroot ]]; then
-    unexpected=$(printf '%s\n' "$il_warnings" | grep -E 'IL[0-9]{4}: (OpenSpecification|Program)|/src/OpenSpecification|AotProbe/Program\.cs' || true)
-    upstream_count=$(printf '%s\n' "$il_warnings" | grep -c . || true)
+    # Fail-closed origin allowlist: strip trailing [project], require ILLink/ILC tool prefix (no local source path),
+    # and allow only recognized upstream EF Core / System dependency origins. Any unknown or library origin fails.
+    classify_il_warnings '^(Microsoft\.EntityFrameworkCore|System\.(SharedTypeExtensions|Reflection))\.' "$il_warnings"
     if [[ -n $unexpected ]]; then
-      echo "FAIL $probe $tfm $mode: publish emitted OpenSpecification* IL trim/AOT warnings:"
+      echo "FAIL $probe $tfm $mode: publish emitted OpenSpecification* or unknown-origin IL trim/AOT warnings:"
       echo "$unexpected"
       failed=1
       return
@@ -720,18 +747,14 @@ run_case() {
   elif [[ $probe == efcore-include && $tfm == net10.0 && -n $il_warnings ]]; then
     # EF Core 10.0.x itself (upstream Microsoft.EntityFrameworkCore.dll, fixed in EF Core 11) emits two internal
     # warnings when referenced by a trimmed/AOT consumer (QueryableMethods..cctor IL2026 and
-    # UpdateSettersBuilder.BuildSettersExpression IL3050). Report them transparently while failing on any other warning.
-    upstream=$(printf '%s\n' "$il_warnings" \
-      | grep -E 'Microsoft\.EntityFrameworkCore\.Query\.(QueryableMethods\.\.cctor|UpdateSettersBuilder\.BuildSettersExpression)\(\)' || true)
-    unexpected=$(printf '%s\n' "$il_warnings" \
-      | grep -vE 'Microsoft\.EntityFrameworkCore\.Query\.(QueryableMethods\.\.cctor|UpdateSettersBuilder\.BuildSettersExpression)\(\)' || true)
+    # UpdateSettersBuilder.BuildSettersExpression IL3050). Allow only those two upstream origins; fail on any other.
+    classify_il_warnings '^Microsoft\.EntityFrameworkCore\.Query\.(QueryableMethods\.\.cctor|UpdateSettersBuilder\.BuildSettersExpression)$' "$il_warnings"
     if [[ -n $unexpected ]]; then
       echo "FAIL $probe $tfm $mode: publish emitted unexpected IL trim/AOT warnings:"
       echo "$unexpected"
       failed=1
       return
     fi
-    upstream_count=$(printf '%s\n' "$upstream" | grep -c . || true)
     if (( upstream_count > 0 )); then
       summary="0 OpenSpecification* IL warnings ($upstream_count upstream EF Core 10 IL warnings)"
     fi
