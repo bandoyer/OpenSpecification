@@ -208,9 +208,21 @@ void VerifySpecificationItemsLookup()
     });
     Check("items-concurrent-empty-reads", !sharedEmpty.HasItems);
 
-    // Explicit ISpecification<T>.Items re-implementation still honored by Describe().
+    // Explicit ISpecification<T>.Items re-implementations (independent, merging base.Items, seeding base.Items) honored by Describe().
     var reimplItems = new ReimplItemsSubSpec();
     Check("items-reimpl-describe", reimplItems.Describe() == "ReimplItemsSubSpec: Items(1)", reimplItems.Describe());
+
+    var mergingItems = new ReimplMergingItemsSubSpec();
+    Check("items-reimpl-merging-describe",
+        mergingItems.Describe() == "ReimplMergingItemsSubSpec: Items(1)"
+        && ((ISpecification<Customer>)mergingItems).Describe() == "ReimplMergingItemsSubSpec: Items(1)",
+        mergingItems.Describe());
+
+    var seedingItems = new ReimplSeedingItemsSubSpec();
+    Check("items-reimpl-seeding-describe",
+        seedingItems.Describe() == "ReimplSeedingItemsSubSpec: Items(1)"
+        && ((ISpecification<Customer>)seedingItems).Describe() == "ReimplSeedingItemsSubSpec: Items(1)",
+        seedingItems.Describe());
 }
 
 // 3. ISpecification<T>.Describe() extension
@@ -473,6 +485,24 @@ public sealed class ReimplItemsSubSpec : Specification<Customer>, ISpecification
 {
     private readonly Dictionary<string, object> _customItems = new() { ["reimpl"] = 1 };
     Dictionary<string, object> ISpecification<Customer>.Items => _customItems;
+}
+
+public sealed class ReimplMergingItemsSubSpec : Specification<Customer>, ISpecification<Customer>
+{
+    Dictionary<string, object> ISpecification<Customer>.Items => new(base.Items) { ["tenant"] = 1 };
+}
+
+public sealed class ReimplSeedingItemsSubSpec : Specification<Customer>, ISpecification<Customer>
+{
+    Dictionary<string, object> ISpecification<Customer>.Items
+    {
+        get
+        {
+            var items = base.Items;
+            items.TryAdd("tenant", 1);
+            return items;
+        }
+    }
 }
 
 public sealed class CustomEntitySpec : ISpecification<Customer>

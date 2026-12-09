@@ -700,7 +700,9 @@ public class Specification<T> : ISpecification<T>
     internal virtual bool HasPostProcessingAction => PostProcessingAction is not null;
 
     /// <inheritdoc/>
-    public Dictionary<string, object> Items
+    public Dictionary<string, object> Items => _items ??= [];
+
+    Dictionary<string, object> ISpecification<T>.Items
     {
         get
         {

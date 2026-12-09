@@ -157,6 +157,15 @@ public class SpecificationDescribeTests
 
         new ReimplAllProjectedSpec().Describe().Should().Be(
             "ReimplAllProjectedSpec: Select, ResultOrderBy(1), ResultSkip(1), ResultTake(2), PostProcessingAction(result)");
+
+        // Explicit ISpecification<T>.Items re-implementations that read base.Items stay non-null during Describe().
+        var merging = new ReimplMergingItemsSpec();
+        merging.Describe().Should().Be("ReimplMergingItemsSpec: Items(1)");
+        ((ISpecification<Customer>)merging).Describe().Should().Be("ReimplMergingItemsSpec: Items(1)");
+
+        var seeding = new ReimplSeedingItemsSpec();
+        seeding.Describe().Should().Be("ReimplSeedingItemsSpec: Items(1)");
+        ((ISpecification<Customer>)seeding).Describe().Should().Be("ReimplSeedingItemsSpec: Items(1)");
     }
 
     [Fact]
@@ -584,6 +593,24 @@ public class SpecificationDescribeTests
         int ISpecification<Customer, string>.ResultSkip => 1;
         int ISpecification<Customer, string>.ResultTake => 2;
         Func<IEnumerable<string>, IEnumerable<string>>? ISpecification<Customer, string>.PostProcessingAction => xs => xs;
+    }
+
+    private sealed class ReimplMergingItemsSpec : Specification<Customer>, ISpecification<Customer>
+    {
+        Dictionary<string, object> ISpecification<Customer>.Items => new(base.Items) { ["tenant"] = 1 };
+    }
+
+    private sealed class ReimplSeedingItemsSpec : Specification<Customer>, ISpecification<Customer>
+    {
+        Dictionary<string, object> ISpecification<Customer>.Items
+        {
+            get
+            {
+                var items = base.Items;
+                items.TryAdd("tenant", 1);
+                return items;
+            }
+        }
     }
 
     private sealed class ReimplNullCollectionsSpec : Specification<Customer>, ISpecification<Customer>
