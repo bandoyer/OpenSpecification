@@ -56,7 +56,7 @@ Yes. The internal infrastructure is designed to be extensible. You are free to i
 While general boolean composition isn't supported, OpenSpecification provides two focused, built-in composition features:
 
 - **`Query.ApplyCriteria(otherSpec)`** copies another specification's `Where` and `Search` criteria into the specification you are building, leaving behind its ordering, paging, includes, flags, projection, `PostProcessingAction`, and `Items`. See [Reusing Another Specification's Criteria](../usage/create-specifications.md#reusing-another-specifications-criteria).
-- **`source.WithProjectionOf(projectionSpec)`** reuses all query logic (filtering, ordering, includes, etc.) from an existing specification and applies a different projection (`Select`, `SelectMany`, or `GroupBy`, along with its post-projection `Distinct`, ordering, paging, and `PostProcessingAction`) on top of it, returning a new combined specification while leaving both inputs unchanged. See the [WithProjectionOf feature](../features/withprojectionof.md) documentation.
+- **`source.WithProjectionOf(projectionSpec)`** reuses filtering, ordering, includes, and query flags from `source` while taking the projection (`Select`, `SelectMany`, or `GroupBy`), `IsDistinct` (replacing `source`'s `Distinct()`, even when `false`), post-projection ordering/paging, and projection-level `PostProcessingAction` from `projectionSpec`, returning a new combined specification while leaving both inputs unchanged. See the [WithProjectionOf feature](../features/withprojectionof.md) documentation.
 
 ## How to use OrderBy with string column name?
 

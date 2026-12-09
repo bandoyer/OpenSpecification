@@ -70,7 +70,7 @@ var page = await repository.PagedListAsync(new ActiveCustomersSpec(), new Paging
 // page.Items, page.Pagination.TotalItems, TotalPages, HasNext ...
 ```
 
-The `IPagingFilter` sets the page, so a paged specification has no `Skip` or `Take` (it throws `ArgumentException`). Also `ToPagedListAsync` on a `DbSet` and `EvaluatePaged` in memory.
+The `IPagingFilter` sets the page, so a paged specification has no `Skip > 0` or `Take >= 0` (`Skip(0)` is accepted; otherwise it throws `ArgumentException`). Also `ToPagedListAsync` on a `DbSet` and `EvaluatePaged` in memory.
 
 ## Test without a mock
 

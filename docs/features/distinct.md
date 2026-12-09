@@ -125,7 +125,7 @@ To avoid silent SQL ordering drops or cross-provider divergence, invalid combina
 |---|---|---|
 | Entity `OrderBy` / `OrderByDescending` + projection `Distinct()` (`Select` or `SelectMany`) | `NotSupportedException` | SQL cannot reliably preserve pre-projection entity ordering across `SELECT DISTINCT` of projected columns. Use post-projection `.Select(...).Distinct().OrderBy(...)` instead, or an inactive `OrderBy(..., false)`. See [OSPEC002](../usage/analyzers.md#ospec002). |
 | Entity `Skip` / `Take` before `Select` / `SelectMany` + projection `Distinct()` | `NotSupportedException` | Move `Skip` / `Take` after `.Select(...).Distinct()` or `.SelectMany(...).Distinct()`. See [Skip](./skip.md#projections-and-groupby) and [Take](./take.md#projections-and-groupby). |
-| `PagedListAsync` / `ToPagedListAsync` / `EvaluatePaged` on a spec that sets `Skip` or `Take` | `ArgumentException` | The paging filter controls `Skip` and `Take`. See [How to get a page of results](../usage/use-paged-results.md) and [OSPEC003](../usage/analyzers.md#ospec003). |
+| `PagedListAsync` / `ToPagedListAsync` / `EvaluatePaged` on a spec that sets `Skip > 0` or `Take >= 0` (including post-projection `ResultSkip > 0` or `ResultTake >= 0` on projection paged calls; `Skip(0)` is accepted) | `ArgumentException` | The paging filter controls `Skip` and `Take`. See [How to get a page of results](../usage/use-paged-results.md) and [OSPEC003](../usage/analyzers.md#ospec003). |
 
 ## Provider Caveats
 

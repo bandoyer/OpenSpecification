@@ -55,7 +55,7 @@ public class CustomerSpec : Specification<Customer>
 
 The internal Specification state is built around the features provided by default. However, custom behaviors often require storing additional state, used by custom builder extensions and evaluators. To support this, `Specification` exposes the `Items` property, which is a `Dictionary<string, object>` initialized lazily on first access.
 
-Because reading `specification.Items` directly allocates an empty dictionary whenever no custom items were added, custom evaluators should avoid touching `specification.Items` on specifications that do not use it. When `specification` is a `Specification<T>`, use the non-allocating `HasItems` property or `TryGetItem(string key, out object? value)` method, and fall back to `specification.Items` only for custom `ISpecification<T>` implementations.
+Because reading `specification.Items` directly allocates an empty dictionary whenever no custom items were added, custom evaluators should avoid touching `specification.Items` on specifications that do not use it. When `specification` is a `Specification<T>`, use the non-allocating `HasItems` property or `TryGetItem(string key, out object? value)` method, and fall back to `specification.Items` only for custom `ISpecification<T>` implementations. Note that `HasItems` and `TryGetItem` read `Specification<T>`'s built-in `Items` dictionary; evaluators that must also support a `Specification<T>` subclass explicitly re-implementing `ISpecification<T>.Items` should read `specification.Items` directly.
 
 Let’s walk through implementing a custom `IgnoreAutoIncludes` behavior. This also demonstrates generic extensions for `Specification<T>`.
 
