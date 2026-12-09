@@ -301,6 +301,35 @@ public class ContextFactoryRepository_DeleteRangeAndAddRangeTests(TestFactory fa
         (await ReadCountriesFreshAsync()).Select(c => c.Name).Should().Equal("Keep-1");
     }
 
+    [Fact]
+    public async Task DeleteRangeAsync_SucceedsWithoutDuplicateKeyCrash_GivenIncludeAndAsNoTrackingSharedPrincipal()
+    {
+        var country = new Country { Name = "FactoryHost" };
+        await SeedAsync(country);
+        var company = new Company { Name = "FactorySharedCo", CountryId = country.Id };
+        await SeedAsync(company);
+        await SeedRangeAsync<Store>([
+            new() { Name = "FS1", CompanyId = company.Id },
+            new() { Name = "FS2", CompanyId = company.Id },
+        ]);
+
+        var (contextFactory, _) = CreateInterceptedFactory();
+        var repo = new StoreFactoryRepository(contextFactory);
+        var spec = new Specification<Store>();
+        spec.Query.Include(s => s.Company).AsNoTracking();
+
+        var deleted = await repo.DeleteRangeAsync(spec);
+
+        deleted.Should().Be(2);
+        contextFactory.Made.Should().ContainSingle().Which.IsDisposed.Should().BeTrue();
+        await using var fresh = new TestDbContext(_factory.DbContextOptions);
+        (await fresh.Stores.CountAsync()).Should().Be(0);
+        (await fresh.Companies.CountAsync()).Should().Be(1);
+    }
+
+    private sealed class StoreFactoryRepository(IDbContextFactory<TestDbContext> dbContextFactory)
+        : ContextFactoryRepositoryBase<Store, TestDbContext>(dbContextFactory);
+
     private sealed class AuditingFactoryRepository(IDbContextFactory<TestDbContext> dbContextFactory)
         : ContextFactoryRepositoryBase<Country, TestDbContext>(dbContextFactory)
     {
