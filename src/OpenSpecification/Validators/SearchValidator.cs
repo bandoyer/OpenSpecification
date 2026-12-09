@@ -7,28 +7,25 @@ public class SearchValidator : IValidator
 
     public bool IsValid<T>(T entity, ISpecification<T> specification)
     {
-        if (specification is Specification<T> spec)
+        if (Specification<T>.TryGetOwnSearchExpressions(specification, out var ownSearch, out var fallbackSearch))
         {
-            if (spec.OneOrManySearchExpressions.IsEmpty) return true;
+            if (ownSearch.IsEmpty) return true;
 
-            if (spec.OneOrManySearchExpressions.SingleOrDefault is { } searchExpression)
+            if (ownSearch.SingleOrDefault is { } searchExpression)
             {
                 return searchExpression.SelectorFunc(entity)?.Like(searchExpression.SearchTerm) ?? false;
             }
 
             // The search expressions are already sorted by SearchGroup.
-            return IsValid(entity, spec.OneOrManySearchExpressions.List);
+            return IsValid(entity, ownSearch.List);
         }
 
-        // We'll never reach this point for our specifications.
-        // This is just to cover the case where users have custom ISpecification<T> implementation but use our validator.
-        // We'll fall back to LINQ for this case.
+        // Fallback for custom ISpecification<T> implementations or subclasses re-implementing SearchCriterias.
+        return Fallback(entity, fallbackSearch!);
 
-        return Fallback(entity, specification);
-
-        static bool Fallback(T entity, ISpecification<T> specification)
+        static bool Fallback(T entity, IEnumerable<SearchExpressionInfo<T>> searchCriterias)
         {
-            foreach (var searchGroup in specification.SearchCriterias.GroupBy(x => x.SearchGroup))
+            foreach (var searchGroup in searchCriterias.GroupBy(x => x.SearchGroup))
             {
                 if (!searchGroup.Any(c => c.SelectorFunc(entity)?.Like(c.SearchTerm) ?? false))
                     return false;

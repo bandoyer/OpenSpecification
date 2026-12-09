@@ -7,22 +7,22 @@ public class WhereValidator : IValidator
 
     public bool IsValid<T>(T entity, ISpecification<T> specification)
     {
-        if (specification is Specification<T> spec)
+        if (Specification<T>.TryGetOwnWhereExpressions(specification, out var ownWhere, out var fallbackWhere))
         {
-            if (spec.OneOrManyWhereExpressions.IsEmpty) return true;
-            if (spec.OneOrManyWhereExpressions.SingleOrDefault is { } whereExpression)
+            if (ownWhere.IsEmpty) return true;
+            if (ownWhere.SingleOrDefault is { } whereExpression)
             {
                 return whereExpression.FilterFunc(entity);
             }
 
-            foreach (var whereExpr in spec.OneOrManyWhereExpressions.List)
+            foreach (var whereExpr in ownWhere.List)
             {
                 if (whereExpr.FilterFunc(entity) == false) return false;
             }
             return true;
         }
 
-        foreach (var whereExpr in specification.WhereExpressions)
+        foreach (var whereExpr in fallbackWhere!)
         {
             if (whereExpr.FilterFunc(entity) == false) return false;
         }

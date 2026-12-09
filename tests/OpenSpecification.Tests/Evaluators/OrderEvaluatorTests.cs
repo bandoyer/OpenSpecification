@@ -241,6 +241,76 @@ public class OrderEvaluatorTests
         }
     }
 
+    [Fact]
+    public void ReimplementedOrderExpressions_EmptySingleMultiAndClear_HonorsInterface()
+    {
+        List<Customer> input = [new(1, "a"), new(2, "b"), new(3, "c")];
+        List<Customer> descending = [new(3, "c"), new(2, "b"), new(1, "a")];
+
+        Assert(new ReimplOrderEmptyBuilderSpec(OrderTypeEnum.OrderByDescending), input, descending);
+        Assert(new ReimplOrderSingleBuilderSpec(), input, descending);
+        Assert(new ReimplOrderMultiBuilderSpec(), input, descending);
+
+        var clearSpec = new ReimplOrderClearBuilderSpec();
+        _evaluator.Evaluate(input, clearSpec).Should().Equal(input);
+        var clearQuery = _evaluator.GetQuery(input.AsQueryable(), clearSpec);
+        clearQuery.Should().Equal(input);
+        clearQuery.Expression.ToString().Should().NotContain("OrderBy");
+    }
+
+    [Fact]
+    public void ReimplementedOrderExpressions_LeadingThenBy_ThrowsArgumentException()
+    {
+        List<Customer> input = [new(1, "a"), new(2, "b")];
+        var spec = new ReimplOrderEmptyBuilderSpec(OrderTypeEnum.ThenBy);
+
+        FluentActions.Invoking(() => _evaluator.Evaluate(input, spec))
+            .Should().Throw<ArgumentException>().WithParameterName("specification");
+        FluentActions.Invoking(() => _evaluator.GetQuery(input.AsQueryable(), spec))
+            .Should().Throw<ArgumentException>().WithParameterName("specification");
+    }
+
+    [Fact]
+    public void ReimplementedOrderExpressions_DuplicatePrimary_ThrowsDuplicateOrderChainException()
+    {
+        List<Customer> input = [new(1, "a"), new(2, "b")];
+        var spec = new ReimplOrderEmptyBuilderSpec(OrderTypeEnum.OrderBy, OrderTypeEnum.OrderBy);
+
+        FluentActions.Invoking(() => _evaluator.Evaluate(input, spec))
+            .Should().Throw<DuplicateOrderChainException>();
+        FluentActions.Invoking(() => _evaluator.GetQuery(input.AsQueryable(), spec))
+            .Should().Throw<DuplicateOrderChainException>();
+    }
+
+    private sealed class ReimplOrderEmptyBuilderSpec(params OrderTypeEnum[] steps) : Specification<Customer>, ISpecification<Customer>
+    {
+        IEnumerable<OrderExpressionInfo<Customer>> ISpecification<Customer>.OrderExpressions =>
+            steps.Select(s => OrderExpressionInfo<Customer>.Create(c => c.Id, s));
+    }
+
+    private sealed class ReimplOrderSingleBuilderSpec : Specification<Customer>, ISpecification<Customer>
+    {
+        public ReimplOrderSingleBuilderSpec() => Query.OrderBy(c => c.Id);
+
+        IEnumerable<OrderExpressionInfo<Customer>> ISpecification<Customer>.OrderExpressions =>
+            [OrderExpressionInfo<Customer>.Create(c => c.Id, OrderTypeEnum.OrderByDescending)];
+    }
+
+    private sealed class ReimplOrderMultiBuilderSpec : Specification<Customer>, ISpecification<Customer>
+    {
+        public ReimplOrderMultiBuilderSpec() => Query.OrderBy(c => c.Name).ThenBy(c => c.Id);
+
+        IEnumerable<OrderExpressionInfo<Customer>> ISpecification<Customer>.OrderExpressions =>
+            [OrderExpressionInfo<Customer>.Create(c => c.Id, OrderTypeEnum.OrderByDescending)];
+    }
+
+    private sealed class ReimplOrderClearBuilderSpec : Specification<Customer>, ISpecification<Customer>
+    {
+        public ReimplOrderClearBuilderSpec() => Query.OrderByDescending(c => c.Id);
+
+        IEnumerable<OrderExpressionInfo<Customer>> ISpecification<Customer>.OrderExpressions => [];
+    }
+
     private static void Assert<T>(Specification<T> spec, List<T> input, List<T> expected) where T : class
     {
         var actualForIEnumerable = _evaluator.Evaluate(input, spec);

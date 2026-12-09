@@ -26,20 +26,25 @@ internal static class PagingExtensions
 
         if (GroupByHelper.GetPlan(specification) is { } plan)
         {
-            GroupByHelper.Validate(specification, plan);
+            var willThrowGroupPaging = plan.Skip > 0 || plan.Take >= 0 || specification.ResultSkip > 0 || specification.ResultTake >= 0;
+            if (willThrowGroupPaging || specification.Skip >= 0 || specification.Take >= 0 || ResultOrderHelper.HasOwnOrdering(specification))
+            {
+                GroupByHelper.Validate(specification, plan);
+            }
 
-            if (plan.Skip > 0 || plan.Take >= 0 || specification.ResultSkip > 0 || specification.ResultTake >= 0)
+            if (willThrowGroupPaging)
                 throw SpecificationErrors.PagedWithSkipOrTake(specification);
 
             return;
         }
 
-        if (specification.Skip >= 0 || specification.Take >= 0 || specification.ResultSkip > 0 || specification.ResultTake >= 0)
+        var willThrowPaging = specification.Skip > 0 || specification.Take >= 0 || specification.ResultSkip > 0 || specification.ResultTake >= 0;
+        if (willThrowPaging || (specification.Skip == 0 && ResultOrderHelper.HasOwnOrdering(specification)))
         {
             ResultOrderHelper.ValidateNonGroupedProjection(specification);
         }
 
-        if (specification.Skip > 0 || specification.Take >= 0 || specification.ResultSkip > 0 || specification.ResultTake >= 0)
+        if (willThrowPaging)
             throw SpecificationErrors.PagedWithSkipOrTake(specification);
     }
 

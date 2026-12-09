@@ -27,7 +27,9 @@ internal static class PagedQuery
       PaginationSettings settings,
       CancellationToken cancellationToken)
     {
-        return ToPagedResultAsync(CountAsync(criteriaQuery, specification, cancellationToken), pageQuery, filter, settings, cancellationToken);
+        return ToPagedResultAsync(
+            CountCoreAsync(criteriaQuery, specification, validateOrdering: ResultOrderHelper.HasOwnOrdering(specification), cancellationToken),
+            pageQuery, filter, settings, cancellationToken);
     }
 
     private static async Task<PagedResult<TResult>> ToPagedResultAsync<TResult>(
@@ -55,16 +57,35 @@ internal static class PagedQuery
       IQueryable<T> criteriaQuery,
       ISpecification<T, TResult> specification,
       CancellationToken cancellationToken)
+        => CountCoreAsync(criteriaQuery, specification, validateOrdering: true, cancellationToken);
+
+    private static Task<int> CountCoreAsync<T, TResult>(
+      IQueryable<T> criteriaQuery,
+      ISpecification<T, TResult> specification,
+      bool validateOrdering,
+      CancellationToken cancellationToken)
     {
         if (GroupByHelper.GetPlan(specification) is { } groupByPlan)
         {
-            GroupByHelper.Validate(specification, groupByPlan);
+            if (validateOrdering)
+            {
+                GroupByHelper.Validate(specification, groupByPlan);
+            }
+
             return DistinctEvaluator.IsDistinctSpecification(specification)
                 ? CountDistinctAsync(groupByPlan.ApplyGroupProjection(criteriaQuery), groupByPlan.ResultSelectorExpression, cancellationToken)
                 : groupByPlan.ApplyCount(criteriaQuery).CountAsync(cancellationToken);
         }
 
-        ValidateProjection(specification);
+        if (validateOrdering)
+        {
+            ValidateProjection(specification);
+        }
+        else
+        {
+            if (specification.Selector is null && specification.SelectorMany is null) throw SpecificationErrors.SelectorNotFound(specification);
+            if (specification.Selector is not null && specification.SelectorMany is not null) throw SpecificationErrors.ConcurrentSelectors(specification);
+        }
 
         if (DistinctEvaluator.IsDistinctSpecification(specification))
         {

@@ -44,3 +44,4 @@ aot-guards-distinct-inmemory-efcore	replace	aot-guards-distinct-inmemory/efcore	
 updaterange-detectchanges-efcore	replace	updaterange-detectchanges/efcore	-	HEAD
 oneormany-and-hotpath-allocs-efcore	replace	oneormany-and-hotpath-allocs/efcore	-	HEAD
 pagedquery-zero-count-efcore	replace	pagedquery-zero-count/efcore	-	HEAD
+reimplemented-ispecification-members-efcore	replace	reimplemented-ispecification-members/efcore	-	HEAD

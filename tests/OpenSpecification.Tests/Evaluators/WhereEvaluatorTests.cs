@@ -53,6 +53,40 @@ public class WhereEvaluatorTests
         Assert(spec, input, expected);
     }
 
+    [Fact]
+    public void ReimplementedWhereExpressions_EmptySingleMultiAndClear_HonorsInterface()
+    {
+        List<Customer> input = [new(1), new(2), new(3)];
+
+        Assert(new ReimplWhereEmptyBuilderSpec(), input, [new(3)]);
+        Assert(new ReimplWhereSingleBuilderSpec(), input, [new(3)]);
+        Assert(new ReimplWhereMultiBuilderSpec(), input, [new(3)]);
+        Assert(new ReimplWhereClearBuilderSpec(), input, input);
+    }
+
+    private sealed class ReimplWhereEmptyBuilderSpec : Specification<Customer>, ISpecification<Customer>
+    {
+        IEnumerable<WhereExpressionInfo<Customer>> ISpecification<Customer>.WhereExpressions => [new(x => x.Id == 3)];
+    }
+
+    private sealed class ReimplWhereSingleBuilderSpec : Specification<Customer>, ISpecification<Customer>
+    {
+        public ReimplWhereSingleBuilderSpec() => Query.Where(x => x.Id == 1);
+        IEnumerable<WhereExpressionInfo<Customer>> ISpecification<Customer>.WhereExpressions => [new(x => x.Id == 3)];
+    }
+
+    private sealed class ReimplWhereMultiBuilderSpec : Specification<Customer>, ISpecification<Customer>
+    {
+        public ReimplWhereMultiBuilderSpec() => Query.Where(x => x.Id >= 1).Where(x => x.Id <= 2);
+        IEnumerable<WhereExpressionInfo<Customer>> ISpecification<Customer>.WhereExpressions => [new(x => x.Id == 3)];
+    }
+
+    private sealed class ReimplWhereClearBuilderSpec : Specification<Customer>, ISpecification<Customer>
+    {
+        public ReimplWhereClearBuilderSpec() => Query.Where(x => x.Id == 1);
+        IEnumerable<WhereExpressionInfo<Customer>> ISpecification<Customer>.WhereExpressions => [];
+    }
+
     private static void Assert<T>(Specification<T> spec, List<T> input, List<T> expected) where T : class
     {
         var actualForIEnumerable = _evaluator.Evaluate(input, spec);

@@ -10,23 +10,23 @@ public class QueryTagEvaluator : IEvaluator
 
     public IQueryable<T> GetQuery<T>(IQueryable<T> query, ISpecification<T> specification) where T : class
     {
-        if (specification is Specification<T> spec)
+        if (Specification<T>.TryGetOwnQueryTags(specification, out var ownTags, out var fallbackTags))
         {
-            if (spec.OneOrManyQueryTags.IsEmpty) return query;
+            if (ownTags.IsEmpty) return query;
 
-            if (spec.OneOrManyQueryTags.HasSingleItem)
+            if (ownTags.HasSingleItem)
             {
-                return query.TagWith(spec.OneOrManyQueryTags.Single);
+                return query.TagWith(ownTags.Single);
             }
 
-            foreach (var tag in spec.OneOrManyQueryTags.List)
+            foreach (var tag in ownTags.List)
             {
                 query = query.TagWith(tag);
             }
             return query;
         }
 
-        foreach (var tag in specification.QueryTags)
+        foreach (var tag in fallbackTags!)
         {
             query = query.TagWith(tag);
         }
