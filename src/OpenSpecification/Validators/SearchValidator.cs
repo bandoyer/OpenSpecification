@@ -2,11 +2,19 @@
 
 namespace OpenSpecification;
 
+/// <summary>
+/// Validates an entity against a specification's <see cref="ISpecification{T}.SearchCriterias"/> using SQL <c>LIKE</c> matching.
+/// </summary>
 public class SearchValidator : IValidator
 {
     private SearchValidator() { }
+
+    /// <summary>
+    /// Gets the singleton instance of <see cref="SearchValidator"/>.
+    /// </summary>
     public static SearchValidator Instance { get; } = new SearchValidator();
 
+    /// <inheritdoc/>
     public bool IsValid<T>(T entity, ISpecification<T> specification)
     {
         if (Specification<T>.TryGetOwnSearchExpressions(specification, out var ownSearch, out var fallbackSearch))

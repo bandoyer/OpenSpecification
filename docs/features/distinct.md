@@ -91,7 +91,7 @@ public class CustomerCitiesSpec : Specification<Customer, string>
 
 ## `CountAsync`, `AnyAsync`, and Paging
 
-- **Entity specifications (`ISpecification<T>`)**: `CountAsync(spec)` and `AnyAsync(spec)` respect entity-level `Distinct()`, because `DistinctEvaluator` is a criteria evaluator for entity specifications. `PagedListAsync` and `ToPagedListAsync` support entity `Distinct()` specifications.
+- **Entity specifications (`ISpecification<T>`)**: `CountAsync(spec)` and `AnyAsync(spec)` respect entity-level `Distinct()`, because `DistinctEvaluator.AppliesTo(SpecificationEvaluationStage)` returns `true` for `SpecificationEvaluationStage.Full` and `SpecificationEvaluationStage.CriteriaOnly` (deferring projection `Distinct()` until after projection). `PagedListAsync` and `ToPagedListAsync` support entity `Distinct()` specifications.
 - **Projection specifications (`ISpecification<T, TResult>`)**: since v11, `CountAsync(spec)` and `AnyAsync(spec)` on the repositories (including `IReadRepositoryBase<T>`) and `DbSet` count the distinct projected values, the same number `PagedListAsync` / `ToPagedListAsync` report as `Pagination.TotalItems`, and ignore `Skip` and `Take`. Cast the specification to `ISpecification<T>` to count the matching entities instead (entity criteria only, as 10.x did):
 
 ```csharp
@@ -123,8 +123,9 @@ To avoid silent SQL ordering drops or cross-provider divergence, invalid combina
 
 | Combination | Exception | Why |
 |---|---|---|
-| Entity `OrderBy` / `OrderByDescending` + projection `Distinct()` (`Select` or `SelectMany`) | `NotSupportedException` | SQL cannot reliably preserve pre-projection entity ordering across `SELECT DISTINCT` of projected columns. Use post-projection `.Select(...).Distinct().OrderBy(...)` instead, or an inactive `OrderBy(..., false)`. |
-| `PagedListAsync` / `ToPagedListAsync` on a spec that also sets `Skip > 0` or `Take >= 0` | `ArgumentException` | The paging filter controls `Skip` and `Take`. |
+| Entity `OrderBy` / `OrderByDescending` + projection `Distinct()` (`Select` or `SelectMany`) | `NotSupportedException` | SQL cannot reliably preserve pre-projection entity ordering across `SELECT DISTINCT` of projected columns. Use post-projection `.Select(...).Distinct().OrderBy(...)` instead, or an inactive `OrderBy(..., false)`. See [OSPEC002](../usage/analyzers.md#ospec002). |
+| Entity `Skip` / `Take` before `Select` / `SelectMany` + projection `Distinct()` | `NotSupportedException` | Move `Skip` / `Take` after `.Select(...).Distinct()` or `.SelectMany(...).Distinct()`. See [Skip](./skip.md#projections-and-groupby) and [Take](./take.md#projections-and-groupby). |
+| `PagedListAsync` / `ToPagedListAsync` / `EvaluatePaged` on a spec that sets `Skip` or `Take` | `ArgumentException` | The paging filter controls `Skip` and `Take`. See [How to get a page of results](../usage/use-paged-results.md) and [OSPEC003](../usage/analyzers.md#ospec003). |
 
 ## Provider Caveats
 

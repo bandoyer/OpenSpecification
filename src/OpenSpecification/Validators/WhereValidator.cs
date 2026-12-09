@@ -1,10 +1,18 @@
 ﻿namespace OpenSpecification;
 
+/// <summary>
+/// Validates an entity against a specification's <see cref="ISpecification{T}.WhereExpressions"/>.
+/// </summary>
 public class WhereValidator : IValidator
 {
     private WhereValidator() { }
+
+    /// <summary>
+    /// Gets the singleton instance of <see cref="WhereValidator"/>.
+    /// </summary>
     public static WhereValidator Instance { get; } = new WhereValidator();
 
+    /// <inheritdoc/>
     public bool IsValid<T>(T entity, ISpecification<T> specification)
     {
         if (Specification<T>.TryGetOwnWhereExpressions(specification, out var ownWhere, out var fallbackWhere))

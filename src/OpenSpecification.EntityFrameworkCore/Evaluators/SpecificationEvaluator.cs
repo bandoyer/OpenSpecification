@@ -6,12 +6,18 @@ public class SpecificationEvaluator : ISpecificationEvaluator
     // Will use singleton for default configuration. Yet, it can be instantiated if necessary, with default or provided evaluators.
 
     /// <summary>
-    /// <see cref="SpecificationEvaluator" /> instance with default evaluators..
+    /// Gets the default <see cref="SpecificationEvaluator" /> instance configured with the built-in EF Core evaluators.
     /// </summary>
     public static SpecificationEvaluator Default { get; } = new SpecificationEvaluator();
 
+    /// <summary>
+    /// Gets the ordered list of partial evaluators applied when building EF Core queries.
+    /// </summary>
     protected List<IEvaluator> Evaluators { get; }
 
+    /// <summary>
+    /// Initializes a new instance of the <see cref="SpecificationEvaluator"/> class with the default EF Core evaluators.
+    /// </summary>
     public SpecificationEvaluator()
     {
         Evaluators =
@@ -33,6 +39,10 @@ public class SpecificationEvaluator : ISpecificationEvaluator
         ];
     }
 
+    /// <summary>
+    /// Initializes a new instance of the <see cref="SpecificationEvaluator"/> class with the specified evaluators.
+    /// </summary>
+    /// <param name="evaluators">The partial evaluators to apply when building EF Core queries.</param>
     public SpecificationEvaluator(IEnumerable<IEvaluator> evaluators)
     {
         Evaluators = evaluators.ToList();

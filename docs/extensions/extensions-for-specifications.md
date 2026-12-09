@@ -53,7 +53,9 @@ public class CustomerSpec : Specification<Customer>
 
 ## Extending the specification state
 
-The internal Specification state is built around the features provided by default. However, custom behaviors often require storing additional state, used by custom builder extensions and evaluators. To support this, `Specification` exposes the `Items` property, which is a `Dictionary<string, object>`. This is a common extensibility pattern in many libraries. 
+The internal Specification state is built around the features provided by default. However, custom behaviors often require storing additional state, used by custom builder extensions and evaluators. To support this, `Specification` exposes the `Items` property, which is a `Dictionary<string, object>` initialized lazily on first access.
+
+Because reading `specification.Items` directly allocates an empty dictionary whenever no custom items were added, custom evaluators should avoid touching `specification.Items` on specifications that do not use it. When `specification` is a `Specification<T>`, use the non-allocating `HasItems` property or `TryGetItem(string key, out object? value)` method, and fall back to `specification.Items` only for custom `ISpecification<T>` implementations.
 
 Let’s walk through implementing a custom `IgnoreAutoIncludes` behavior. This also demonstrates generic extensions for `Specification<T>`.
 
@@ -85,7 +87,11 @@ public class IgnoreAutoIncludesEvaluator : IEvaluator
 
     public IQueryable<T> GetQuery<T>(IQueryable<T> query, ISpecification<T> specification) where T : class
     {
-        if (specification.Items.ContainsKey("IgnoreAutoIncludes"))
+        var ignoreAutoIncludes = specification is Specification<T> concrete
+            ? concrete.HasItems && concrete.TryGetItem("IgnoreAutoIncludes", out _)
+            : specification.Items.ContainsKey("IgnoreAutoIncludes");
+
+        if (ignoreAutoIncludes)
         {
             query = query.IgnoreAutoIncludes();
         }

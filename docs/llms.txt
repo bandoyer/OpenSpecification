@@ -1,6 +1,6 @@
 # OpenSpecification
 
-> OpenSpecification is a .NET library for query specifications: reusable, testable query objects (`Specification<T>`, `Specification<T, TResult>`) evaluated by EF Core or in memory. It continues Ardalis.Specification under the MIT license. v11 targets net10.0 (EF Core 10) and net11.0 (EF Core 11); EF6 and older frameworks stay on 10.x.
+> OpenSpecification is a .NET library for query specifications: reusable, testable query objects (`Specification<T>`, `Specification<T, TResult>`) evaluated by EF Core or in memory. It continues Ardalis.Specification under the MIT license. v11 targets net10.0 (EF Core 10) and net11.0 (EF Core 11); `OpenSpecification` is trim- and NativeAOT-compatible (`IsTrimmable`/`IsAotCompatible`), `OpenSpecification.EntityFrameworkCore` is trim-compatible (`IsTrimmable`), and EF6/older frameworks stay on 10.x.
 
 Packages: `OpenSpecification` (specifications, `Query` builder, repository interfaces, in-memory evaluation, `InMemoryRepository<T>` in `OpenSpecification.Testing`, paging types in `OpenSpecification.Paging`, bundled OSPEC001-OSPEC006 analyzers) and `OpenSpecification.EntityFrameworkCore` (`RepositoryBase<T>`, `ContextFactoryRepositoryBase<TEntity, TContext>`, `DbSet` extensions). Code remembered from Ardalis.Specification 6-9 often fails here: `GetBySpecAsync` (use `FirstOrDefaultAsync`), `SingleResultSpecification` (use `Specification<T>`), `OrderByResult` (use `Select(...).OrderBy(...)`), `EnableCache` (never cached; cache in your own layer) and `EFRepositoryFactory` (inject `IDbContextFactory<TContext>`) are gone, `PostProcessingAction` runs only in list methods, and paged specifications set no `Skip`/`Take`.
 
@@ -14,7 +14,7 @@ Packages: `OpenSpecification` (specifications, `Query` builder, repository inter
 
 ## Usage
 
-- [How to Create Specifications](https://bandoyer.github.io/OpenSpecification/usage/create-specifications.html): `Specification<T>`, projections, `Specification.For` inline specifications, `Query.ApplyCriteria`, `Describe()`.
+- [How to Create Specifications](https://bandoyer.github.io/OpenSpecification/usage/create-specifications.html): `Specification<T>`, projections, `Specification.For` inline specifications, `Query.ApplyCriteria`, `ISpecification<T>.Describe()`.
 - [Repository Pattern](https://bandoyer.github.io/OpenSpecification/usage/use-specification-repository-pattern.html): passing specifications to a repository.
 - [Built In Abstract Repository](https://bandoyer.github.io/OpenSpecification/usage/use-built-in-abstract-repository.html): `RepositoryBase<T>`, `IUnitOfWork`, `AutoSaveChanges`, `ContextFactoryRepositoryBase`, `UpdateAsync` tracking rules.
 - [Specifications with a DbContext](https://bandoyer.github.io/OpenSpecification/usage/use-specification-dbcontext.html): `DbSet` extensions and `WithSpecification`.
@@ -30,9 +30,9 @@ Packages: `OpenSpecification` (specifications, `Query` builder, repository inter
 - [Search](https://bandoyer.github.io/OpenSpecification/features/search.html): SQL `LIKE` patterns, OR within a group and AND across groups.
 - [Include](https://bandoyer.github.io/OpenSpecification/features/include.html): `Include`, `ThenInclude` and string includes.
 - [OrderBy](https://bandoyer.github.io/OpenSpecification/features/orderby.html): entity ordering, `ThenBy`, one primary chain per stage.
-- [Skip](https://bandoyer.github.io/OpenSpecification/features/skip.html): skipping rows; for pages, use Paged results instead.
-- [Take](https://bandoyer.github.io/OpenSpecification/features/take.html): limiting rows; for pages, use Paged results instead.
-- [Select](https://bandoyer.github.io/OpenSpecification/features/select.html): `Select`, `SelectMany`, and post-projection `Distinct`/`OrderBy`/`Skip`/`Take`.
+- [Skip](https://bandoyer.github.io/OpenSpecification/features/skip.html): entity, post-projection (`ResultSkip`), and grouped row slicing; negative values throw; for pages, use Paged results instead.
+- [Take](https://bandoyer.github.io/OpenSpecification/features/take.html): entity, post-projection (`ResultTake`), and grouped row capping; negative values throw; for pages, use Paged results instead.
+- [Select](https://bandoyer.github.io/OpenSpecification/features/select.html): `Select`, `SelectMany`, and post-projection `Distinct`/`OrderBy`/`Skip`/`Take` (post-projection `Skip`/`Take` always run after projection).
 - [Distinct](https://bandoyer.github.io/OpenSpecification/features/distinct.html): entity and projected `Distinct()`, counting, and the entity-`OrderBy` conflict.
 - [GroupBy](https://bandoyer.github.io/OpenSpecification/features/groupby.html): grouped projections, `Having`, group ordering and paging.
 - [PostProcessingAction](https://bandoyer.github.io/OpenSpecification/features/postprocessingaction.html): the in-memory step, the methods that apply it, and the ones that throw.
@@ -48,7 +48,7 @@ Packages: `OpenSpecification` (specifications, `Query` builder, repository inter
 ## Extensions
 
 - [Define your own evaluators](https://bandoyer.github.io/OpenSpecification/extensions/extend-define-evaluators.html): `IEvaluator`, `IInMemoryEvaluator`, `SpecificationEvaluationStage`.
-- [Specification extensions](https://bandoyer.github.io/OpenSpecification/extensions/extensions-for-specifications.html): adding builder methods of your own.
+- [Specification extensions](https://bandoyer.github.io/OpenSpecification/extensions/extensions-for-specifications.html): adding builder methods of your own and non-allocating `HasItems`/`TryGetItem` state lookups.
 
 ## Optional
 

@@ -2,11 +2,19 @@
 
 namespace OpenSpecification.EntityFrameworkCore;
 
+/// <summary>
+/// Applies strongly typed <see cref="ISpecification{T}.IncludeExpressions"/> to an EF Core query without reflection or runtime expression compilation.
+/// </summary>
 public class IncludeEvaluator : IEvaluator
 {
     private IncludeEvaluator() { }
+
+    /// <summary>
+    /// Gets the singleton instance of <see cref="IncludeEvaluator"/>.
+    /// </summary>
     public static IncludeEvaluator Instance { get; } = new();
 
+    /// <inheritdoc/>
     public bool AppliesTo(SpecificationEvaluationStage stage)
         => stage is SpecificationEvaluationStage.Full or SpecificationEvaluationStage.ProjectionInput;
 

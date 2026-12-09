@@ -48,8 +48,8 @@ var adults = Specification.For<Customer>(q => q
 
 var adultNames = Specification.For<Customer, CustomerDto>(q => q
     .Where(x => x.Age >= 18)
-    .Select(x => new CustomerDto(x.Id, x.Name))
-    .OrderBy(x => x.Name));
+    .OrderBy(x => x.Name)
+    .Select(x => new CustomerDto(x.Id, x.Name)));
 
 var customers = await repository.ListAsync(adults, cancellationToken);
 var names = await repository.ListAsync(adultNames, cancellationToken);
@@ -106,7 +106,7 @@ var active = Specification.For<Customer>(q => q.ApplyCriteria(new ActiveCustomer
 
 ## Describing a Specification
 
-`Describe()` returns a one-line summary of the clauses a specification defines, for a log line, a test failure message, or the debugger, which shows it in place of the type name:
+`Describe()` (available on `Specification<T>` and on any `ISpecification<T>` via the `ISpecification<T>.Describe()` extension) returns a one-line summary of the clauses a specification defines, for a log line, a test failure message, or the debugger, which shows it in place of the type name:
 
 ```csharp
 new OrdersByCustomerSpec().Describe();
@@ -116,7 +116,7 @@ Specification.For<Customer, string>(q => q.GroupBy(c => c.City).Having(g => g.Co
 // Specification<Customer, String>: GroupBy(Having(1), Select)
 ```
 
-Clauses appear in the order evaluation applies them, each only when set, with counts rather than expression text: `Where`, `Search`, `Include`, `ThenInclude`, `IncludeString`, `OrderBy`, then `Select`, `SelectMany` or `GroupBy(...)`, then `Distinct`, `ResultOrderBy` (ordering after `Select`), `Skip`, `Take`, `PostProcessingAction(entity)`, `PostProcessingAction(result)`, the tracking and query-filter flags, `TagWith` and `Items`. A specification with no clauses reads `<TypeName>: (empty)`. `Describe()` never evaluates an expression or touches a database, and `ToString()` still returns the type name.
+Clauses appear in a fixed pipeline order, each only when set, with counts rather than expression text: `Where`, `Search`, `Include`, `ThenInclude`, `IncludeString`, `OrderBy`, then for entity specifications `Distinct`, `Skip`, `Take`, and for projection specifications entity `Skip`, `Take`, then `Select`, `SelectMany` or `GroupBy(Having, OrderBy, Select, Skip, Take)`, then `Distinct`, `ResultOrderBy` (ordering after `Select`), `ResultSkip`, `ResultTake` (paging after `Select`/`SelectMany`), then `PostProcessingAction(entity)`, `PostProcessingAction(result)`, the tracking and query-filter flags, `TagWith` and `Items`. A specification with no clauses reads `<TypeName>: (empty)`. `Describe()` never evaluates an expression, never allocates `Items` on `Specification<T>`, and never touches a database; `ToString()` still returns the type name.
 
 When a specification is built wrongly, such as calling `Skip` twice or projecting without a `Select`, the exception names the specification type and says how to fix it.
 

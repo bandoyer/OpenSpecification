@@ -2,14 +2,23 @@
 
 namespace OpenSpecification.EntityFrameworkCore;
 
+/// <summary>
+/// Applies SQL <c>LIKE</c> filters from <see cref="ISpecification{T}.SearchCriterias"/> to an EF Core query, ORing expressions within each search group and ANDing across groups.
+/// </summary>
 public class SearchEvaluator : IEvaluator
 {
     private SearchEvaluator() { }
+
+    /// <summary>
+    /// Gets the singleton instance of <see cref="SearchEvaluator"/>.
+    /// </summary>
     public static SearchEvaluator Instance { get; } = new SearchEvaluator();
 
+    /// <inheritdoc/>
     public bool AppliesTo(SpecificationEvaluationStage stage)
         => stage is SpecificationEvaluationStage.Full or SpecificationEvaluationStage.CriteriaOnly or SpecificationEvaluationStage.ProjectionInput;
 
+    /// <inheritdoc/>
     public IQueryable<T> GetQuery<T>(IQueryable<T> query, ISpecification<T> specification) where T : class
     {
         if (Specification<T>.TryGetOwnSearchExpressions(specification, out var ownSearch, out var fallbackSearch))

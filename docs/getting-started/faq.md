@@ -11,7 +11,7 @@ The library sets only the minimum required TFM (Target Framework). If you're on 
 
 ## Which versions of EF Core can I use?
 
-The `OpenSpecification.EntityFrameworkCore` package depends only on the core `Microsoft.EntityFrameworkCore` package and sets the minimum required version. You can freely install a newer EF Core package explicitly. We do monitor the EF changes closely and will update our minimum required version as necessary. 
+The `OpenSpecification.EntityFrameworkCore` package depends on `Microsoft.EntityFrameworkCore` and `Microsoft.EntityFrameworkCore.Relational` and sets the minimum required version for each target framework (`net10.0` for EF Core 10 and `net11.0` for EF Core 11). You can freely install a newer EF Core package explicitly. We do monitor the EF changes closely and will update our minimum required version as necessary.
 
 As a consumer, you will always install a EF provider package (e.g. `Microsoft.EntityFrameworkCore.SqlServer`). By doing so, the dependency graph is updated automatically and you'll be consuming the specified newer version, regardless of our defined minimum version. 
 
@@ -39,25 +39,24 @@ Both were removed in v11.0. `SingleOrDefaultAsync` now accepts any `ISpecificati
 
 ### What should I do instead?
 
-- **Use Extension Methods:** The recommended approach is to use extension methods to encapsulate reusable query logic. You can define extension methods for `ISpecificationBuilder<T>` to add common filters, includes, or other logic, and then use these extensions in your specifications as needed.
-- **See Extensions Documentation:** For examples and guidance, see the [Extensions documentation](../extensions/extensions-for-specifications.md).
+- **Use `Query.ApplyCriteria(otherSpec)` for filter reuse:** When you already have a specification whose `Where` and `Search` clauses you want to reuse without inheriting its ordering, paging, includes, flags, or projection, call `Query.ApplyCriteria(otherSpec)` inside another specification's constructor or `Specification.For` lambda. See [Reusing Another Specification's Criteria](../usage/create-specifications.md#reusing-another-specifications-criteria).
+- **Use Extension Methods:** For broader reusable query logic (combining filters, includes, ordering, or custom state), define extension methods on `ISpecificationBuilder<T>` and call them in your specifications. See the [Extensions documentation](../extensions/extensions-for-specifications.md).
 
 **Summary:**
-If you need to reuse logic, prefer extension methods over composite specifications. This keeps your specifications simple, explicit, and maintainable.
+For filter reuse, use `Query.ApplyCriteria(otherSpec)`. For broader reusable query logic, prefer extension methods over arbitrary boolean composition. This keeps your specifications simple, explicit, and maintainable.
 
 ### Can I implement the composition by myself?
 
 Yes. The internal infrastructure is designed to be extensible. You are free to implement your own specification composition logic via custom extensions. Examples are available in the linked GitHub issues above. However, keep in mind:
 - These implementations are often opinionated and specific to your project’s needs.
-- That’s why composition is not included as a built-in feature—it’s too context-dependent.
+- That’s why general boolean composition is not included as a built-in feature—it’s too context-dependent.
 
-### WithProjectionOf feature
+### Built-in composition: `ApplyCriteria` and `WithProjectionOf`
 
-While general composition isn't supported, we do support one specific composition scenario: projection reuse. The WithProjectionOf extension allows you to:
-- Reuse all query logic (e.g., filtering, ordering, includes) from an existing specification
-- Apply a different projection (Select or SelectMany) on top of it
+While general boolean composition isn't supported, OpenSpecification provides two focused, built-in composition features:
 
-This creates a new combined specification while leaving the original specifications unchanged. For more details, see the [WithProjectionOf feature](../features/withprojectionof.md) documentation.
+- **`Query.ApplyCriteria(otherSpec)`** copies another specification's `Where` and `Search` criteria into the specification you are building, leaving behind its ordering, paging, includes, flags, projection, `PostProcessingAction`, and `Items`. See [Reusing Another Specification's Criteria](../usage/create-specifications.md#reusing-another-specifications-criteria).
+- **`source.WithProjectionOf(projectionSpec)`** reuses all query logic (filtering, ordering, includes, etc.) from an existing specification and applies a different projection (`Select`, `SelectMany`, or `GroupBy`, along with its post-projection `Distinct`, ordering, paging, and `PostProcessingAction`) on top of it, returning a new combined specification while leaving both inputs unchanged. See the [WithProjectionOf feature](../features/withprojectionof.md) documentation.
 
 ## How to use OrderBy with string column name?
 

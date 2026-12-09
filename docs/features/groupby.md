@@ -181,7 +181,7 @@ Across EF Core and In-Memory, a grouped specification evaluates in this order:
 8. Group `Skip` / `Take` (`Skip(0)` is omitted on `IQueryable`; `Take(0)` returns empty)
 9. `PostProcessingAction` (projection-level only, on list-returning methods: `ListAsync`, `ToListAsync`, `ToEnumerableAsync`, and `InMemorySpecificationEvaluator.Evaluate`; unsupported execution paths and entity-level `PostProcessingAction` fail fast with `NotSupportedException`)
 
-Pre-group `Include` and other non-criteria evaluators are not applied when evaluating a grouped specification. `IsSatisfiedBy(entity)` validates entity-level `Where` and `Search` criteria only and ignores `GroupBy`, `Having`, and `Distinct`.
+Grouped evaluation runs only evaluators whose `AppliesTo(SpecificationEvaluationStage)` includes `SpecificationEvaluationStage.CriteriaOnly` (such as `Where`, `Search`, `IgnoreQueryFilters`, and `TagWith`; see [How to Define Your Own Evaluators](../extensions/extend-define-evaluators.md)). Pre-group `Include` is not applied. `IsSatisfiedBy(entity)` validates entity-level `Where` and `Search` criteria only and ignores `GroupBy`, `Having`, and `Distinct`.
 
 ## `CountAsync`, `AnyAsync`, and Paging
 
@@ -222,17 +222,18 @@ Both input specifications remain unchanged and isolated from later mutations. En
 
 | Condition | Exception | When |
 |---|---|---|
-| Calling `GroupBy` more than once on the same specification | `DuplicateGroupByException` | Builder time |
-| Calling active group `Skip` or `Take` more than once (including once before `.Select` and once after) | `DuplicateSkipException` / `DuplicateTakeException` | Builder time |
-| Calling `GroupBy` without calling `.Select(g => ...)` | `SelectorNotFoundException` | Evaluation time |
-| Combining `GroupBy` with entity `Query.Select(...)` or `Query.SelectMany(...)` | `ConcurrentSelectorsException` | Evaluation time |
-| Defining two active group `OrderBy` / `OrderByDescending` chains | `DuplicateOrderChainException` | Evaluation time |
-| Combining entity `OrderBy` before `GroupBy` | `NotSupportedException` | Evaluation time (0 SQL) |
-| Combining entity `Skip` or `Take` before `GroupBy` | `NotSupportedException` | Evaluation time (0 SQL) |
-| Combining active group `OrderBy` / `OrderByDescending` with post-group `Distinct()` (or pre-`GroupBy` `Query.Distinct()`) | `NotSupportedException` | Evaluation time (0 SQL) |
-| Combining active group `OrderBy` / `OrderByDescending` with active post-select `OrderBy` | `NotSupportedException` | Evaluation time (0 SQL) |
-| Defining two active primary post-select `OrderBy` / `OrderByDescending` chains | `DuplicateOrderChainException` | Evaluation time (0 SQL) |
-| Calling `PagedListAsync` / `ToPagedListAsync` on a grouped spec with group `Skip > 0` or `Take >= 0` | `ArgumentException` | Before query (0 SQL) |
+| Calling `GroupBy` more than once on the same specification ([OSPEC005](../usage/analyzers.md#ospec005)) | `DuplicateGroupByException` | Builder time |
+| Calling active group `Skip` or `Take` more than once (including once before `.Select` and once after; [OSPEC005](../usage/analyzers.md#ospec005)) | `DuplicateSkipException` / `DuplicateTakeException` | Builder time |
+| Passing a negative group `Skip` or `Take` value when active | `ArgumentOutOfRangeException` | Builder time |
+| Calling `GroupBy` without calling `.Select(g => ...)` ([OSPEC001](../usage/analyzers.md#ospec001)) | `SelectorNotFoundException` | Evaluation time |
+| Combining `GroupBy` with entity `Query.Select(...)` or `Query.SelectMany(...)` ([OSPEC006](../usage/analyzers.md#ospec006)) | `ConcurrentSelectorsException` | Evaluation time |
+| Defining two active group `OrderBy` / `OrderByDescending` chains ([OSPEC005](../usage/analyzers.md#ospec005)) | `DuplicateOrderChainException` | Evaluation time |
+| Starting group or post-select ordering with `ThenBy` / `ThenByDescending` without a leading `OrderBy` / `OrderByDescending` | `ArgumentException` | Evaluation time (0 SQL) |
+| Combining entity `OrderBy`, `Skip`, or `Take` before `GroupBy` ([OSPEC002](../usage/analyzers.md#ospec002)) | `NotSupportedException` | Evaluation time (0 SQL) |
+| Combining active group `OrderBy` / `OrderByDescending` with post-group `Distinct()` (or pre-`GroupBy` `Query.Distinct()`) or active post-select `OrderBy` ([OSPEC002](../usage/analyzers.md#ospec002)) | `NotSupportedException` | Evaluation time (0 SQL) |
+| Defining two active primary post-select `OrderBy` / `OrderByDescending` chains ([OSPEC005](../usage/analyzers.md#ospec005)) | `DuplicateOrderChainException` | Evaluation time (0 SQL) |
+| Evaluating a grouped spec that carries an entity-level `PostProcessingAction` (for example via `WithProjectionOf`; see [PostProcessingAction](./postprocessingaction.md#unsupported-paths-fail-fast-with-notsupportedexception)) | `NotSupportedException` | Evaluation time (0 SQL) |
+| Calling `PagedListAsync` / `ToPagedListAsync` / `EvaluatePaged` on a grouped spec with group `Skip` or `Take` (see [How to get a page of results](../usage/use-paged-results.md#projections-distinct-and-groupby) and [OSPEC003](../usage/analyzers.md#ospec003)) | `ArgumentException` | Before query (0 SQL) |
 
 Each of these messages names the offending specification type and says how to fix it, for example `Specification 'CityTotalsSpec' calls GroupBy() more than once. Call GroupBy() only once in the same specification, ...`.
 

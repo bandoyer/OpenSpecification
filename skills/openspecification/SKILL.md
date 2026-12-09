@@ -7,8 +7,9 @@ description: Writes and reviews query code that uses the OpenSpecification NuGet
 
 OpenSpecification continues Ardalis.Specification under the MIT license. Most specification code an agent has seen was written for Ardalis.Specification 6 to 9, and much of it no longer compiles or no longer behaves the same here. Trust this file, the package's XML docs, and the build's OSPEC warnings over remembered Ardalis APIs.
 
-- Packages: `OpenSpecification` (core, in-memory evaluation, testing, analyzers) and `OpenSpecification.EntityFrameworkCore` (EF Core repositories and `DbSet` extensions). Both target `net10.0` (EF Core 10) and `net11.0` (EF Core 11) only. EF6, `netstandard2.0`, `net8.0` and `net9.0` stay on the 10.x line.
+- Packages: `OpenSpecification` (core, in-memory evaluation, testing, analyzers; trim- and NativeAOT-compatible via `IsTrimmable`/`IsAotCompatible`) and `OpenSpecification.EntityFrameworkCore` (EF Core repositories and `DbSet` extensions; trim-compatible via `IsTrimmable`). Both target `net10.0` (EF Core 10) and `net11.0` (EF Core 11) only. EF6, `netstandard2.0`, `net8.0` and `net9.0` stay on the 10.x line.
 - Namespaces: `OpenSpecification` (specifications, builder, repository interfaces, `IUnitOfWork`), `OpenSpecification.EntityFrameworkCore` (`RepositoryBase<T>`, `ContextFactoryRepositoryBase<TEntity, TContext>`, `DbSetExtensions`), `OpenSpecification.Paging` (`PagingFilter`, `PagedResult<T>`, `PaginationSettings`), `OpenSpecification.Testing` (`InMemoryRepository<T>`).
+- Custom evaluators: read custom metadata through `Specification<T>.HasItems` / `TryGetItem` (falling back to `ISpecification<T>.Items` for custom implementations) so specifications without custom items don't allocate a dictionary. `IncludeEvaluator.Instance` is a read-only property.
 
 ## Write a specification
 
@@ -41,11 +42,11 @@ var adults = Specification.For<Customer>(q => q.Where(c => c.Age >= 18).OrderBy(
 var page = await repository.PagedListAsync(adults, filter, cancellationToken);
 ```
 
-- `spec.Describe()` returns a one-line summary such as `ActiveCustomersSpec: Where(2), Include(1), OrderBy(2), AsNoTracking`; the debugger shows it too. Use it in logs and test messages.
+- `spec.Describe()` (available on `Specification<T>` and on any `ISpecification<T>`) returns a one-line summary such as `ActiveCustomersSpec: Where(2), Include(1), OrderBy(2), AsNoTracking`; the debugger shows it too. Use it in logs and test messages.
 
 ## Project with Select, SelectMany or GroupBy
 
-Derive from `Specification<T, TResult>`. A projection specification needs one selector: `Select`, `SelectMany`, or `GroupBy(...).Select(...)`. After `Select`/`SelectMany`, the builder moves to the projected stage, where `Distinct()`, `OrderBy`/`ThenBy` on `TResult`, `Skip`, `Take` and `PostProcessingAction` chain. `Distinct()` and `OrderBy` then run on the projected values; `Skip`/`Take` run after the projection when one of them is set, and otherwise on the entities before it (so `SelectMany(...).Take(2)` alone takes two entities and returns all their rows).
+Derive from `Specification<T, TResult>`. A projection specification needs one selector: `Select`, `SelectMany`, or `GroupBy(...).Select(...)`. After `Select`/`SelectMany`, the builder moves to the projected stage, where `Distinct()`, `OrderBy`/`ThenBy` on `TResult`, `Skip`, `Take` and `PostProcessingAction` chain and always run on the projected values (so `SelectMany(...).Take(2)` returns at most two flattened rows; place `Skip`/`Take` before `Select`/`SelectMany` to slice entities first, and don't combine pre- and post-projection `Skip`/`Take`). Negative active `Skip`/`Take` values throw `ArgumentOutOfRangeException` across entity, projected, and grouped builders.
 
 ```csharp
 using OpenSpecification;
@@ -191,7 +192,7 @@ Each line: what fails, what it throws, the build warning the bundled analyzer sh
 1. `Query.PostProcessingAction(...)` on a spec passed to `FirstOrDefaultAsync` (or any path outside the list above): `NotSupportedException`, OSPEC004. Use `ListAsync`, or move the logic into `Where`.
 2. `Query.OrderBy(c => c.Name).Take(10)` on a spec passed to `PagedListAsync`: `ArgumentException`, OSPEC003. Drop `Skip`/`Take`; the `IPagingFilter` sets the page.
 3. `Query.OrderBy(c => c.Name); Query.Select(c => c.City).Distinct();`: `NotSupportedException`, OSPEC002. Write `Query.Select(c => c.City).Distinct().OrderBy(city => city)`.
-4. A `Specification<Customer, string>` that never calls `Select`, `SelectMany` or `GroupBy`: `SelectorNotFoundException`, OSPEC001. Add the selector.
+4. A `Specification<Customer, string>` that never calls `Select`, `SelectMany`, `GroupBy(...).Select(...)`, or `GroupBy(key, result)` (calling 1-arg `GroupBy` alone has no selector): `SelectorNotFoundException`, OSPEC001. Add the selector.
 5. `Query.OrderBy(c => c.Name); Query.OrderBy(c => c.City);`: `DuplicateOrderChainException`, OSPEC005 (also a second `Skip`, `Take` or `GroupBy`). Use `ThenBy`.
 6. `Query.Select(...)` and `Query.SelectMany(...)` in one spec: `ConcurrentSelectorsException`, OSPEC006. Keep one selector.
 
@@ -205,7 +206,7 @@ From Ardalis.Specification (each fails to compile, or names a removed API):
 | `Query.OrderByResult(...)`, `ThenByResult(...)` | `Query.Select(...).OrderBy(...).ThenBy(...)` |
 | `Query.EnableCache(...)`, `WithCacheKey`, `CacheKey` | Removed (never cached). Cache in your own layer, e.g. `HybridCache`. |
 | `repository.SaveChangesAsync()` through `IRepositoryBase<T>` | Inject `IUnitOfWork` (the same `RepositoryBase<T>` instance) |
-| `EFRepositoryFactory`, `IRepositoryFactory` | Inject `IDbContextFactory<TContext>`, or derive from `ContextFactoryRepositoryBase<TEntity, TContext>` |
+| `EFRepositoryFactory`, `IRepositoryFactory`, `ContextFactoryRepositoryBaseOfT` | Inject `IDbContextFactory<TContext>`, or derive from `ContextFactoryRepositoryBase<TEntity, TContext>` |
 | `Specification<T>.IsChainDiscarded` | Removed; delete the reference (builders track discarded chains themselves) |
 | `IDistinctSpecification`, `IIgnoredQueryFiltersSpecification` | Read `ISpecification<T>.IsDistinct` and `ISpecification<T>.IgnoredQueryFilters` |
 | `new OrderExpressionInfo<T>(...)`, `new IncludeExpressionInfo(...)` | `OrderExpressionInfo<T>.Create(...)`, `IncludeExpressionInfo<T>.Include(...)` |

@@ -7,11 +7,17 @@
 public class IgnoreQueryFiltersEvaluator : IEvaluator
 {
     private IgnoreQueryFiltersEvaluator() { }
+
+    /// <summary>
+    /// Gets the singleton instance of <see cref="IgnoreQueryFiltersEvaluator"/>.
+    /// </summary>
     public static IgnoreQueryFiltersEvaluator Instance { get; } = new IgnoreQueryFiltersEvaluator();
 
+    /// <inheritdoc/>
     public bool AppliesTo(SpecificationEvaluationStage stage)
         => stage is SpecificationEvaluationStage.Full or SpecificationEvaluationStage.CriteriaOnly or SpecificationEvaluationStage.ProjectionInput;
 
+    /// <inheritdoc/>
     public IQueryable<T> GetQuery<T>(IQueryable<T> query, ISpecification<T> specification) where T : class
     {
         if (specification.IgnoreQueryFilters)
