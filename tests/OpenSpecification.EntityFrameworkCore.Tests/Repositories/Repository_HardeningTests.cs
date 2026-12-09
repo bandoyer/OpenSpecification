@@ -375,6 +375,112 @@ public class Repository_HardeningTests(TestFactory factory) : IntegrationTest(fa
         trackingFactory.AsyncCalls.Should().Be(0);
     }
 
+    [Fact]
+    public async Task AddRangeAndDeleteRange_EnumerateEnumerableOfT_IgnoringCovariantReadOnlyListIndexer()
+    {
+        var selected = new Country { Name = "Selected" };
+        var keep = new Country { Name = "Keep" };
+        var selectedForFactory = new Country { Name = "SelectedFactory" };
+        await SeedRangeAsync<Country>([selected, keep, selectedForFactory]);
+
+        var featured = new SpecialCountry { Id = keep.Id, Name = "Featured" };
+
+        var (context, sql) = CreateInterceptedContext();
+        await using (context)
+        {
+            var scopedRepo = new InstrumentedRepository<Country>(context);
+            var (contextFactory, factorySql) = CreateInterceptedFactory();
+            var factoryRepo = new InstrumentedFactoryRepository<Country>(contextFactory);
+
+            // 1. Non-ICollection IEnumerable<Country> implementing covariant IReadOnlyList<SpecialCountry>:
+            //    AddRangeAsync and DeleteRangeAsync must enumerate IEnumerable<Country>, never index IReadOnlyList<SpecialCountry>.
+            var added = new Country { Name = "AddedFromSelection" };
+            var addResult = await scopedRepo.AddRangeAsync(new CountrySelection([added], featured));
+            addResult.Should().ContainSingle().Which.Name.Should().Be("AddedFromSelection");
+
+            var deleted = await scopedRepo.DeleteRangeAsync(new CountrySelection([new Country { Id = selected.Id, Name = "Selected" }], featured));
+            deleted.Should().Be(1);
+
+            var factoryDeleted = await factoryRepo.DeleteRangeAsync(new CountrySelection([new Country { Id = selectedForFactory.Id, Name = "SelectedFactory" }], featured));
+            factoryDeleted.Should().Be(1);
+
+            await using (var verifyDb = new TestDbContext(_factory.DbContextOptions))
+            {
+                (await verifyDb.Countries.AsNoTracking().OrderBy(c => c.Name).Select(c => c.Name).ToListAsync())
+                    .Should().Equal("AddedFromSelection", "Keep");
+            }
+
+            // Null element in IEnumerable<Country> must still fail atomically even when covariant IReadOnlyList<SpecialCountry> has only non-null items.
+            context.ChangeTracker.Clear();
+            sql.Reset();
+            var savesBefore = scopedRepo.SaveChangesCalls;
+            var (nullFactory, nullFactorySql) = CreateInterceptedFactory();
+            var nullFactoryRepo = new InstrumentedFactoryRepository<Country>(nullFactory);
+
+            var selectionWithNull = new CountrySelection([new Country { Name = "PartialSel" }, null!], featured);
+            (await FluentActions.Awaiting(() => scopedRepo.AddRangeAsync(selectionWithNull))
+                .Should().ThrowAsync<ArgumentNullException>()).WithParameterName("entities");
+            (await FluentActions.Awaiting(() => scopedRepo.DeleteRangeAsync(selectionWithNull))
+                .Should().ThrowAsync<ArgumentNullException>()).WithParameterName("entities");
+            (await FluentActions.Awaiting(() => nullFactoryRepo.AddRangeAsync(selectionWithNull))
+                .Should().ThrowAsync<ArgumentNullException>()).WithParameterName("entities");
+            (await FluentActions.Awaiting(() => nullFactoryRepo.DeleteRangeAsync(selectionWithNull))
+                .Should().ThrowAsync<ArgumentNullException>()).WithParameterName("entities");
+
+            // 2. ICollection<Country> implementing covariant IReadOnlyList<SpecialCountry>:
+            //    ValidateEntityRange must validate ICollection<Country> via foreach, not the covariant indexer.
+            var dualWithNull = new DualCollection([new Country { Name = "PartialDual" }, null!], featured);
+            (await FluentActions.Awaiting(() => scopedRepo.AddRangeAsync(dualWithNull))
+                .Should().ThrowAsync<ArgumentNullException>()).WithParameterName("entities");
+            (await FluentActions.Awaiting(() => scopedRepo.DeleteRangeAsync(dualWithNull))
+                .Should().ThrowAsync<ArgumentNullException>()).WithParameterName("entities");
+            (await FluentActions.Awaiting(() => nullFactoryRepo.AddRangeAsync(dualWithNull))
+                .Should().ThrowAsync<ArgumentNullException>()).WithParameterName("entities");
+            (await FluentActions.Awaiting(() => nullFactoryRepo.DeleteRangeAsync(dualWithNull))
+                .Should().ThrowAsync<ArgumentNullException>()).WithParameterName("entities");
+
+            context.ChangeTracker.Entries().Should().BeEmpty();
+            scopedRepo.SaveChangesCalls.Should().Be(savesBefore);
+            sql.TotalCommands.Should().Be(0);
+            nullFactory.AsyncCalls.Should().Be(0);
+            nullFactory.Made.Should().BeEmpty();
+            nullFactorySql.TotalCommands.Should().Be(0);
+
+            // Valid DualCollection preserves ICollection<Country> reference identity and enumerates ICollection<Country>.
+            var dualValid = new DualCollection([new Country { Name = "DualAdded" }], featured);
+            var dualResult = await scopedRepo.AddRangeAsync(dualValid);
+            dualResult.Should().BeSameAs(dualValid);
+        }
+    }
+
+    private sealed record SpecialCountry : Country;
+
+    private sealed class CountrySelection(Country[] enumerableItems, SpecialCountry indexedItem)
+        : IEnumerable<Country>, IReadOnlyList<SpecialCountry>
+    {
+        public int Count => 1;
+        public SpecialCountry this[int index] => index == 0 ? indexedItem : throw new ArgumentOutOfRangeException(nameof(index));
+        IEnumerator<Country> IEnumerable<Country>.GetEnumerator() => ((IEnumerable<Country>)enumerableItems).GetEnumerator();
+        IEnumerator<SpecialCountry> IEnumerable<SpecialCountry>.GetEnumerator() { yield return indexedItem; }
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => ((IEnumerable<Country>)this).GetEnumerator();
+    }
+
+    private sealed class DualCollection(Country[] enumerableItems, SpecialCountry indexedItem)
+        : ICollection<Country>, IReadOnlyList<SpecialCountry>
+    {
+        public int Count => enumerableItems.Length;
+        public bool IsReadOnly => true;
+        public SpecialCountry this[int index] => index == 0 ? indexedItem : throw new ArgumentOutOfRangeException(nameof(index));
+        public IEnumerator<Country> GetEnumerator() => ((IEnumerable<Country>)enumerableItems).GetEnumerator();
+        IEnumerator<SpecialCountry> IEnumerable<SpecialCountry>.GetEnumerator() { yield return indexedItem; }
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+        public void Add(Country item) => throw new NotSupportedException();
+        public void Clear() => throw new NotSupportedException();
+        public bool Contains(Country item) => Array.IndexOf(enumerableItems, item) >= 0;
+        public void CopyTo(Country[] array, int arrayIndex) => enumerableItems.CopyTo(array, arrayIndex);
+        public bool Remove(Country item) => throw new NotSupportedException();
+    }
+
     private sealed class ReadOnlyListView<T>(List<T> inner) : IReadOnlyList<T>
     {
         public int Count => inner.Count;

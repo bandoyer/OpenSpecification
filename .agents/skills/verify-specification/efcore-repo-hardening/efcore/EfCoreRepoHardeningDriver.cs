@@ -262,6 +262,37 @@ try
             && savedView.Single().Name == "Selected"
             && survivors.SequenceEqual(["Keep", "North"]),
             $"saved={savedView.Single().Name}, survivors=[{string.Join(",", survivors)}]");
+
+        // Covariant IReadOnlyList<SpecialCountry> paired with IEnumerable<Country> or ICollection<Country>:
+        // ValidateEntityRange / MaterializeAndValidate must enumerate IEnumerable<Country>, never index IReadOnlyList<SpecialCountry>.
+        await ResetSeedAsync();
+        await using var covDb = new HardeningContext(options);
+        var covSelected = new Country { Name = "Selected" };
+        var covKeep = new SpecialCountry { Name = "Keep" };
+        covDb.Countries.Add(covSelected);
+        covDb.SpecialCountries.Add(covKeep);
+        await covDb.SaveChangesAsync();
+        covDb.ChangeTracker.Clear();
+
+        var covRepo = new ScopedRepository<Country>(covDb);
+        var covDeleted = await covRepo.DeleteRangeAsync(new CountrySelection([covSelected], covKeep));
+
+        covDb.ChangeTracker.Clear();
+        sqlRecorder.Reset();
+        var covFactory = new RecordingFactory(options);
+        var covFactoryRepo = new FactoryRepository<Country>(covFactory);
+        var dualNull = new DualCollection([new Country { Name = "PartialDual" }, null!], covKeep);
+        var rDualEx = await CaptureAsync(() => covRepo.AddRangeAsync(dualNull));
+        var fDualEx = await CaptureAsync(() => covFactoryRepo.AddRangeAsync(dualNull));
+
+        await using var verifyCov = new HardeningContext(options);
+        var covSurvivors = await verifyCov.Countries.AsNoTracking().OrderBy(c => c.Name).Select(c => c.Name).ToListAsync();
+        Check("covariant-readonlylist-enumerates-target-t",
+            covDeleted == 1
+            && covSurvivors.SequenceEqual(["Keep", "North"])
+            && IsArgNull(rDualEx, "entities") && IsArgNull(fDualEx, "entities")
+            && !covDb.ChangeTracker.Entries().Any() && covFactory.AsyncCalls == 0 && sqlRecorder.TotalCommands == 0,
+            $"deleted={covDeleted}, survivors=[{string.Join(",", covSurvivors)}], rDual={DescribeEx(rDualEx)}, fDual={DescribeEx(fDualEx)}, entries={covDb.ChangeTracker.Entries().Count()}, fAsync={covFactory.AsyncCalls}");
     }
 
     // 3. CancellationToken checks across all 9 write methods on both repositories (AutoSave true/false, empty ranges, precedence)
@@ -523,11 +554,13 @@ static IEnumerable<T> EmptyDeferred<T>()
     yield break;
 }
 
-public sealed class Country
+public class Country
 {
     public int Id { get; set; }
     public string Name { get; set; } = "";
 }
+
+public sealed class SpecialCountry : Country { }
 
 public sealed class Company
 {
@@ -550,6 +583,7 @@ public sealed class HardeningContext(DbContextOptions<HardeningContext> options)
 {
     public bool IsDisposed { get; private set; }
     public DbSet<Country> Countries => Set<Country>();
+    public DbSet<SpecialCountry> SpecialCountries => Set<SpecialCountry>();
     public DbSet<Company> Companies => Set<Company>();
     public DbSet<Store> Stores => Set<Store>();
 
@@ -647,6 +681,32 @@ public sealed class ReadOnlyListView<T>(List<T> inner) : IReadOnlyList<T>
     public T this[int index] => inner[index];
     public IEnumerator<T> GetEnumerator() => inner.GetEnumerator();
     System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+}
+
+public sealed class CountrySelection(Country[] enumerableItems, SpecialCountry indexedItem)
+    : IEnumerable<Country>, IReadOnlyList<SpecialCountry>
+{
+    public int Count => 1;
+    public SpecialCountry this[int index] => index == 0 ? indexedItem : throw new ArgumentOutOfRangeException(nameof(index));
+    IEnumerator<Country> IEnumerable<Country>.GetEnumerator() => ((IEnumerable<Country>)enumerableItems).GetEnumerator();
+    IEnumerator<SpecialCountry> IEnumerable<SpecialCountry>.GetEnumerator() { yield return indexedItem; }
+    System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => ((IEnumerable<Country>)this).GetEnumerator();
+}
+
+public sealed class DualCollection(Country[] enumerableItems, SpecialCountry indexedItem)
+    : ICollection<Country>, IReadOnlyList<SpecialCountry>
+{
+    public int Count => enumerableItems.Length;
+    public bool IsReadOnly => true;
+    public SpecialCountry this[int index] => index == 0 ? indexedItem : throw new ArgumentOutOfRangeException(nameof(index));
+    public IEnumerator<Country> GetEnumerator() => ((IEnumerable<Country>)enumerableItems).GetEnumerator();
+    IEnumerator<SpecialCountry> IEnumerable<SpecialCountry>.GetEnumerator() { yield return indexedItem; }
+    System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    public void Add(Country item) => throw new NotSupportedException();
+    public void Clear() => throw new NotSupportedException();
+    public bool Contains(Country item) => Array.IndexOf(enumerableItems, item) >= 0;
+    public void CopyTo(Country[] array, int arrayIndex) => enumerableItems.CopyTo(array, arrayIndex);
+    public bool Remove(Country item) => throw new NotSupportedException();
 }
 
 public sealed class PausedFactory(DbContextOptions<HardeningContext> options) : IDbContextFactory<HardeningContext>

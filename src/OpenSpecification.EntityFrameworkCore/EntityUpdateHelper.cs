@@ -24,24 +24,11 @@ internal static class EntityUpdateHelper
 
         if (entities is ICollection<T> collection)
         {
-            if (collection is IReadOnlyList<T> readOnlyList)
+            foreach (var entity in collection)
             {
-                for (var i = 0; i < readOnlyList.Count; i++)
+                if (entity is null)
                 {
-                    if (readOnlyList[i] is null)
-                    {
-                        throw NullElementException(nameof(entities));
-                    }
-                }
-            }
-            else
-            {
-                foreach (var entity in collection)
-                {
-                    if (entity is null)
-                    {
-                        throw NullElementException(nameof(entities));
-                    }
+                    throw NullElementException(nameof(entities));
                 }
             }
 
@@ -76,19 +63,7 @@ internal static class EntityUpdateHelper
 
     private static List<T> MaterializeAndValidate<T>(IEnumerable<T> entities) where T : class
     {
-        if (entities is IReadOnlyList<T> readOnlyList)
-        {
-            var snapshot = new List<T>(readOnlyList.Count);
-            for (var i = 0; i < readOnlyList.Count; i++)
-            {
-                var entity = readOnlyList[i] ?? throw NullElementException(nameof(entities));
-                snapshot.Add(entity);
-            }
-
-            return snapshot;
-        }
-
-        var list = entities is ICollection<T> collection ? new List<T>(collection.Count) : new List<T>();
+        var list = entities is ICollection<T> { Count: > 0 } collection ? new List<T>(collection.Count) : new List<T>();
         foreach (var entity in entities)
         {
             if (entity is null)
