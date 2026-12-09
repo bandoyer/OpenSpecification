@@ -120,7 +120,13 @@ static SyncRunResult<T> RunOnBlockingSyncContext<T>(Func<Task<T>> operation)
     SynchronizationContext.SetSynchronizationContext(ctx);
     try
     {
-        var task = operation();
+        Task<T> task;
+        using (YieldHelper.ArmGate(out var release))
+        {
+            task = operation();
+            release();
+        }
+
         var signaled = WaitHandle.WaitAny(
             [((IAsyncResult)task).AsyncWaitHandle, ctx.PostedSignal.WaitHandle],
             TimeSpan.FromSeconds(10));
@@ -155,14 +161,19 @@ static SyncRunResult<T> RunOnBlockingSyncContext<T>(Func<Task<T>> operation)
 static SyncRunResult<List<T>> RunStreamOnBlockingSyncContext<T>(
     Func<IAsyncEnumerable<T>> streamFactory,
     int? breakAfter = null,
-    CancellationToken cancellationToken = default)
+    CancellationToken cancellationToken = default,
+    Action? onItem = null,
+    TimeSpan? timeout = null)
 {
+    var effectiveTimeout = timeout ?? TimeSpan.FromSeconds(10);
     var ctx = new BlockingSingleThreadSyncContext();
     var previous = SynchronizationContext.Current;
     SynchronizationContext.SetSynchronizationContext(ctx);
     var items = new List<T>();
     Exception? error = null;
     var moveNextStuck = false;
+    var disposeDeadlocked = false;
+    var disposeTimedOut = false;
     try
     {
         var enumerator = streamFactory().GetAsyncEnumerator(cancellationToken);
@@ -170,10 +181,16 @@ static SyncRunResult<List<T>> RunStreamOnBlockingSyncContext<T>(
         {
             while (true)
             {
-                var moveTask = enumerator.MoveNextAsync().AsTask();
+                Task<bool> moveTask;
+                using (YieldHelper.ArmGate(out var releaseMove))
+                {
+                    moveTask = enumerator.MoveNextAsync().AsTask();
+                    releaseMove();
+                }
+
                 var signaled = WaitHandle.WaitAny(
                     [((IAsyncResult)moveTask).AsyncWaitHandle, ctx.PostedSignal.WaitHandle],
-                    TimeSpan.FromSeconds(10));
+                    effectiveTimeout);
 
                 if (signaled == 1 || ctx.PostCount > 0 || ctx.SendCount > 0)
                 {
@@ -204,6 +221,7 @@ static SyncRunResult<List<T>> RunStreamOnBlockingSyncContext<T>(
                 }
 
                 items.Add(enumerator.Current);
+                onItem?.Invoke();
                 if (breakAfter.HasValue && items.Count >= breakAfter.Value)
                 {
                     break;
@@ -214,12 +232,27 @@ static SyncRunResult<List<T>> RunStreamOnBlockingSyncContext<T>(
         {
             if (!moveNextStuck)
             {
-                var disposeTask = enumerator.DisposeAsync().AsTask();
+                Task disposeTask;
+                using (YieldHelper.ArmGate(out var releaseDispose))
+                {
+                    disposeTask = enumerator.DisposeAsync().AsTask();
+                    releaseDispose();
+                }
+
                 var disposeSignaled = WaitHandle.WaitAny(
                     [((IAsyncResult)disposeTask).AsyncWaitHandle, ctx.PostedSignal.WaitHandle],
-                    TimeSpan.FromSeconds(10));
+                    effectiveTimeout);
 
-                if (disposeSignaled == 0 && ctx.PostCount == 0 && ctx.SendCount == 0)
+                if (disposeSignaled == 1 || ctx.PostCount > 0 || ctx.SendCount > 0)
+                {
+                    disposeDeadlocked = true;
+                }
+                else if (disposeSignaled == WaitHandle.WaitTimeout)
+                {
+                    disposeTimedOut = true;
+                    error ??= new TimeoutException("Timed out in DisposeAsync.");
+                }
+                else
                 {
                     try
                     {
@@ -233,7 +266,7 @@ static SyncRunResult<List<T>> RunStreamOnBlockingSyncContext<T>(
             }
         }
 
-        if (ctx.PostCount > 0 || ctx.SendCount > 0)
+        if (disposeDeadlocked || disposeTimedOut || ctx.PostCount > 0 || ctx.SendCount > 0)
         {
             return new SyncRunResult<List<T>>(false, true, items, error, ctx.PostCount, ctx.SendCount, ctx.Summary);
         }
@@ -571,8 +604,22 @@ try
         using var canceledStreamCts = new CancellationTokenSource();
         canceledStreamCts.Cancel();
         var rStreamCancel = RunStreamOnBlockingSyncContext(() => repo.AsAsyncEnumerable(OrderedStoresSpec()), cancellationToken: canceledStreamCts.Token);
-        Check($"{phase}-stream-cancel", rStreamCancel.Completed && !rStreamCancel.Deadlocked && rStreamCancel.PostCount == 0 && rStreamCancel.Error is OperationCanceledException && factory.Made.All(c => c.IsDisposed), rStreamCancel.Describe());
+        Check($"{phase}-stream-precanceled", rStreamCancel.Completed && !rStreamCancel.Deadlocked && rStreamCancel.PostCount == 0 && rStreamCancel.Error is OperationCanceledException && factory.Made.Count == 0, $"{rStreamCancel.Describe()}, made={factory.Made.Count}");
         factory.Made.Clear();
+
+        void CheckLiveStreamCancel<T>(string label, Func<IAsyncEnumerable<T>> stream)
+        {
+            using var liveCts = new CancellationTokenSource();
+            var res = RunStreamOnBlockingSyncContext(stream, cancellationToken: liveCts.Token, onItem: liveCts.Cancel);
+            var ok = res.Completed && !res.Deadlocked && res.PostCount == 0 && res.SendCount == 0
+                && res.Error is OperationCanceledException && res.Value?.Count == 1
+                && factory.Made.Count == 1 && factory.Made[0].IsDisposed;
+            Check($"{phase}-stream-live-cancel-{label}", ok, $"{res.Describe()}, count={res.Value?.Count}, made={factory.Made.Count}, disposed={factory.Made.Count(c => c.IsDisposed)}");
+            factory.Made.Clear();
+        }
+
+        CheckLiveStreamCancel("entity", () => repo.AsAsyncEnumerable(OrderedStoresSpec()));
+        CheckLiveStreamCancel("proj", () => repo.AsAsyncEnumerable(OrderedStoreNamesSpec()));
 
         var rDeleteSpec = RunOnBlockingSyncContext(() => repo.DeleteRangeAsync(StoreByNameSpec("S8")));
         AssertMethod("delete-range-spec", rDeleteSpec, rDeleteSpec.Value == 1);
@@ -614,14 +661,15 @@ try
         }
         else
         {
-            var yieldSaveRepo = new YieldingSaveFactoryRepository(factory);
+            var yieldSaveRepo = new YieldingSaveFactoryRepository(factory, [new Store { Id = 607, Name = "FY7", CompanyId = alphaId }]);
             AssertMethod("add-yield-save", RunOnBlockingSyncContext(() => yieldSaveRepo.AddAsync(new Store { Id = 601, Name = "FY1", CompanyId = alphaId })), true);
             AssertMethod("add-range-yield-save", RunOnBlockingSyncContext(() => yieldSaveRepo.AddRangeAsync([new Store { Id = 602, Name = "FY2", CompanyId = alphaId }])), true);
             AssertMethod("update-yield-save", RunOnBlockingSyncContext(() => yieldSaveRepo.UpdateAsync(new Store { Id = 603, Name = "FY3", CompanyId = alphaId })), true);
             AssertMethod("update-range-yield-save", RunOnBlockingSyncContext(() => yieldSaveRepo.UpdateRangeAsync([new Store { Id = 604, Name = "FY4", CompanyId = alphaId }])), true);
             AssertMethod("delete-yield-save", RunOnBlockingSyncContext(() => yieldSaveRepo.DeleteAsync(new Store { Id = 605, Name = "FY5", CompanyId = alphaId })), true);
             AssertMethod("delete-range-entities-yield-save", RunOnBlockingSyncContext(() => yieldSaveRepo.DeleteRangeAsync([new Store { Id = 606, Name = "FY6", CompanyId = alphaId }])), true);
-            Check($"{phase}-yield-save-entered-on-ctx", yieldSaveRepo.SaveEnteredOnCapturedSyncContextCount == 6, $"count={yieldSaveRepo.SaveEnteredOnCapturedSyncContextCount}");
+            AssertMethod("delete-range-spec-yield-save", RunOnBlockingSyncContext(() => yieldSaveRepo.DeleteRangeAsync(OrderedStoresSpec())), true);
+            Check($"{phase}-yield-save-entered-on-ctx", yieldSaveRepo.SaveEnteredOnCapturedSyncContextCount == 7, $"count={yieldSaveRepo.SaveEnteredOnCapturedSyncContextCount}");
         }
 
         // Failure path: SingleOrDefaultAsync with multiple matches must throw InvalidOperationException and dispose with 0 SyncContext posts.
@@ -639,9 +687,13 @@ try
     // =========================================================================
     {
         var seededStore = new Store { Id = 42, Name = "CachedStore", City = "NYC", CompanyId = 1 };
-        var queryStore = new Store { Id = 43, Name = "CachedStore", City = "NYC", CompanyId = 1 };
+        var queryStores = new[]
+        {
+            new Store { Id = 43, Name = "CachedStore", City = "NYC", CompanyId = 1 },
+            new Store { Id = 44, Name = "SecondStore", City = "LA", CompanyId = 1 },
+        };
         var factory = new TrackingAsyncDisposeContextFactory(options, yieldOnCreate: false, yieldOnDispose: true, preAttachEntity: seededStore);
-        var syncRepo = new SyncQueryAndSaveFactoryRepository(factory, [queryStore]);
+        var syncRepo = new SyncQueryAndSaveFactoryRepository(factory, queryStores);
 
         void AssertPhase3<T>(string name, SyncRunResult<T> result, bool expectSuccess = true)
         {
@@ -671,6 +723,54 @@ try
         AssertPhase3("stream-entity-break", RunStreamOnBlockingSyncContext(() => syncRepo.AsAsyncEnumerable(OrderedStoresSpec()), breakAfter: 1));
         AssertPhase3("stream-proj-full", RunStreamOnBlockingSyncContext(() => syncRepo.AsAsyncEnumerable(OrderedStoreNamesSpec())));
         AssertPhase3("stream-proj-break", RunStreamOnBlockingSyncContext(() => syncRepo.AsAsyncEnumerable(OrderedStoreNamesSpec()), breakAfter: 1));
+
+        void AssertPhase3LiveCancel<T>(string name, Func<IAsyncEnumerable<T>> stream)
+        {
+            using var liveCts = new CancellationTokenSource();
+            var res = RunStreamOnBlockingSyncContext(stream, cancellationToken: liveCts.Token, onItem: liveCts.Cancel);
+            var made = factory.Made.SingleOrDefault();
+            Check($"factory-phase3-dispose-stream-live-cancel-{name}",
+                res.Completed && !res.Deadlocked && res.PostCount == 0 && res.SendCount == 0
+                && res.Value?.Count == 1 && res.Error is OperationCanceledException
+                && made?.WasEnteredOnCapturedSyncContext == true && made.IsDisposed,
+                $"{res.Describe()}, count={res.Value?.Count}, made={factory.Made.Count}, enteredOnCtx={made?.WasEnteredOnCapturedSyncContext}, disposed={made?.IsDisposed}");
+            factory.Made.Clear();
+        }
+
+        AssertPhase3LiveCancel("entity", () => syncRepo.AsAsyncEnumerable(OrderedStoresSpec()));
+        AssertPhase3LiveCancel("proj", () => syncRepo.AsAsyncEnumerable(OrderedStoreNamesSpec()));
+
+        // Verify the stream harness fails on a hanging DisposeAsync rather than reporting completion.
+        {
+            var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            async IAsyncEnumerable<Store> HangingDisposeStream()
+            {
+                try
+                {
+                    await foreach (var s in syncRepo.AsAsyncEnumerable(OrderedStoresSpec()).ConfigureAwait(false))
+                    {
+                        yield return s;
+                    }
+                }
+                finally
+                {
+                    await release.Task.ConfigureAwait(false);
+                }
+            }
+
+            try
+            {
+                var timed = RunStreamOnBlockingSyncContext(HangingDisposeStream, breakAfter: 1, timeout: TimeSpan.FromMilliseconds(200));
+                Check("stream-harness-detects-dispose-timeout",
+                    !timed.Completed && timed.Deadlocked && timed.Error is TimeoutException,
+                    timed.Describe());
+            }
+            finally
+            {
+                release.SetResult();
+                factory.Made.Clear();
+            }
+        }
         AssertPhase3("add", RunOnBlockingSyncContext(() => syncRepo.AddAsync(new Store { Id = 100, Name = "X", CompanyId = 1 })));
         AssertPhase3("add-range", RunOnBlockingSyncContext(() => syncRepo.AddRangeAsync([new Store { Id = 101, Name = "Y", CompanyId = 1 }])));
         AssertPhase3("update", RunOnBlockingSyncContext(() => syncRepo.UpdateAsync(new Store { Id = 102, Name = "Z", CompanyId = 1 })));
@@ -979,10 +1079,14 @@ sealed class YieldingSaveContext(DbContextOptions<ConfigureAwaitContext> options
     }
 }
 
-sealed class YieldingSaveFactoryRepository(IDbContextFactory<ConfigureAwaitContext> factory)
+sealed class YieldingSaveFactoryRepository(IDbContextFactory<ConfigureAwaitContext> factory, Store[] syncQueryItems)
     : ContextFactoryRepositoryBase<Store, ConfigureAwaitContext>(factory)
 {
+    private readonly ConfigurableAsyncQueryProvider _provider = new(syncQueryItems, yieldOnCount: false, yieldOnToList: false);
     public int SaveEnteredOnCapturedSyncContextCount { get; private set; }
+
+    protected override IQueryable<Store> ApplySpecification(ISpecification<Store> specification, ConfigureAwaitContext dbContext, SpecificationEvaluationStage stage = SpecificationEvaluationStage.Full)
+        => SpecificationEvaluator.GetQuery(new ConfigurableQueryable<Store>(_provider, syncQueryItems.AsQueryable().Expression), specification, stage);
 
     protected override async Task<int> SaveChangesAsync(ConfigureAwaitContext dbContext, CancellationToken cancellationToken = default)
     {
@@ -1048,11 +1152,63 @@ static class QueryHelpers
 
 static class YieldHelper
 {
+    private static readonly AsyncLocal<GateState?> Current = new();
+
+    public static IDisposable ArmGate(out Action release)
+    {
+        var previous = Current.Value;
+        var state = new GateState();
+        Current.Value = state;
+        release = state.Release;
+        return new Scope(previous, state);
+    }
+
     public static Task YieldToThreadPoolAsync()
     {
+        var state = Current.Value;
+        if (state is not null && state.TryGetPendingTask(out var gatedTask))
+        {
+            return gatedTask;
+        }
+
         var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         ThreadPool.UnsafeQueueUserWorkItem(_ => tcs.SetResult(), null);
         return tcs.Task;
+    }
+
+    private sealed class GateState
+    {
+        private readonly TaskCompletionSource _tcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _released;
+
+        public bool TryGetPendingTask(out Task task)
+        {
+            if (Volatile.Read(ref _released) == 0)
+            {
+                task = _tcs.Task;
+                return true;
+            }
+
+            task = Task.CompletedTask;
+            return false;
+        }
+
+        public void Release()
+        {
+            if (Interlocked.Exchange(ref _released, 1) == 0)
+            {
+                _tcs.TrySetResult();
+            }
+        }
+    }
+
+    private sealed class Scope(GateState? previous, GateState state) : IDisposable
+    {
+        public void Dispose()
+        {
+            state.Release();
+            Current.Value = previous;
+        }
     }
 }
 
@@ -1133,7 +1289,7 @@ sealed class SyncQueryAndSaveFactoryRepository(IDbContextFactory<ConfigureAwaitC
     private readonly ConfigurableAsyncQueryProvider _provider = new(items, yieldOnCount: false, yieldOnToList: false);
 
     protected override IQueryable<Store> ApplySpecification(ISpecification<Store> specification, ConfigureAwaitContext dbContext, SpecificationEvaluationStage stage = SpecificationEvaluationStage.Full)
-        => new ConfigurableQueryable<Store>(_provider, items.AsQueryable().Expression);
+        => SpecificationEvaluator.GetQuery(new ConfigurableQueryable<Store>(_provider, items.AsQueryable().Expression), specification, stage);
 
     protected override IQueryable<TResult> ApplySpecification<TResult>(ISpecification<Store, TResult> specification, ConfigureAwaitContext dbContext)
         => SpecificationEvaluator.GetQuery(new ConfigurableQueryable<Store>(_provider, items.AsQueryable().Expression), specification);
@@ -1261,11 +1417,11 @@ sealed class ConfigurableAsyncQueryProvider(
     public IEnumerator<TElement> ExecuteEnumerable<TElement>(Expression expression)
         => stores.AsQueryable().Provider.CreateQuery<TElement>(expression).GetEnumerator();
 
-    public IAsyncEnumerator<TElement> CreateEnumerator<TElement>(Expression expression)
+    public IAsyncEnumerator<TElement> CreateEnumerator<TElement>(Expression expression, CancellationToken cancellationToken)
     {
         ToListEnteredOnCapturedSyncContext = SynchronizationContext.Current is BlockingSingleThreadSyncContext;
         var data = stores.AsQueryable().Provider.CreateQuery<TElement>(expression).ToList();
-        return new ConfigurableAsyncEnumerator<TElement>(data, yieldOnToList);
+        return new ConfigurableAsyncEnumerator<TElement>(data, yieldOnToList, cancellationToken);
     }
 
     private static async Task<int> ReturnAfterYieldAsync(int value)
@@ -1286,10 +1442,10 @@ sealed class ConfigurableQueryable<T>(ConfigurableAsyncQueryProvider provider, E
     IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
 
     public IAsyncEnumerator<T> GetAsyncEnumerator(CancellationToken cancellationToken = default)
-        => provider.CreateEnumerator<T>(expression);
+        => provider.CreateEnumerator<T>(expression, cancellationToken);
 }
 
-sealed class ConfigurableAsyncEnumerator<T>(List<T> items, bool yieldOnMoveNext) : IAsyncEnumerator<T>
+sealed class ConfigurableAsyncEnumerator<T>(List<T> items, bool yieldOnMoveNext, CancellationToken cancellationToken) : IAsyncEnumerator<T>
 {
     private int _index = -1;
 
@@ -1297,6 +1453,7 @@ sealed class ConfigurableAsyncEnumerator<T>(List<T> items, bool yieldOnMoveNext)
 
     public ValueTask<bool> MoveNextAsync()
     {
+        cancellationToken.ThrowIfCancellationRequested();
         if (!yieldOnMoveNext)
         {
             _index++;
@@ -1309,6 +1466,7 @@ sealed class ConfigurableAsyncEnumerator<T>(List<T> items, bool yieldOnMoveNext)
     private async ValueTask<bool> MoveNextCoreAsync()
     {
         await YieldHelper.YieldToThreadPoolAsync().ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
         _index++;
         return _index < items.Count;
     }

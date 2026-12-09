@@ -228,10 +228,28 @@ public class Repository_ConfigureAwaitTests(TestFactory factory) : IntegrationTe
             cancelRes.Completed.Should().BeTrue(cancelRes.Describe());
             cancelRes.Deadlocked.Should().BeFalse(cancelRes.Describe());
             cancelRes.PostCount.Should().Be(0, cancelRes.Describe());
-            cancelRes.Error.Should().BeOfType<OperationCanceledException>();
+            cancelRes.Error.Should().BeAssignableTo<OperationCanceledException>();
             contextFactory.Made.Should().BeEmpty();
             contextFactory.Made.Clear();
         }
+
+        // Live cancellation after the first item verifies cancellation-path disposal on a created DbContext.
+        void AssertLiveStreamCancel<T>(string label, Func<IAsyncEnumerable<T>> stream)
+        {
+            using var liveCts = new CancellationTokenSource();
+            var res = RunStreamOnBlockingSyncContext(stream, cancellationToken: liveCts.Token, onItem: liveCts.Cancel);
+            res.Completed.Should().BeTrue($"{label}: {res.Describe()}");
+            res.Deadlocked.Should().BeFalse($"{label}: {res.Describe()}");
+            res.PostCount.Should().Be(0, $"{label}: {res.Describe()}");
+            res.SendCount.Should().Be(0, $"{label}: {res.Describe()}");
+            res.Value.Should().ContainSingle(label);
+            res.Error.Should().BeAssignableTo<OperationCanceledException>(label);
+            contextFactory.Made.Should().ContainSingle(label).Which.IsDisposed.Should().BeTrue(label);
+            contextFactory.Made.Clear();
+        }
+
+        AssertLiveStreamCancel("AsAsyncEnumerable(entity, live-cancel)", () => repo.AsAsyncEnumerable(OrderedStoresSpec()));
+        AssertLiveStreamCancel("AsAsyncEnumerable(proj, live-cancel)", () => repo.AsAsyncEnumerable(OrderedStoreNamesSpec()));
 
         AssertDisposed(RunOnBlockingSyncContext(() => repo.DeleteRangeAsync(StoreByNameSpec("S8")))).Should().Be(1);
         AssertDisposed(RunOnBlockingSyncContext(() => repo.ExecuteUpdateAsync(StoreByNameSpec("S7"), s => s.SetProperty(x => x.City, "PHX")))).Should().Be(1);
@@ -265,16 +283,17 @@ public class Repository_ConfigureAwaitTests(TestFactory factory) : IntegrationTe
         else
         {
             // When CreateDbContextAsync completes synchronously, isolate ContextFactoryRepositoryBase's own
-            // `await SaveChangesAsync(dbContext, ct).ConfigureAwait(false)` using a yielding SaveChangesAsync hook
-            // (avoiding EF Core's upstream StateManager.SaveChangesAsync .ConfigureAwait(acceptAllChangesOnSuccess: true)).
-            var yieldSaveRepo = new YieldingSaveFactoryRepository(contextFactory);
+            // `await SaveChangesAsync(dbContext, ct).ConfigureAwait(false)` across all 7 change-tracked write
+            // methods (including DeleteRangeAsync(spec) with synchronous ToListAsync) using a yielding SaveChangesAsync hook.
+            var yieldSaveRepo = new YieldingSaveFactoryRepository(contextFactory, [new Store { Id = 607, Name = "FY7", CompanyId = alphaId }]);
             AssertDisposed(RunOnBlockingSyncContext(() => yieldSaveRepo.AddAsync(new Store { Id = 601, Name = "FY1", CompanyId = alphaId })));
             AssertDisposed(RunOnBlockingSyncContext(() => yieldSaveRepo.AddRangeAsync([new Store { Id = 602, Name = "FY2", CompanyId = alphaId }])));
             AssertDisposed(RunOnBlockingSyncContext(() => yieldSaveRepo.UpdateAsync(new Store { Id = 603, Name = "FY3", CompanyId = alphaId }))).Should().Be(1);
             AssertDisposed(RunOnBlockingSyncContext(() => yieldSaveRepo.UpdateRangeAsync([new Store { Id = 604, Name = "FY4", CompanyId = alphaId }]))).Should().Be(1);
             AssertDisposed(RunOnBlockingSyncContext(() => yieldSaveRepo.DeleteAsync(new Store { Id = 605, Name = "FY5", CompanyId = alphaId }))).Should().Be(1);
             AssertDisposed(RunOnBlockingSyncContext(() => yieldSaveRepo.DeleteRangeAsync([new Store { Id = 606, Name = "FY6", CompanyId = alphaId }]))).Should().Be(1);
-            yieldSaveRepo.SaveEnteredOnCapturedSyncContextCount.Should().Be(6);
+            AssertDisposed(RunOnBlockingSyncContext(() => yieldSaveRepo.DeleteRangeAsync(OrderedStoresSpec()))).Should().Be(1);
+            yieldSaveRepo.SaveEnteredOnCapturedSyncContextCount.Should().Be(7);
         }
 
         var singleFail = RunOnBlockingSyncContext(() => repo.SingleOrDefaultAsync(OrderedStoresSpec()));
@@ -289,9 +308,13 @@ public class Repository_ConfigureAwaitTests(TestFactory factory) : IntegrationTe
     public void ContextFactoryRepository_AllAwaitUsingDisposals_DoNotCaptureSynchronizationContextOrDeadlock()
     {
         var cachedStore = new Store { Id = 42, Name = "CachedStore", City = "NYC", CompanyId = 1 };
-        var queryStore = new Store { Id = 43, Name = "CachedStore", City = "NYC", CompanyId = 1 };
+        var queryStores = new[]
+        {
+            new Store { Id = 43, Name = "CachedStore", City = "NYC", CompanyId = 1 },
+            new Store { Id = 44, Name = "SecondStore", City = "LA", CompanyId = 1 },
+        };
         var contextFactory = new AsyncDisposeContextFactory(_factory.DbContextOptions, yieldOnCreate: false, yieldOnDispose: true, preAttachEntity: cachedStore);
-        var syncRepo = new SyncQueryAndSaveFactoryRepository(contextFactory, [queryStore]);
+        var syncRepo = new SyncQueryAndSaveFactoryRepository(contextFactory, queryStores);
 
         void AssertDisposeNoCapture<T>(SyncRunResult<T> result, string label)
         {
@@ -319,6 +342,57 @@ public class Repository_ConfigureAwaitTests(TestFactory factory) : IntegrationTe
         AssertDisposeNoCapture(RunStreamOnBlockingSyncContext(() => syncRepo.AsAsyncEnumerable(OrderedStoresSpec()), breakAfter: 1), "AsAsyncEnumerable(entity, break)");
         AssertDisposeNoCapture(RunStreamOnBlockingSyncContext(() => syncRepo.AsAsyncEnumerable(OrderedStoreNamesSpec())), "AsAsyncEnumerable(proj, full)");
         AssertDisposeNoCapture(RunStreamOnBlockingSyncContext(() => syncRepo.AsAsyncEnumerable(OrderedStoreNamesSpec()), breakAfter: 1), "AsAsyncEnumerable(proj, break)");
+
+        void AssertPhase3LiveCancel<T>(string label, Func<IAsyncEnumerable<T>> stream)
+        {
+            using var liveCts = new CancellationTokenSource();
+            var res = RunStreamOnBlockingSyncContext(stream, cancellationToken: liveCts.Token, onItem: liveCts.Cancel);
+            res.Completed.Should().BeTrue($"{label}: {res.Describe()}");
+            res.Deadlocked.Should().BeFalse($"{label}: {res.Describe()}");
+            res.PostCount.Should().Be(0, $"{label}: {res.Describe()}");
+            res.SendCount.Should().Be(0, $"{label}: {res.Describe()}");
+            res.Value.Should().ContainSingle(label);
+            res.Error.Should().BeAssignableTo<OperationCanceledException>(label);
+            var made = contextFactory.Made.Should().ContainSingle(label).Subject;
+            made.WasEnteredOnCapturedSyncContext.Should().BeTrue(label);
+            made.IsDisposed.Should().BeTrue(label);
+            contextFactory.Made.Clear();
+        }
+
+        AssertPhase3LiveCancel("AsAsyncEnumerable(entity, live-cancel)", () => syncRepo.AsAsyncEnumerable(OrderedStoresSpec()));
+        AssertPhase3LiveCancel("AsAsyncEnumerable(proj, live-cancel)", () => syncRepo.AsAsyncEnumerable(OrderedStoreNamesSpec()));
+
+        // Verify the stream harness fails on a hanging DisposeAsync rather than reporting completion.
+        {
+            var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            async IAsyncEnumerable<Store> HangingDisposeStream()
+            {
+                try
+                {
+                    await foreach (var s in syncRepo.AsAsyncEnumerable(OrderedStoresSpec()).ConfigureAwait(false))
+                    {
+                        yield return s;
+                    }
+                }
+                finally
+                {
+                    await release.Task.ConfigureAwait(false);
+                }
+            }
+
+            try
+            {
+                var timed = RunStreamOnBlockingSyncContext(HangingDisposeStream, breakAfter: 1, timeout: TimeSpan.FromMilliseconds(200));
+                timed.Completed.Should().BeFalse(timed.Describe());
+                timed.Deadlocked.Should().BeTrue(timed.Describe());
+                timed.Error.Should().BeOfType<TimeoutException>();
+            }
+            finally
+            {
+                release.SetResult();
+                contextFactory.Made.Clear();
+            }
+        }
         AssertDisposeNoCapture(RunOnBlockingSyncContext(() => syncRepo.AddAsync(new Store { Id = 100, Name = "X", CompanyId = 1 })), "AddAsync");
         AssertDisposeNoCapture(RunOnBlockingSyncContext(() => syncRepo.AddRangeAsync([new Store { Id = 101, Name = "Y", CompanyId = 1 }])), "AddRangeAsync");
         AssertDisposeNoCapture(RunOnBlockingSyncContext(() => syncRepo.UpdateAsync(new Store { Id = 102, Name = "Z", CompanyId = 1 })), "UpdateAsync");
@@ -481,7 +555,13 @@ public class Repository_ConfigureAwaitTests(TestFactory factory) : IntegrationTe
         SynchronizationContext.SetSynchronizationContext(ctx);
         try
         {
-            var task = operation();
+            Task<T> task;
+            using (YieldGate.Arm(out var release))
+            {
+                task = operation();
+                release();
+            }
+
             var signaled = WaitHandle.WaitAny(
                 [((IAsyncResult)task).AsyncWaitHandle, ctx.PostedSignal.WaitHandle],
                 TimeSpan.FromSeconds(10));
@@ -515,14 +595,19 @@ public class Repository_ConfigureAwaitTests(TestFactory factory) : IntegrationTe
     private static SyncRunResult<List<T>> RunStreamOnBlockingSyncContext<T>(
         Func<IAsyncEnumerable<T>> streamFactory,
         int? breakAfter = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        Action? onItem = null,
+        TimeSpan? timeout = null)
     {
+        var effectiveTimeout = timeout ?? TimeSpan.FromSeconds(10);
         var ctx = new BlockingSingleThreadSyncContext();
         var previous = SynchronizationContext.Current;
         SynchronizationContext.SetSynchronizationContext(ctx);
         var items = new List<T>();
         Exception? error = null;
         var moveNextStuck = false;
+        var disposeDeadlocked = false;
+        var disposeTimedOut = false;
         try
         {
             var enumerator = streamFactory().GetAsyncEnumerator(cancellationToken);
@@ -530,10 +615,16 @@ public class Repository_ConfigureAwaitTests(TestFactory factory) : IntegrationTe
             {
                 while (true)
                 {
-                    var moveTask = enumerator.MoveNextAsync().AsTask();
+                    Task<bool> moveTask;
+                    using (YieldGate.Arm(out var releaseMove))
+                    {
+                        moveTask = enumerator.MoveNextAsync().AsTask();
+                        releaseMove();
+                    }
+
                     var signaled = WaitHandle.WaitAny(
                         [((IAsyncResult)moveTask).AsyncWaitHandle, ctx.PostedSignal.WaitHandle],
-                        TimeSpan.FromSeconds(10));
+                        effectiveTimeout);
 
                     if (signaled == 1 || ctx.PostCount > 0 || ctx.SendCount > 0)
                     {
@@ -564,6 +655,7 @@ public class Repository_ConfigureAwaitTests(TestFactory factory) : IntegrationTe
                     }
 
                     items.Add(enumerator.Current);
+                    onItem?.Invoke();
                     if (breakAfter.HasValue && items.Count >= breakAfter.Value)
                     {
                         break;
@@ -574,12 +666,27 @@ public class Repository_ConfigureAwaitTests(TestFactory factory) : IntegrationTe
             {
                 if (!moveNextStuck)
                 {
-                    var disposeTask = enumerator.DisposeAsync().AsTask();
+                    Task disposeTask;
+                    using (YieldGate.Arm(out var releaseDispose))
+                    {
+                        disposeTask = enumerator.DisposeAsync().AsTask();
+                        releaseDispose();
+                    }
+
                     var disposeSignaled = WaitHandle.WaitAny(
                         [((IAsyncResult)disposeTask).AsyncWaitHandle, ctx.PostedSignal.WaitHandle],
-                        TimeSpan.FromSeconds(10));
+                        effectiveTimeout);
 
-                    if (disposeSignaled == 0 && ctx.PostCount == 0 && ctx.SendCount == 0)
+                    if (disposeSignaled == 1 || ctx.PostCount > 0 || ctx.SendCount > 0)
+                    {
+                        disposeDeadlocked = true;
+                    }
+                    else if (disposeSignaled == WaitHandle.WaitTimeout)
+                    {
+                        disposeTimedOut = true;
+                        error ??= new TimeoutException("Timed out in DisposeAsync.");
+                    }
+                    else
                     {
                         try
                         {
@@ -593,7 +700,7 @@ public class Repository_ConfigureAwaitTests(TestFactory factory) : IntegrationTe
                 }
             }
 
-            if (ctx.PostCount > 0 || ctx.SendCount > 0)
+            if (disposeDeadlocked || disposeTimedOut || ctx.PostCount > 0 || ctx.SendCount > 0)
             {
                 return new SyncRunResult<List<T>>(false, true, items, error, ctx.PostCount, ctx.SendCount, ctx.Summary);
             }
@@ -634,11 +741,68 @@ public class Repository_ConfigureAwaitTests(TestFactory factory) : IntegrationTe
 
     private sealed record CityCompanyRecord(string? City, int CompanyId);
 
-    private static Task YieldToThreadPoolAsync()
+    private static Task YieldToThreadPoolAsync() => YieldGate.WaitAsync();
+
+    private static class YieldGate
     {
-        var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        ThreadPool.UnsafeQueueUserWorkItem(_ => tcs.SetResult(), null);
-        return tcs.Task;
+        private static readonly AsyncLocal<GateState?> Current = new();
+
+        public static IDisposable Arm(out Action release)
+        {
+            var previous = Current.Value;
+            var state = new GateState();
+            Current.Value = state;
+            release = state.Release;
+            return new Scope(previous, state);
+        }
+
+        public static Task WaitAsync()
+        {
+            var state = Current.Value;
+            if (state is not null && state.TryGetPendingTask(out var gatedTask))
+            {
+                return gatedTask;
+            }
+
+            var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            ThreadPool.UnsafeQueueUserWorkItem(_ => tcs.SetResult(), null);
+            return tcs.Task;
+        }
+
+        private sealed class GateState
+        {
+            private readonly TaskCompletionSource _tcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            private int _released;
+
+            public bool TryGetPendingTask(out Task task)
+            {
+                if (Volatile.Read(ref _released) == 0)
+                {
+                    task = _tcs.Task;
+                    return true;
+                }
+
+                task = Task.CompletedTask;
+                return false;
+            }
+
+            public void Release()
+            {
+                if (Interlocked.Exchange(ref _released, 1) == 0)
+                {
+                    _tcs.TrySetResult();
+                }
+            }
+        }
+
+        private sealed class Scope(GateState? previous, GateState state) : IDisposable
+        {
+            public void Dispose()
+            {
+                state.Release();
+                Current.Value = previous;
+            }
+        }
     }
 
     private sealed class YieldingSaveTestDbContext(DbContextOptions options) : TestDbContext(options)
@@ -653,10 +817,14 @@ public class Repository_ConfigureAwaitTests(TestFactory factory) : IntegrationTe
         }
     }
 
-    private sealed class YieldingSaveFactoryRepository(IDbContextFactory<TestDbContext> dbContextFactory)
+    private sealed class YieldingSaveFactoryRepository(IDbContextFactory<TestDbContext> dbContextFactory, Store[] syncQueryItems)
         : ContextFactoryRepositoryBase<Store, TestDbContext>(dbContextFactory)
     {
+        private readonly ConfigurableAsyncQueryProvider _provider = new(syncQueryItems);
         public int SaveEnteredOnCapturedSyncContextCount { get; private set; }
+
+        protected override IQueryable<Store> ApplySpecification(ISpecification<Store> specification, TestDbContext dbContext, SpecificationEvaluationStage stage = SpecificationEvaluationStage.Full)
+            => SpecificationEvaluator.GetQuery(new ConfigurableQueryable<Store>(_provider, syncQueryItems.AsQueryable().Expression), specification, stage);
 
         protected override async Task<int> SaveChangesAsync(TestDbContext dbContext, CancellationToken cancellationToken = default)
         {
@@ -789,7 +957,7 @@ public class Repository_ConfigureAwaitTests(TestFactory factory) : IntegrationTe
         private readonly ConfigurableAsyncQueryProvider _provider = new(items);
 
         protected override IQueryable<Store> ApplySpecification(ISpecification<Store> specification, TestDbContext dbContext, SpecificationEvaluationStage stage = SpecificationEvaluationStage.Full)
-            => new ConfigurableQueryable<Store>(_provider, items.AsQueryable().Expression);
+            => SpecificationEvaluator.GetQuery(new ConfigurableQueryable<Store>(_provider, items.AsQueryable().Expression), specification, stage);
 
         protected override IQueryable<TResult> ApplySpecification<TResult>(ISpecification<Store, TResult> specification, TestDbContext dbContext)
             => SpecificationEvaluator.GetQuery(new ConfigurableQueryable<Store>(_provider, items.AsQueryable().Expression), specification);
@@ -886,11 +1054,11 @@ public class Repository_ConfigureAwaitTests(TestFactory factory) : IntegrationTe
         public IEnumerator<TElement> ExecuteEnumerable<TElement>(Expression expression)
             => stores.AsQueryable().Provider.CreateQuery<TElement>(expression).GetEnumerator();
 
-        public IAsyncEnumerator<TElement> CreateEnumerator<TElement>(Expression expression)
+        public IAsyncEnumerator<TElement> CreateEnumerator<TElement>(Expression expression, CancellationToken cancellationToken)
         {
             ToListEnteredOnCapturedSyncContext = SynchronizationContext.Current is BlockingSingleThreadSyncContext;
             var data = stores.AsQueryable().Provider.CreateQuery<TElement>(expression).ToList();
-            return new ConfigurableAsyncEnumerator<TElement>(data, yieldOnToList);
+            return new ConfigurableAsyncEnumerator<TElement>(data, yieldOnToList, cancellationToken);
         }
 
         private static async Task<int> ReturnAfterYieldAsync(int value)
@@ -908,16 +1076,17 @@ public class Repository_ConfigureAwaitTests(TestFactory factory) : IntegrationTe
         public IQueryProvider Provider => provider;
         public IEnumerator<T> GetEnumerator() => provider.ExecuteEnumerable<T>(expression);
         IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
-        public IAsyncEnumerator<T> GetAsyncEnumerator(CancellationToken cancellationToken = default) => provider.CreateEnumerator<T>(expression);
+        public IAsyncEnumerator<T> GetAsyncEnumerator(CancellationToken cancellationToken = default) => provider.CreateEnumerator<T>(expression, cancellationToken);
     }
 
-    private sealed class ConfigurableAsyncEnumerator<T>(List<T> items, bool yieldOnMoveNext) : IAsyncEnumerator<T>
+    private sealed class ConfigurableAsyncEnumerator<T>(List<T> items, bool yieldOnMoveNext, CancellationToken cancellationToken) : IAsyncEnumerator<T>
     {
         private int _index = -1;
         public T Current => items[_index];
 
         public ValueTask<bool> MoveNextAsync()
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (!yieldOnMoveNext)
             {
                 _index++;
@@ -930,6 +1099,7 @@ public class Repository_ConfigureAwaitTests(TestFactory factory) : IntegrationTe
         private async ValueTask<bool> MoveNextCoreAsync()
         {
             await YieldToThreadPoolAsync().ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
             _index++;
             return _index < items.Count;
         }
