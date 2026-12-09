@@ -1,4 +1,7 @@
-﻿namespace Tests.Internals;
+﻿using System.Threading;
+using System.Threading.Tasks;
+
+namespace Tests.Internals;
 
 public class OneOrManyTests
 {
@@ -333,6 +336,162 @@ public class OneOrManyTests
         var clone = oneOrMany.Clone();
 
         clone.Values.Should().BeEquivalentTo(oneOrMany.Values);
+    }
+
+    [Fact]
+    public void Values_ReturnsSameCachedReference_GivenSingleItem()
+    {
+        var oneOrMany = new OneOrMany<string>();
+        oneOrMany.Add("foo");
+
+        var first = oneOrMany.Values;
+        var second = oneOrMany.Values;
+
+        ReferenceEquals(first, second).Should().BeTrue();
+        first.Should().Equal("foo");
+        oneOrMany.IsEmpty.Should().BeFalse();
+        oneOrMany.HasSingleItem.Should().BeTrue();
+        oneOrMany.Count.Should().Be(1);
+        oneOrMany.Single.Should().Be("foo");
+        oneOrMany.SingleOrDefault.Should().Be("foo");
+    }
+
+    [Fact]
+    public async Task Values_ReturnsSameCachedReference_GivenConcurrentReadsOnSingleItem()
+    {
+        var box = new OneOrManyBox();
+        box.Items.Add("foo");
+
+        const int threads = 8;
+        using var barrier = new Barrier(threads);
+        var results = new IEnumerable<string>[threads];
+
+        var tasks = Enumerable.Range(0, threads).Select(i => Task.Run(() =>
+        {
+            barrier.SignalAndWait();
+            results[i] = box.Items.Values;
+        })).ToArray();
+
+        await Task.WhenAll(tasks);
+
+        var first = results[0];
+        results.Should().AllSatisfy(r => ReferenceEquals(r, first).Should().BeTrue());
+        first.Should().Equal("foo");
+    }
+
+    [Fact]
+    public void Add_TransitionsCachedSingleItemToList()
+    {
+        var oneOrMany = new OneOrMany<string>();
+        oneOrMany.Add("foo");
+        var singleRef = oneOrMany.Values;
+
+        oneOrMany.Add("bar");
+
+        oneOrMany.HasSingleItem.Should().BeFalse();
+        oneOrMany.Count.Should().Be(2);
+        oneOrMany.List.Should().Equal("foo", "bar");
+        ReferenceEquals(oneOrMany.Values, oneOrMany.List).Should().BeTrue();
+        singleRef.Should().Equal("foo");
+    }
+
+    [Fact]
+    public void AddSorted_TransitionsCachedSingleItemToList()
+    {
+        var before = new OneOrMany<string>();
+        before.Add("foo");
+        _ = before.Values;
+        before.AddSorted("bar", Comparer<string>.Default);
+
+        before.List.Should().Equal("bar", "foo");
+
+        var after = new OneOrMany<string>();
+        after.Add("bar");
+        _ = after.Values;
+        after.AddSorted("foo", Comparer<string>.Default);
+
+        after.List.Should().Equal("bar", "foo");
+    }
+
+    [Fact]
+    public void Clone_PreservesSingleItemAndIsolates_AfterValuesCached()
+    {
+        var oneOrMany = new OneOrMany<string>();
+        oneOrMany.Add("foo");
+        var originalSingleRef = oneOrMany.Values;
+
+        var clone = oneOrMany.Clone();
+        oneOrMany.Add("bar");
+
+        clone.HasSingleItem.Should().BeTrue();
+        clone.Single.Should().Be("foo");
+        clone.Values.Should().Equal("foo");
+        ReferenceEquals(clone.Values, originalSingleRef).Should().BeFalse();
+        oneOrMany.Values.Should().Equal("foo", "bar");
+    }
+
+    [Fact]
+    public void Specification_SingleItemCollections_ReturnSameCachedReference_AndTransitionCleanly()
+    {
+        var spec = new Specification<SampleEntity, string>();
+        spec.Query
+            .Where(x => x.Id > 0)
+            .Search(x => x.Name, "%a%")
+            .OrderBy(x => x.Id)
+            .Include(x => x.Child)
+            .Include("Child")
+            .TagWith("tag1")
+            .IgnoreQueryFilters("SoftDelete")
+            .Select(x => x.Name)
+            .OrderBy(n => n);
+
+        ReferenceEquals(spec.WhereExpressions, spec.WhereExpressions).Should().BeTrue();
+        ReferenceEquals(spec.SearchCriterias, spec.SearchCriterias).Should().BeTrue();
+        ReferenceEquals(spec.OrderExpressions, spec.OrderExpressions).Should().BeTrue();
+        ReferenceEquals(spec.IncludeExpressions, spec.IncludeExpressions).Should().BeTrue();
+        ReferenceEquals(spec.IncludeStrings, spec.IncludeStrings).Should().BeTrue();
+        ReferenceEquals(spec.QueryTags, spec.QueryTags).Should().BeTrue();
+        ReferenceEquals(spec.IgnoredQueryFilters, spec.IgnoredQueryFilters).Should().BeTrue();
+        ReferenceEquals(spec.ResultOrderExpressions, spec.ResultOrderExpressions).Should().BeTrue();
+
+        // Direct QueryTags storage (without IgnoredQueryFilters / QueryMetadata box)
+        var tagOnly = new Specification<SampleEntity>();
+        tagOnly.Query.TagWith("solo");
+        var soloTagRef = tagOnly.QueryTags;
+        ReferenceEquals(soloTagRef, tagOnly.QueryTags).Should().BeTrue();
+
+        // Adding IgnoredQueryFilters upgrades _queryMetadata to QueryMetadata while preserving the cached tag ref
+        tagOnly.Query.IgnoreQueryFilters("SoftDelete");
+        ReferenceEquals(soloTagRef, tagOnly.QueryTags).Should().BeTrue();
+
+        // Adding a second tag transitions cleanly to 2 items
+        tagOnly.Query.TagWith("second");
+        tagOnly.QueryTags.Should().Equal("solo", "second");
+        ReferenceEquals(tagOnly.QueryTags, tagOnly.QueryTags).Should().BeTrue();
+
+        // Transitioning direct QueryTags from cached single item to 2 items (no QueryMetadata box)
+        var twoTagsDirect = new Specification<SampleEntity>();
+        twoTagsDirect.Query.TagWith("t1");
+        _ = twoTagsDirect.QueryTags;
+        twoTagsDirect.Query.TagWith("t2");
+        twoTagsDirect.QueryTags.Should().Equal("t1", "t2");
+    }
+
+    private sealed class OneOrManyBox
+    {
+        public OneOrMany<string> Items;
+    }
+
+    private sealed class SampleEntity
+    {
+        public int Id { get; set; }
+        public string Name { get; set; } = "";
+        public SampleChild? Child { get; set; }
+    }
+
+    private sealed class SampleChild
+    {
+        public int Id { get; set; }
     }
 
     private class Accessors
