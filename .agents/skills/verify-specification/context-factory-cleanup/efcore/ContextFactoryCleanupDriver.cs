@@ -356,6 +356,17 @@ try
             customCount == 1 && customEvaluator.EntityCalls == 1 && factory.AsyncCallCount == 1 && factory.Made.Count == 1 && factory.Made[0].IsDisposed,
             $"count={customCount}, evalCalls={customEvaluator.EntityCalls}, async={factory.AsyncCallCount}");
 
+        var changed = await customRepo.WriteMatchingCustomAsync(NameIs("Alpha"), cts.Token);
+        await using (var confirmation = new CleanupContext(options))
+        {
+            var persisted = await confirmation.Countries.CountAsync(c => c.Name == "Alpha-Custom");
+            Check("protected-custom-subclass-write",
+                changed == 1 && persisted == 1
+                && customEvaluator.EntityCalls == 2 && factory.AsyncCallCount == 2
+                && factory.Made.Count == 2 && factory.Made.All(c => c.IsDisposed),
+                $"changed={changed}, persisted={persisted}, evalCalls={customEvaluator.EntityCalls}, async={factory.AsyncCallCount}, disposed={factory.Made.Count(c => c.IsDisposed)}");
+        }
+
         ArgumentNullException? nullFactory1 = null;
         try { _ = new CustomDerivedRepository(null!); } catch (ArgumentNullException ex) { nullFactory1 = ex; }
         ArgumentNullException? nullFactory2 = null;
@@ -385,28 +396,22 @@ try
             ReferenceEquals(addArrayResult, emptyArray) && factory.AsyncCallCount == 0 && factory.SyncCallCount == 0 && sqlRecorder.TotalCommands == 0 && repo.SavedOn.Count == 0,
             $"sameRef={ReferenceEquals(addArrayResult, emptyArray)}, async={factory.AsyncCallCount}, sql={sqlRecorder.TotalCommands}");
 
-        var addEmptyEnumerations = 0;
-        var emptyDeferredAdd = Enumerable.Empty<string>().Select(n => { addEmptyEnumerations++; return new Country { Name = n }; });
+        var emptyDeferredAdd = new SinglePassEnumerable<Country>();
         var addDeferredResult = await repo.AddRangeAsync(emptyDeferredAdd);
         Check("empty-add-range-deferred",
-            !addDeferredResult.Any() && addEmptyEnumerations == 0 && factory.AsyncCallCount == 0 && sqlRecorder.TotalCommands == 0 && repo.SavedOn.Count == 0,
-            $"async={factory.AsyncCallCount}, sql={sqlRecorder.TotalCommands}");
+            !addDeferredResult.Any() && !addDeferredResult.Any() && emptyDeferredAdd.Enumerations == 1 && factory.AsyncCallCount == 0 && sqlRecorder.TotalCommands == 0 && repo.SavedOn.Count == 0,
+            $"enums={emptyDeferredAdd.Enumerations}, async={factory.AsyncCallCount}, sql={sqlRecorder.TotalCommands}");
 
         var delArrayResult = await repo.DeleteRangeAsync(Array.Empty<Country>());
         Check("empty-delete-range-array",
             delArrayResult == 0 && factory.AsyncCallCount == 0 && factory.SyncCallCount == 0 && sqlRecorder.TotalCommands == 0 && repo.SavedOn.Count == 0,
             $"result={delArrayResult}, async={factory.AsyncCallCount}, sql={sqlRecorder.TotalCommands}");
 
-        var delEmptyEnumerations = 0;
-        IEnumerable<Country> EmptyDeferredDelete()
-        {
-            delEmptyEnumerations++;
-            yield break;
-        }
-        var delDeferredResult = await repo.DeleteRangeAsync(EmptyDeferredDelete());
+        var emptyDeferredDelete = new SinglePassEnumerable<Country>();
+        var delDeferredResult = await repo.DeleteRangeAsync(emptyDeferredDelete);
         Check("empty-delete-range-deferred",
-            delDeferredResult == 0 && delEmptyEnumerations == 1 && factory.AsyncCallCount == 0 && sqlRecorder.TotalCommands == 0 && repo.SavedOn.Count == 0,
-            $"result={delDeferredResult}, enums={delEmptyEnumerations}, async={factory.AsyncCallCount}, sql={sqlRecorder.TotalCommands}");
+            delDeferredResult == 0 && emptyDeferredDelete.Enumerations == 1 && factory.AsyncCallCount == 0 && sqlRecorder.TotalCommands == 0 && repo.SavedOn.Count == 0,
+            $"result={delDeferredResult}, enums={emptyDeferredDelete.Enumerations}, async={factory.AsyncCallCount}, sql={sqlRecorder.TotalCommands}");
 
         ArgumentNullException? addNull = null;
         try { _ = await repo.AddRangeAsync(null!); } catch (ArgumentNullException ex) { addNull = ex; }
@@ -416,18 +421,33 @@ try
             addNull?.ParamName == "entities" && delNull?.ParamName == "entities" && factory.AsyncCallCount == 0 && sqlRecorder.TotalCommands == 0,
             $"add={addNull?.ParamName}, del={delNull?.ParamName}, async={factory.AsyncCallCount}");
 
+        var nonEmptyDeferredAdd = new SinglePassEnumerable<Country>(
+            new Country { Name = "SinglePass-Add-1" },
+            new Country { Name = "SinglePass-Add-2" });
+        var addedDeferred = await repo.AddRangeAsync(nonEmptyDeferredAdd);
+        var addedFirstPass = addedDeferred.ToList();
+        var addedSecondPass = addedDeferred.ToList();
+        Check("deferred-add-range-single-pass",
+            addedFirstPass.Count == 2
+            && addedFirstPass.All(c => c.Id > 0)
+            && ReferenceEquals(addedFirstPass[0], addedSecondPass[0])
+            && ReferenceEquals(addedFirstPass[1], addedSecondPass[1])
+            && nonEmptyDeferredAdd.Enumerations == 1
+            && factory.AsyncCallCount == 1
+            && factory.Made.Count == 1
+            && factory.Made[0].IsDisposed
+            && repo.SavedOn.Count == 1,
+            $"count={addedFirstPass.Count}, enums={nonEmptyDeferredAdd.Enumerations}, async={factory.AsyncCallCount}, disposed={factory.Made.Count(x => x.IsDisposed)}");
+
         var betaId = await GetCountryIdAsync(options, "Beta");
         var gammaId = await GetCountryIdAsync(options, "Gamma");
-        var delItemEnumerations = 0;
-        var nonEmptyDeferredDelete = new[] { betaId, gammaId }.Select(id =>
-        {
-            delItemEnumerations++;
-            return new Country { Id = id, Name = "" };
-        });
+        var nonEmptyDeferredDelete = new SinglePassEnumerable<Country>(
+            new Country { Id = betaId, Name = "" },
+            new Country { Id = gammaId, Name = "" });
         var deleted = await repo.DeleteRangeAsync(nonEmptyDeferredDelete);
         Check("deferred-delete-range-single-pass",
-            deleted == 2 && delItemEnumerations == 2 && factory.AsyncCallCount == 1 && factory.Made.Count == 1 && factory.Made[0].IsDisposed && repo.SavedOn.Count == 1,
-            $"deleted={deleted}, enums={delItemEnumerations}, async={factory.AsyncCallCount}, disposed={factory.Made.Count(x => x.IsDisposed)}");
+            deleted == 2 && nonEmptyDeferredDelete.Enumerations == 1 && factory.AsyncCallCount == 2 && factory.Made.Count == 2 && factory.Made.All(x => x.IsDisposed) && repo.SavedOn.Count == 2,
+            $"deleted={deleted}, enums={nonEmptyDeferredDelete.Enumerations}, async={factory.AsyncCallCount}, disposed={factory.Made.Count(x => x.IsDisposed)}");
     }
 
     // 5. ApplySpecification<TResult> null guard on both ContextFactoryRepositoryBase and RepositoryBase.
@@ -584,8 +604,34 @@ public sealed class CustomDerivedRepository : ContextFactoryRepositoryBase<Count
         return await SpecificationEvaluator.GetQuery(db.Countries.AsQueryable(), spec).CountAsync(cancellationToken);
     }
 
+    public async Task<int> WriteMatchingCustomAsync(ISpecification<Country> spec, CancellationToken cancellationToken = default)
+    {
+        await using var db = await DbContextFactory.CreateDbContextAsync(cancellationToken);
+        var country = await SpecificationEvaluator.GetQuery(db.Countries.AsQueryable(), spec).SingleAsync(cancellationToken);
+        country.Name = "Alpha-Custom";
+        return await db.SaveChangesAsync(cancellationToken);
+    }
+
     public IQueryable<TResult> ExposeApplyProjection<TResult>(ISpecification<Country, TResult> spec, CleanupContext dbContext)
         => ApplySpecification(spec, dbContext);
+}
+
+public sealed class SinglePassEnumerable<T>(params T[] items) : IEnumerable<T>
+{
+    public int Enumerations { get; private set; }
+
+    public IEnumerator<T> GetEnumerator()
+    {
+        Enumerations++;
+        if (Enumerations > 1)
+        {
+            throw new InvalidOperationException($"Single-pass input was enumerated {Enumerations} times.");
+        }
+
+        return ((IEnumerable<T>)items).GetEnumerator();
+    }
+
+    System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
 }
 
 public sealed class CustomScopedRepository(CleanupContext dbContext, ISpecificationEvaluator evaluator)
