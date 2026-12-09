@@ -91,13 +91,44 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
         ProjectedTake = 8,
         GroupSkip = 16,
         GroupTake = 32,
-        AnyPostProcessing = 64,
-        EntityPostProcessing = 128,
-        ProjectionPostProcessing = 256,
-        Grouped = 512,
+        MixedPaging = 64,
+        AnyPostProcessing = 128,
+        EntityPostProcessing = 256,
+        ProjectionPostProcessing = 512,
+        Grouped = 1024,
         EntityPaging = Skip | Take,
         ProjectionPaging = ProjectedSkip | ProjectedTake | GroupSkip | GroupTake,
-        Paging = EntityPaging | ProjectionPaging,
+        Paging = EntityPaging | ProjectionPaging | MixedPaging,
+    }
+
+    private readonly struct DiagnosticSink
+    {
+        private readonly OperationAnalysisContext _context;
+        private readonly Action<Diagnostic>? _report;
+
+        public DiagnosticSink(OperationAnalysisContext context)
+        {
+            _context = context;
+            _report = null;
+        }
+
+        public DiagnosticSink(Action<Diagnostic> report)
+        {
+            _context = default;
+            _report = report;
+        }
+
+        public void Report(Diagnostic diagnostic)
+        {
+            if (_report is not null)
+            {
+                _report(diagnostic);
+            }
+            else
+            {
+                _context.ReportDiagnostic(diagnostic);
+            }
+        }
     }
 
     // Per-executable-body local variable table built lazily on the first triggering execution call in a single O(N)
@@ -270,7 +301,7 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
                 return;
             }
 
-            AnalyzeExecution(invocation, context.ReportDiagnostic);
+            AnalyzeExecution(invocation, new DiagnosticSink(context));
         }
 
         // OSPEC001, 002, 005 and 006 for a Specification.For lambda.
@@ -786,6 +817,9 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
         // DbSetExtensions, or specification execution method. Unrelated user service methods with the same names are
         // ignored.
         internal void AnalyzeExecution(IInvocationOperation invocation, Action<Diagnostic> report)
+            => AnalyzeExecution(invocation, new DiagnosticSink(report));
+
+        private void AnalyzeExecution(IInvocationOperation invocation, in DiagnosticSink sink)
         {
             var method = invocation.TargetMethod.Name;
             var kind = ClassifyExecutionMethod(method);
@@ -794,12 +828,12 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
                 return;
             }
 
-            var containing = invocation.TargetMethod.ContainingType;
+            var targetFlags = _symbols.GetExecutionTargetFlags(invocation.TargetMethod.ContainingType);
             if ((kind & ExecutionKind.EvaluatorMethod) != 0
                 && invocation.Instance is { } instance
-                && _symbols.IsSpecificationOrImplementation(containing))
+                && (targetFlags & ExecutionTargetFlags.Specification) != 0)
             {
-                var isProjectionCall = _symbols.IsProjectionOrImplementation(containing);
+                var isProjectionCall = (targetFlags & ExecutionTargetFlags.Projection) != 0;
                 AnalyzeExecutionCandidate(
                     invocation,
                     method,
@@ -807,16 +841,16 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
                     instance,
                     isProjectionCall,
                     entityType: null,
-                    report);
+                    in sink);
                 return;
             }
 
             var isAllowedArgumentTarget =
-                ((kind & ExecutionKind.DbSetMethod) != 0 && _symbols.IsDbSetExtensions(containing))
+                ((kind & ExecutionKind.DbSetMethod) != 0 && (targetFlags & ExecutionTargetFlags.DbSetExtensions) != 0)
                 || ((kind & ExecutionKind.RepoMethod) != 0 && ((kind & ExecutionKind.Bulk) != 0
-                    ? _symbols.IsRepository(containing)
-                    : _symbols.IsReadRepository(containing)))
-                || ((kind & ExecutionKind.EvaluatorMethod) != 0 && _symbols.IsInMemorySpecificationEvaluator(containing));
+                    ? (targetFlags & ExecutionTargetFlags.Repository) != 0
+                    : (targetFlags & ExecutionTargetFlags.ReadRepository) != 0))
+                || ((kind & ExecutionKind.EvaluatorMethod) != 0 && (targetFlags & ExecutionTargetFlags.InMemorySpecificationEvaluator) != 0);
 
             if (!isAllowedArgumentTarget)
             {
@@ -836,7 +870,7 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
                         argument.Value,
                         _symbols.IsProjectionInterface(paramType),
                         entityType: paramType.TypeArguments.Length > 0 ? paramType.TypeArguments[0] : null,
-                        report);
+                        in sink);
                 }
             }
         }
@@ -848,7 +882,7 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
             IOperation value,
             bool isProjectionParameter,
             ITypeSymbol? entityType,
-            Action<Diagnostic> report)
+            in DiagnosticSink sink)
         {
             var paged = (kind & ExecutionKind.Paged) != 0;
             var rejectsPostProcessing = (kind & ExecutionKind.RejectsPostProcessing) != 0;
@@ -869,7 +903,7 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
             if (bulk && !isProjectionParameter && entityType is not null
                 && FindKnownProjection(value, entityType) is { } projectionName)
             {
-                report(Diagnostic.Create(Descriptors.BulkProjectionNotSupported, location, projectionName, method));
+                sink.Report(Diagnostic.Create(Descriptors.BulkProjectionNotSupported, location, projectionName, method));
             }
 
             if (TrapsOf(value, visitedLocals: null) is not { } found || found.Traps == Traps.None)
@@ -882,12 +916,12 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
             var relevantPaging = traps & (isProjectionParameter ? Traps.Paging : Traps.EntityPaging);
             if (paged && relevantPaging != Traps.None)
             {
-                report(Diagnostic.Create(Descriptors.PagedWithSkipTake, location, name, Describe(relevantPaging), method));
+                sink.Report(Diagnostic.Create(Descriptors.PagedWithSkipTake, location, name, Describe(relevantPaging), method));
             }
 
             if (rejectsPostProcessing && (traps & Traps.AnyPostProcessing) != 0)
             {
-                report(Diagnostic.Create(
+                sink.Report(Diagnostic.Create(
                     Descriptors.PostProcessingNotSupported,
                     location,
                     name,
@@ -897,7 +931,7 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
             }
             else if (projectionList && isProjectionParameter && (traps & Traps.EntityPostProcessing) != 0)
             {
-                report(Diagnostic.Create(
+                sink.Report(Diagnostic.Create(
                     Descriptors.PostProcessingNotSupported,
                     location,
                     name,
@@ -907,7 +941,7 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
             }
             else if (evaluate && isProjectionParameter && (traps & Traps.Grouped) != 0 && (traps & Traps.EntityPostProcessing) != 0)
             {
-                report(Diagnostic.Create(
+                sink.Report(Diagnostic.Create(
                     Descriptors.PostProcessingNotSupported,
                     location,
                     name,
@@ -1153,13 +1187,15 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
             else
             {
                 // A paged query rejects Skip and Take alike, so a type whose every constructor sets one of them is a trap
-                // even when they don't all set the same one. Keep entity paging separate from projection/group paging so
-                // an upcast ISpecification<T> paged call warns only when every constructor sets entity Skip or Take.
+                // even when they don't all set the same one. Keep entity paging, projection-only paging, and mixed
+                // entity/projection paging separate so neither upcast ISpecification<T> paged calls nor WithProjectionOf
+                // compositions (which copy only projection/group paging from projectionSpec) warn on uncopied paging.
                 var traps = ~Traps.None;
                 var entityPaging = Traps.None;
                 var projectionPaging = Traps.None;
                 var everyEntityPages = true;
-                var everyProjectionPages = true;
+                var everyProjectionOnlyPages = true;
+                var everyAnyPages = true;
                 foreach (var constructor in constructors)
                 {
                     var ctorCycle = false;
@@ -1169,7 +1205,8 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
                     entityPaging |= own & Traps.EntityPaging;
                     projectionPaging |= own & Traps.ProjectionPaging;
                     everyEntityPages &= (own & Traps.EntityPaging) != 0;
-                    everyProjectionPages &= (own & Traps.Paging) != 0;
+                    everyProjectionOnlyPages &= (own & Traps.ProjectionPaging) != 0;
+                    everyAnyPages &= (own & Traps.Paging) != 0;
                 }
 
                 if (everyEntityPages)
@@ -1177,9 +1214,13 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
                     traps |= entityPaging;
                 }
 
-                if (everyProjectionPages)
+                if (everyProjectionOnlyPages)
                 {
                     traps |= projectionPaging;
+                }
+                else if (!everyEntityPages && everyAnyPages)
+                {
+                    traps |= Traps.MixedPaging;
                 }
 
                 result = traps;
@@ -1276,6 +1317,7 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
             if ((traps & Traps.ProjectedTake) != 0) parts.Add("a post-projection Take");
             if ((traps & Traps.GroupSkip) != 0) parts.Add("a group Skip");
             if ((traps & Traps.GroupTake) != 0) parts.Add("a group Take");
+            if (parts.Count == 0 && (traps & Traps.MixedPaging) != 0) parts.Add("Skip or Take");
             return string.Join(" and ", parts);
         }
 
@@ -1283,7 +1325,7 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
         // specification's selector: its chain starts at the specification's own builder, or at a builder the analyzer
         // can't place, such as a helper's parameter. A chain on another specification's Query, or on another
         // Specification.For lambda's parameter, sets that one's.
-        private bool SetsSelector(IInvocationOperation call, Func<IOperation, bool> ownStart)
+        private bool SetsSelector(IInvocationOperation call, Func<IOperation, bool> ownStart, bool allowUnknownStart = true)
         {
             var method = call.TargetMethod;
             if (!_symbols.IsBuilderExtension(method)
@@ -1294,9 +1336,19 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
             }
 
             var start = Root.ChainStart(_symbols, call);
-            if (start is null || ownStart(start))
+            if (start is null)
+            {
+                return allowUnknownStart;
+            }
+
+            if (ownStart(start))
             {
                 return true;
+            }
+
+            if (!allowUnknownStart)
+            {
+                return false;
             }
 
             return start switch
@@ -1310,8 +1362,8 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
         // OSPEC001 for a concrete direct subclass of Specification<T, TResult>. Suppresses when ISpecification<T, TResult>'s
         // Selector or SelectorMany is implemented outside Specification<T, TResult>, when a static member configures
         // Query on an instance of this type (e.g. static factory), or when a non-private instance member may set a
-        // selector. Otherwise checks each explicit constructor individually so a multi-constructor class doesn't hide
-        // a non-chaining constructor that omits a selector.
+        // selector (directly or through private helpers). Otherwise checks each explicit constructor individually so a
+        // multi-constructor class doesn't hide a non-chaining constructor that omits a selector.
         private void ReportMissingSelectors(INamedTypeSymbol type, INamedTypeSymbol baseType, Action<Diagnostic> report)
         {
             if (ImplementsSelectorOnInterface(type, baseType))
@@ -1319,7 +1371,7 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
                 return;
             }
 
-            List<(MemberDeclarationSyntax Syntax, SemanticModel Model)>? privateInstanceMembers = null;
+            List<(MemberDeclarationSyntax Syntax, SemanticModel Model, bool IsNonPrivate)>? instanceMembers = null;
 
             foreach (var reference in type.DeclaringSyntaxReferences)
             {
@@ -1351,36 +1403,25 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
                         continue;
                     }
 
-                    if (IsNonPrivateMember(member))
-                    {
-                        if (SyntaxMaySetSelector(member, model, type, isStaticMember: false, helperMethodNames: null, selectingHelpers: null))
-                        {
-                            return;
-                        }
-
-                        continue;
-                    }
-
-                    privateInstanceMembers ??= [];
-                    privateInstanceMembers.Add((member, model));
+                    instanceMembers ??= [];
+                    instanceMembers.Add((member, model, IsNonPrivateMember(member)));
                 }
             }
 
             HashSet<IMethodSymbol>? selectingHelpers = null;
             HashSet<string>? helperMethodNames = null;
-            if (privateInstanceMembers is not null)
+            if (instanceMembers is not null)
             {
                 var changed = true;
                 while (changed)
                 {
                     changed = false;
-                    foreach (var (member, model) in privateInstanceMembers)
+                    foreach (var (member, model, isNonPrivate) in instanceMembers)
                     {
                         if (member is not MethodDeclarationSyntax methodSyntax)
                         {
                             if (SyntaxMaySetSelector(member, model, type, isStaticMember: false, helperMethodNames, selectingHelpers))
                             {
-                                // A private property/accessor/indexer sets a selector; avoid false positives.
                                 return;
                             }
 
@@ -1400,6 +1441,11 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
 
                         if (SyntaxMaySetSelector(methodSyntax, model, type, isStaticMember: false, helperMethodNames, selectingHelpers))
                         {
+                            if (isNonPrivate)
+                            {
+                                return;
+                            }
+
                             selectingHelpers ??= new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default);
                             helperMethodNames ??= new HashSet<string>(StringComparer.Ordinal);
                             if (selectingHelpers.Add(original))
@@ -1572,14 +1618,17 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
                     {
                         if (model.GetOperation(invocation) is IInvocationOperation thisCall)
                         {
-                            if (thisCall.TargetMethod.IsExtensionMethod)
+                            // Classic C# extension methods (IsExtensionMethod) and C# 14 extension-block members
+                            // (declared on an external extension type, not on type or a base class) both hand this
+                            // to external code that may configure Query.
+                            if (thisCall.TargetMethod.IsExtensionMethod
+                                || !IsTypeOrBaseOf(thisCall.TargetMethod.ContainingType, type))
                             {
                                 return true;
                             }
 
                             if (selectingHelpers is not null
-                                && !thisCall.TargetMethod.IsStatic
-                                && selectingHelpers.Contains(thisCall.TargetMethod.OriginalDefinition))
+                                && IsOwnInstanceHelperCall(thisCall, selectingHelpers))
                             {
                                 return true;
                             }
@@ -1589,24 +1638,25 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
                     }
 
                     var invokedName = InvokedName(invocation);
-                    if (invokedName is "Select" or "SelectMany" or "GroupBy")
+                    var isSelectorName = invokedName is "Select" or "SelectMany" or "GroupBy";
+                    var isHelperName = !isStaticMember
+                        && helperMethodNames is not null
+                        && invokedName is not null
+                        && helperMethodNames.Contains(invokedName);
+
+                    if ((isSelectorName || isHelperName)
+                        && model.GetOperation(invocation) is IInvocationOperation call)
                     {
-                        if (model.GetOperation(invocation) is IInvocationOperation call
-                            && SetsSelector(call, ownStart: op => IsOwnQuery(op, type, isStaticMember)))
+                        if (isSelectorName
+                            && SetsSelector(call, ownStart: op => IsOwnQuery(op, type, isStaticMember), allowUnknownStart: !isStaticMember))
                         {
                             return true;
                         }
-                    }
-                    else if (!isStaticMember
-                        && helperMethodNames is not null
-                        && invokedName is not null
-                        && helperMethodNames.Contains(invokedName)
-                        && model.GetOperation(invocation) is IInvocationOperation helperCall
-                        && !helperCall.TargetMethod.IsStatic
-                        && !helperCall.TargetMethod.IsExtensionMethod
-                        && selectingHelpers!.Contains(helperCall.TargetMethod.OriginalDefinition))
-                    {
-                        return true;
+
+                        if (isHelperName && IsOwnInstanceHelperCall(call, selectingHelpers!))
+                        {
+                            return true;
+                        }
                     }
 
                     continue;
@@ -1640,11 +1690,38 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
                         ? (SyntaxNode)access
                         : simpleName;
                     if (target.Parent is not InvocationExpressionSyntax
-                        && model.GetOperation(target) is IMethodReferenceOperation { Method: { IsStatic: false } methodRef }
+                        && model.GetOperation(target) is IMethodReferenceOperation { Method: { IsStatic: false } methodRef, Instance: { } instance }
+                        && Root.Strip(instance) is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance }
                         && selectingHelpers!.Contains(methodRef.OriginalDefinition))
                     {
                         return true;
                     }
+                }
+            }
+
+            return false;
+        }
+
+        private static bool IsOwnInstanceHelperCall(IInvocationOperation call, HashSet<IMethodSymbol> selectingHelpers)
+            => !call.TargetMethod.IsStatic
+                && !call.TargetMethod.IsExtensionMethod
+                && call.Instance is not null
+                && Root.Strip(call.Instance) is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance }
+                && selectingHelpers.Contains(call.TargetMethod.OriginalDefinition);
+
+        private static bool IsTypeOrBaseOf(INamedTypeSymbol? candidate, INamedTypeSymbol type)
+        {
+            if (candidate is null)
+            {
+                return false;
+            }
+
+            var candidateDef = candidate.OriginalDefinition;
+            for (var current = (INamedTypeSymbol?)type; current is not null; current = current.BaseType)
+            {
+                if (SymbolEqualityComparer.Default.Equals(current.OriginalDefinition, candidateDef))
+                {
+                    return true;
                 }
             }
 

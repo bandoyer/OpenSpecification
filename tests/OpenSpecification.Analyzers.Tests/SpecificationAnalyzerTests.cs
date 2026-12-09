@@ -388,6 +388,63 @@ public class MissingSelectorTests
             public PublicFluentMethodCoversAllCtors(int id) => Query.Where(p => p.Id == id);
             public void ProjectNames() => Query.Select(p => p.Name);
         }
+        public class PublicHelperDelegatesToPrivateHelper : Specification<Product, string>
+        {
+            public PublicHelperDelegatesToPrivateHelper() => Configure();
+            public void Configure() => Build();
+            private void Build() => Query.Select(p => p.Name);
+        }
+        public class HelperCalledOnOtherInstance : Specification<Product, string>
+        {
+            public HelperCalledOnOtherInstance() => Configure();
+            public HelperCalledOnOtherInstance(HelperCalledOnOtherInstance other) => other.Configure(); // OSPEC001
+            private void Configure() => Query.Select(p => p.Name);
+        }
+        public class PrivateHelpersNamedLikeSelectors : Specification<Product, string>
+        {
+            public PrivateHelpersNamedLikeSelectors() => Select();
+            private void Select() => Query.Select(p => p.Name);
+        }
+        public class PrivateHelperNamedSelectMany : Specification<Product, string>
+        {
+            public PrivateHelperNamedSelectMany(int min) => SelectMany(min);
+            private void SelectMany(int min) => Query.Where(p => p.Price > min).SelectMany(p => p.Tags);
+        }
+        public class PrivateHelperNamedGroupBy : Specification<Product, string>
+        {
+            public PrivateHelperNamedGroupBy() => GroupBy();
+            private void GroupBy() => Query.GroupBy(p => p.Category).Select(g => g.Key);
+        }
+        public class StaticHelperDoesNotHideOmittingCtor : Specification<Product, string>
+        {
+            public StaticHelperDoesNotHideOmittingCtor() => Configure(Query);
+            public StaticHelperDoesNotHideOmittingCtor(int min) => Query.Where(p => p.Price > min); // OSPEC001
+            private static void Configure(ISpecificationBuilder<Product, string> q) => q.Select(p => p.Name);
+        }
+        public class UnusedPrivateStaticHelperDoesNotSilenceClass : Specification<Product, string> // OSPEC001
+        {
+            public UnusedPrivateStaticHelperDoesNotSilenceClass() => Query.Where(p => p.Price > 0);
+            private static void Configure(ISpecificationBuilder<Product, string> q) => q.Select(p => p.Name);
+        }
+        public class StaticOtherSpecViaLocalBuilder : Specification<Product, string> // OSPEC001
+        {
+            public static void Project(Specification<Product, string> other)
+            {
+                var builder = other.Query;
+                builder.Select(p => p.Name);
+            }
+        }
+        public class StaticFactoryViaLocalBuilderOnOwnType : Specification<Product, string>
+        {
+            private StaticFactoryViaLocalBuilderOnOwnType() { }
+            public static StaticFactoryViaLocalBuilderOnOwnType Create()
+            {
+                var spec = new StaticFactoryViaLocalBuilderOnOwnType();
+                var builder = spec.Query;
+                builder.Select(p => p.Name);
+                return spec;
+            }
+        }
         """);
 }
 
@@ -993,6 +1050,38 @@ public class PostProcessingNotSupportedTests
         """);
 
     [Fact]
+    public Task WithProjectionOfIgnoresMixedEntityAndProjectionPagingConstructors() => VerifyAsync("""
+        public sealed class MixedPagingProjection : Specification<Product, string>
+        {
+            public MixedPagingProjection()
+            {
+                Query.Take(1);
+                Query.Select(p => p.Name);
+            }
+            public MixedPagingProjection(int offset) => Query.Select(p => p.Name).Skip(offset);
+        }
+        public sealed class AlwaysProjectedPaging : Specification<Product, string>
+        {
+            public AlwaysProjectedPaging() => Query.Select(p => p.Name).Take(5);
+            public AlwaysProjectedPaging(int offset) => Query.GroupBy(p => p.Category).Skip(offset).Select(g => g.Key);
+        }
+        public static class Calls
+        {
+            public static async Task Run(
+                IRepositoryBase<Product> repo,
+                IPagingFilter filter,
+                MixedPagingProjection mixed,
+                AlwaysProjectedPaging alwaysProj)
+            {
+                await repo.PagedListAsync(new Specification<Product>().WithProjectionOf(mixed), filter);
+                await repo.PagedListAsync(mixed, filter); // OSPEC003
+                await repo.PagedListAsync((ISpecification<Product>)mixed, filter);
+                await repo.PagedListAsync(new Specification<Product>().WithProjectionOf(alwaysProj), filter); // OSPEC003
+            }
+        }
+        """);
+
+    [Fact]
     public async Task GroupedEvaluateAndProjectionListMessagesGiveTargetedFix()
     {
         var grouped = await AnalyzeAsync("""
@@ -1413,24 +1502,71 @@ public class ExecutionTargetPrecisionTests
     }
 
     [Fact]
-    public void AnalyzeExecutionAllocatesNothingOnUnrelatedUserServiceInvocations()
+    public async Task CoreOnlyConsumerShadowingDbSetExtensionsStaysQuiet()
+    {
+        var coreOnlyRefs = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
+            .Split(System.IO.Path.PathSeparator)
+            .Where(path => path.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)
+                && !System.IO.Path.GetFileName(path).Contains("EntityFrameworkCore", StringComparison.OrdinalIgnoreCase))
+            .Select(path => (Microsoft.CodeAnalysis.MetadataReference)Microsoft.CodeAnalysis.MetadataReference.CreateFromFile(path))
+            .ToArray();
+
+        var tree = Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText("""
+            using OpenSpecification;
+            namespace OpenSpecification.EntityFrameworkCore
+            {
+                public static class DbSetExtensions
+                {
+                    public static int ExecuteDeleteAsync(this string service, ISpecification<string> value) => 0;
+                }
+            }
+            namespace ConsumerApp
+            {
+                using OpenSpecification.EntityFrameworkCore;
+                public class Calls
+                {
+                    public int Run(ISpecification<string, int> projected) => "".ExecuteDeleteAsync(projected);
+                }
+            }
+            """, new Microsoft.CodeAnalysis.CSharp.CSharpParseOptions(Microsoft.CodeAnalysis.CSharp.LanguageVersion.CSharp13), path: "ShadowDbSet.cs");
+
+        var compilation = Microsoft.CodeAnalysis.CSharp.CSharpCompilation.Create(
+            "ConsumerShadow",
+            [tree],
+            coreOnlyRefs,
+            new Microsoft.CodeAnalysis.CSharp.CSharpCompilationOptions(Microsoft.CodeAnalysis.OutputKind.DynamicallyLinkedLibrary));
+
+        compilation.GetDiagnostics().Where(d => d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error).Should().BeEmpty();
+
+        var diagnostics = await compilation
+            .WithAnalyzers([new OpenSpecification.Analyzers.SpecificationAnalyzer()])
+            .GetAllDiagnosticsAsync();
+
+        diagnostics.Where(d => d.Id == "AD0001" || d.Id.StartsWith("OSPEC", StringComparison.Ordinal)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void AnalyzeExecutionAndRegisteredCallbackAllocateNothingOnUnrelatedInvocations()
     {
         var compilation = CreateCompilation("""
+            public interface IUserService { Task<int> CountAsync(ISpecification<Product> spec); }
             public class PostSpec : Specification<Product> { public PostSpec() => Query.PostProcessingAction(x => x.Reverse()); }
             public class NamesSpec : Specification<Product, string> { public NamesSpec() => Query.Select(p => p.Name); }
-            public class UserService
+            public class UserService : IUserService, IDisposable
             {
                 public Task<int> CountAsync(ISpecification<Product> spec) => Task.FromResult(0);
                 public Task<int> ExecuteDeleteAsync(ISpecification<Product> spec) => Task.FromResult(0);
                 public Task<PagedResult<Product>> PagedListAsync(ISpecification<Product> spec, IPagingFilter filter) => throw new NotImplementedException();
+                public void Dispose() { }
             }
             public static class Calls
             {
-                public static async Task Run(UserService svc, IPagingFilter filter)
+                public static async Task Run(UserService svc, IPagingFilter filter, List<int> numbers)
                 {
                     _ = await svc.CountAsync(new PostSpec());
                     _ = await svc.ExecuteDeleteAsync(new NamesSpec());
                     _ = await svc.PagedListAsync(new PostSpec(), filter);
+                    numbers.Add(1);
                 }
             }
             """);
@@ -1444,16 +1580,31 @@ public class ExecutionTargetPrecisionTests
             .OfType<Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax>()
             .Select(node => model.GetOperation(node))
             .OfType<Microsoft.CodeAnalysis.Operations.IInvocationOperation>()
-            .Where(op => op.TargetMethod.ContainingType.Name == "UserService")
+            .Where(op => op.TargetMethod.ContainingType.Name == "UserService" || op.TargetMethod.Name == "Add")
             .ToArray();
 
-        invocations.Should().HaveCount(3);
+        invocations.Should().HaveCount(4);
 
         var reported = 0;
         Action<Microsoft.CodeAnalysis.Diagnostic> count = _ => reported++;
-        foreach (var invocation in invocations)
+        var ctor = typeof(OperationAnalysisContext)
+            .GetConstructors(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
+            .OrderBy(c => c.GetParameters().Length)
+            .First();
+        var contexts = invocations.Select(op => (OperationAnalysisContext)ctor.Invoke(
+            ctor.GetParameters().Select(p =>
+                p.ParameterType == typeof(Microsoft.CodeAnalysis.IOperation) ? (object)op
+                : p.ParameterType == typeof(Microsoft.CodeAnalysis.ISymbol) ? compilation.Assembly
+                : p.ParameterType == typeof(Microsoft.CodeAnalysis.Compilation) ? compilation
+                : p.ParameterType == typeof(AnalyzerOptions) ? new AnalyzerOptions(System.Collections.Immutable.ImmutableArray<Microsoft.CodeAnalysis.AdditionalText>.Empty)
+                : p.ParameterType == typeof(Action<Microsoft.CodeAnalysis.Diagnostic>) ? count
+                : p.ParameterType == typeof(Func<Microsoft.CodeAnalysis.Diagnostic, bool>) ? (Func<Microsoft.CodeAnalysis.Diagnostic, bool>)(_ => true)
+                : p.ParameterType.IsValueType ? Activator.CreateInstance(p.ParameterType)
+                : null).ToArray())).ToArray();
+
+        foreach (var ctx in contexts)
         {
-            analysis.AnalyzeExecution(invocation, count);
+            analysis.AnalyzeInvocation(ctx);
         }
 
         reported.Should().Be(0);
@@ -1461,9 +1612,9 @@ public class ExecutionTargetPrecisionTests
         var before = GC.GetAllocatedBytesForCurrentThread();
         for (var i = 0; i < 100; i++)
         {
-            foreach (var invocation in invocations)
+            foreach (var ctx in contexts)
             {
-                analysis.AnalyzeExecution(invocation, count);
+                analysis.AnalyzeInvocation(ctx);
             }
         }
 

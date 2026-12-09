@@ -1,12 +1,27 @@
+using System;
+using System.Collections.Concurrent;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
 
 namespace OpenSpecification.Analyzers;
 
+[Flags]
+internal enum ExecutionTargetFlags : byte
+{
+    None = 0,
+    DbSetExtensions = 1,
+    ReadRepository = 2,
+    Repository = 4,
+    InMemorySpecificationEvaluator = 8,
+    Specification = 16,
+    Projection = 32,
+}
+
 // The OpenSpecification types the rules read, resolved once per compilation. A compilation without them doesn't
 // reference the library, and the analyzer does nothing in it.
 internal sealed class KnownSymbols
 {
+    private readonly ConcurrentDictionary<INamedTypeSymbol, ExecutionTargetFlags> _targetFlags = new(SymbolEqualityComparer.Default);
     private KnownSymbols(
         INamedTypeSymbol specification,
         INamedTypeSymbol projectionSpecification,
@@ -139,7 +154,7 @@ internal sealed class KnownSymbols
             }
         }
 
-        return compilation.GetTypeByMetadataName("OpenSpecification.EntityFrameworkCore.DbSetExtensions");
+        return null;
     }
 
     public bool IsGroupedResultBuilder(ITypeSymbol type)
@@ -157,25 +172,71 @@ internal sealed class KnownSymbols
             && method.Name == "WithProjectionOf"
             && SymbolEqualityComparer.Default.Equals(method.ContainingType, SpecificationExtensions);
 
-    public bool IsDbSetExtensions(INamedTypeSymbol? type)
-        => DbSetExtensions is not null
-            && type is not null
-            && SymbolEqualityComparer.Default.Equals(type, DbSetExtensions);
+    public ExecutionTargetFlags GetExecutionTargetFlags(INamedTypeSymbol? type)
+    {
+        if (type is null)
+        {
+            return ExecutionTargetFlags.None;
+        }
 
-    public bool IsReadRepository(INamedTypeSymbol? type)
-        => ImplementsOrIsInterface(type, ReadRepositoryBase);
+        var key = type.OriginalDefinition;
+        if (_targetFlags.TryGetValue(key, out var cached))
+        {
+            return cached;
+        }
 
-    public bool IsRepository(INamedTypeSymbol? type)
-        => ImplementsOrIsInterface(type, RepositoryBase);
+        var flags = ComputeExecutionTargetFlags(key);
+        _targetFlags.TryAdd(key, flags);
+        return flags;
+    }
 
-    public bool IsInMemorySpecificationEvaluator(INamedTypeSymbol? type)
-        => ImplementsOrIsInterface(type, InMemorySpecificationEvaluator);
+    private ExecutionTargetFlags ComputeExecutionTargetFlags(INamedTypeSymbol key)
+    {
+        var flags = ExecutionTargetFlags.None;
 
-    public bool IsSpecificationOrImplementation(INamedTypeSymbol? type)
-        => ImplementsOrIsInterface(type, SpecificationInterface);
+        if (DbSetExtensions is not null && SymbolEqualityComparer.Default.Equals(key, DbSetExtensions))
+        {
+            flags |= ExecutionTargetFlags.DbSetExtensions;
+        }
 
-    public bool IsProjectionOrImplementation(INamedTypeSymbol? type)
-        => ImplementsOrIsInterface(type, ProjectionSpecificationInterface);
+        AddInterfaceFlag(key, ref flags);
+
+        var interfaces = key.AllInterfaces;
+        for (var i = 0; i < interfaces.Length; i++)
+        {
+            AddInterfaceFlag(interfaces[i].OriginalDefinition, ref flags);
+        }
+
+        return flags;
+    }
+
+    private void AddInterfaceFlag(INamedTypeSymbol ifaceDef, ref ExecutionTargetFlags flags)
+    {
+        if (ReadRepositoryBase is not null && SymbolEqualityComparer.Default.Equals(ifaceDef, ReadRepositoryBase))
+        {
+            flags |= ExecutionTargetFlags.ReadRepository;
+        }
+
+        if (RepositoryBase is not null && SymbolEqualityComparer.Default.Equals(ifaceDef, RepositoryBase))
+        {
+            flags |= ExecutionTargetFlags.Repository;
+        }
+
+        if (InMemorySpecificationEvaluator is not null && SymbolEqualityComparer.Default.Equals(ifaceDef, InMemorySpecificationEvaluator))
+        {
+            flags |= ExecutionTargetFlags.InMemorySpecificationEvaluator;
+        }
+
+        if (SymbolEqualityComparer.Default.Equals(ifaceDef, SpecificationInterface))
+        {
+            flags |= ExecutionTargetFlags.Specification;
+        }
+
+        if (SymbolEqualityComparer.Default.Equals(ifaceDef, ProjectionSpecificationInterface))
+        {
+            flags |= ExecutionTargetFlags.Projection;
+        }
+    }
 
     public bool ImplementsProjectionFor(ITypeSymbol? type, ITypeSymbol entityType)
         => ImplementsProjectionFor(type, entityType, depth: 0);
@@ -222,30 +283,6 @@ internal sealed class KnownSymbols
         => SymbolEqualityComparer.Default.Equals(type.OriginalDefinition, ProjectionSpecificationInterface)
             && type.TypeArguments.Length == 2
             && SymbolEqualityComparer.Default.Equals(type.TypeArguments[0], entityType);
-
-    private static bool ImplementsOrIsInterface(INamedTypeSymbol? type, INamedTypeSymbol? targetInterface)
-    {
-        if (type is null || targetInterface is null)
-        {
-            return false;
-        }
-
-        if (SymbolEqualityComparer.Default.Equals(type.OriginalDefinition, targetInterface))
-        {
-            return true;
-        }
-
-        var interfaces = type.AllInterfaces;
-        for (var i = 0; i < interfaces.Length; i++)
-        {
-            if (SymbolEqualityComparer.Default.Equals(interfaces[i].OriginalDefinition, targetInterface))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
 
     // Query read on this (or base) inside a specification subclass.
     public bool IsQueryOnThis(IOperation operation)
