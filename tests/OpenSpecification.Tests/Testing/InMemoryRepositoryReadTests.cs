@@ -675,6 +675,50 @@ public class InMemoryRepositoryReadTests
         await FluentActions.Awaiting(() => keylessTask).Should().ThrowAsync<InvalidOperationException>().WithMessage("*keySelector*");
     }
 
+    private sealed class CustomQuotaCanceledException(string message) : OperationCanceledException(message);
+
+    [Fact]
+    public async Task Cancellation_PreservesExactOperationCanceledExceptionType_Subclasses_AndCallerTokens()
+    {
+        var repository = new InMemoryRepository<City>(Cities());
+        var canceled = new System.Threading.CancellationToken(true);
+
+        // Exact System.OperationCanceledException (not TaskCanceledException) matching v12.0.0 & EF Core RepositoryBase<T>.
+        await Assert.ThrowsAsync<OperationCanceledException>(() => repository.ListAsync(canceled));
+        await Assert.ThrowsAsync<OperationCanceledException>(() => repository.GetByIdAsync(1, canceled));
+        await Assert.ThrowsAsync<OperationCanceledException>(() => repository.AddAsync(new City { Id = 10, Name = "X", Country = "Y" }, canceled));
+        await Assert.ThrowsAsync<OperationCanceledException>(() => repository.AddRangeAsync([new City { Id = 11, Name = "Y", Country = "Z" }], canceled));
+        await Assert.ThrowsAsync<OperationCanceledException>(() => repository.SaveChangesAsync(canceled));
+        await Assert.ThrowsAsync<OperationCanceledException>(async () =>
+        {
+            await foreach (var _ in repository.AsAsyncEnumerable(CitiesIn("Norway")).WithCancellation(canceled))
+            {
+            }
+        });
+
+        // Custom OperationCanceledException subclass thrown by a user keySelector is preserved intact on a canceled Task.
+        var customKeyRepo = new InMemoryRepository<City>(Cities(), keySelector: _ => throw new CustomQuotaCanceledException("quota exceeded"));
+        var keyTask = customKeyRepo.GetByIdAsync(1);
+        keyTask.IsCanceled.Should().BeTrue();
+        var caughtCustom = await Assert.ThrowsAsync<CustomQuotaCanceledException>(() => keyTask);
+        caughtCustom.Message.Should().Be("quota exceeded");
+
+        // Uncanceled token carried by an iterator's OperationCanceledException in AddRangeAsync is preserved intact.
+        using var uncanceledSource = new System.Threading.CancellationTokenSource();
+        var originalError = new OperationCanceledException("source stopped", uncanceledSource.Token);
+        IEnumerable<City> ThrowingSequence()
+        {
+            yield return new City { Id = 20, Name = "A", Country = "B" };
+            throw originalError;
+        }
+
+        var addRangeTask = repository.AddRangeAsync(ThrowingSequence());
+        addRangeTask.IsCanceled.Should().BeTrue();
+        var caughtIteratorError = await Assert.ThrowsAsync<OperationCanceledException>(() => addRangeTask);
+        caughtIteratorError.Should().BeSameAs(originalError);
+        caughtIteratorError.CancellationToken.Should().Be(uncanceledSource.Token);
+    }
+
     private sealed class CountingPostProcessingSpec : Specification<City>, ISpecification<City>
     {
         public int PostProcessingReads { get; private set; }

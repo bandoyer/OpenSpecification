@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using OpenSpecification.Paging;
 
 namespace OpenSpecification.Testing;
@@ -69,7 +70,7 @@ public class InMemoryRepository<[DynamicallyAccessedMembers(DynamicallyAccessedM
         try
         {
             ArgumentNullException.ThrowIfNull(entity);
-            _ = Write(new PendingWrite(PendingWriteKind.Add, entity), cancellationToken);
+            _ = Write(PendingWriteKind.Add, entity, cancellationToken);
             return Task.FromResult(entity);
         }
         catch (Exception ex)
@@ -100,7 +101,7 @@ public class InMemoryRepository<[DynamicallyAccessedMembers(DynamicallyAccessedM
         try
         {
             ArgumentNullException.ThrowIfNull(entity);
-            return Task.FromResult(Write(new PendingWrite(PendingWriteKind.Update, entity), cancellationToken));
+            return Task.FromResult(Write(PendingWriteKind.Update, entity, cancellationToken));
         }
         catch (Exception ex)
         {
@@ -130,7 +131,7 @@ public class InMemoryRepository<[DynamicallyAccessedMembers(DynamicallyAccessedM
         try
         {
             ArgumentNullException.ThrowIfNull(entity);
-            return Task.FromResult(Write(new PendingWrite(PendingWriteKind.Delete, entity), cancellationToken));
+            return Task.FromResult(Write(PendingWriteKind.Delete, entity, cancellationToken));
         }
         catch (Exception ex)
         {
@@ -492,9 +493,12 @@ public class InMemoryRepository<[DynamicallyAccessedMembers(DynamicallyAccessedM
         return new CancellableAsyncEnumerable<TResult>(_evaluator.Evaluate(Saved, specification));
     }
 
-    private int Write(PendingWrite write, CancellationToken cancellationToken)
+    private int Write(PendingWriteKind kind, T entity, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+
+        var bound = !AutoSaveChanges && kind != PendingWriteKind.Add && ContainsReference(_entities, entity);
+        var write = new PendingWrite(kind, entity, bound, 0);
 
         if (!AutoSaveChanges)
         {
@@ -514,11 +518,27 @@ public class InMemoryRepository<[DynamicallyAccessedMembers(DynamicallyAccessedM
             return 0;
         }
 
+        HashSet<T>? storedRefs = null;
+        if (!AutoSaveChanges && kind != PendingWriteKind.Add && entities.Count > 1 && _entities.Count > 0)
+        {
+            storedRefs = new HashSet<T>(_entities, ReferenceEqualityComparer.Instance);
+        }
+
+        Dictionary<T, int>? deleteOccurrences = null;
+        if (kind == PendingWriteKind.Delete && entities.Count > 1)
+        {
+            deleteOccurrences = new Dictionary<T, int>(entities.Count, ReferenceEqualityComparer.Instance);
+        }
+
         if (!AutoSaveChanges)
         {
             for (var i = 0; i < entities.Count; i++)
             {
-                _pendingWrites.Add(new PendingWrite(kind, entities[i]));
+                var entity = entities[i];
+                var bound = kind != PendingWriteKind.Add
+                    && (storedRefs is not null ? storedRefs.Contains(entity) : ContainsReference(_entities, entity));
+                var occurrence = NextOccurrence(deleteOccurrences, entity);
+                _pendingWrites.Add(new PendingWrite(kind, entity, bound, occurrence));
             }
             return 0;
         }
@@ -526,10 +546,42 @@ public class InMemoryRepository<[DynamicallyAccessedMembers(DynamicallyAccessedM
         var batch = new List<PendingWrite>(entities.Count);
         for (var i = 0; i < entities.Count; i++)
         {
-            batch.Add(new PendingWrite(kind, entities[i]));
+            var entity = entities[i];
+            var occurrence = NextOccurrence(deleteOccurrences, entity);
+            batch.Add(new PendingWrite(kind, entity, false, occurrence));
         }
 
         return Commit(batch);
+    }
+
+    private static int NextOccurrence(Dictionary<T, int>? occurrences, T entity)
+    {
+        if (occurrences is null)
+        {
+            return 0;
+        }
+
+        if (occurrences.TryGetValue(entity, out var count))
+        {
+            occurrences[entity] = count + 1;
+            return count;
+        }
+
+        occurrences[entity] = 1;
+        return 0;
+    }
+
+    private static bool ContainsReference(List<T> entities, T entity)
+    {
+        for (var i = 0; i < entities.Count; i++)
+        {
+            if (ReferenceEquals(entities[i], entity))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private int Commit(IReadOnlyList<PendingWrite> writes)
@@ -545,24 +597,37 @@ public class InMemoryRepository<[DynamicallyAccessedMembers(DynamicallyAccessedM
             slots.Add(new CommitSlot(_entities[i], SlotState.Unchanged));
         }
 
+        HashSet<T>? addedRefs = null;
+        HashSet<T>? cancelledAdds = null;
+
         for (var i = 0; i < writes.Count; i++)
         {
             var write = writes[i];
             switch (write.Kind)
             {
                 case PendingWriteKind.Add:
-                    if (!HasAddedReference(slots, write.Entity))
+                    addedRefs ??= new HashSet<T>(ReferenceEqualityComparer.Instance);
+                    if (addedRefs.Add(write.Entity))
                     {
+                        cancelledAdds?.Remove(write.Entity);
                         slots.Add(new CommitSlot(write.Entity, SlotState.Added));
                     }
                     break;
 
                 case PendingWriteKind.Update:
                 {
-                    var index = FindSlotIndex(slots, write.Entity, "update");
+                    var allowKeyFallback = !write.BoundToStoredInstance
+                        && (cancelledAdds is null || !cancelledAdds.Contains(write.Entity));
+                    var index = FindSlotIndexForUpdate(slots, write.Entity, allowKeyFallback);
                     var slot = slots[index];
                     if (slot.State != SlotState.Deleted)
                     {
+                        if (slot.State == SlotState.Added && !ReferenceEquals(slot.Entity, write.Entity))
+                        {
+                            addedRefs?.Remove(slot.Entity);
+                            addedRefs?.Add(write.Entity);
+                        }
+
                         slot.Entity = write.Entity;
                         if (slot.State == SlotState.Unchanged)
                         {
@@ -575,10 +640,17 @@ public class InMemoryRepository<[DynamicallyAccessedMembers(DynamicallyAccessedM
 
                 case PendingWriteKind.Delete:
                 {
-                    var index = FindSlotIndex(slots, write.Entity, "delete");
+                    var allowKeyFallback = !write.BoundToStoredInstance
+                        && (cancelledAdds is null || !cancelledAdds.Contains(write.Entity));
+                    var index = FindSlotIndexForDelete(slots, write.Entity, write.Occurrence, allowKeyFallback);
                     var slot = slots[index];
                     if (slot.State == SlotState.Added)
                     {
+                        addedRefs?.Remove(slot.Entity);
+                        cancelledAdds ??= new HashSet<T>(ReferenceEqualityComparer.Instance);
+                        cancelledAdds.Add(slot.Entity);
+                        cancelledAdds.Add(slot.OriginalEntity);
+                        cancelledAdds.Add(write.Entity);
                         slots.RemoveAt(index);
                     }
                     else if (slot.State != SlotState.Deleted)
@@ -611,20 +683,7 @@ public class InMemoryRepository<[DynamicallyAccessedMembers(DynamicallyAccessedM
         return affected;
     }
 
-    private static bool HasAddedReference(List<CommitSlot> slots, T entity)
-    {
-        for (var i = 0; i < slots.Count; i++)
-        {
-            if (slots[i].State == SlotState.Added && ReferenceEquals(slots[i].Entity, entity))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    private int FindSlotIndex(List<CommitSlot> slots, T entity, string operation)
+    private int FindSlotIndexForUpdate(List<CommitSlot> slots, T entity, bool allowKeyFallback)
     {
         var index = FindByReference(slots, entity, deleted: false);
         if (index < 0)
@@ -632,7 +691,7 @@ public class InMemoryRepository<[DynamicallyAccessedMembers(DynamicallyAccessedM
             index = FindByReference(slots, entity, deleted: true);
         }
 
-        if (index < 0 && _keySelector is { } keySelector && keySelector(entity) is { } key)
+        if (index < 0 && allowKeyFallback && _keySelector is { } keySelector && keySelector(entity) is { } key)
         {
             index = FindByKey(slots, keySelector, key, deleted: false);
             if (index < 0)
@@ -643,22 +702,70 @@ public class InMemoryRepository<[DynamicallyAccessedMembers(DynamicallyAccessedM
 
         return index >= 0
             ? index
-            : throw new InvalidOperationException(
-                $"Can't {operation} the {typeof(T).Name}: the InMemoryRepository holds neither that instance nor one with its key. " +
-                "Add it first, or seed the repository with it.");
+            : throw MissingEntityException("update");
     }
+
+    private int FindSlotIndexForDelete(List<CommitSlot> slots, T entity, int occurrence, bool allowKeyFallback)
+    {
+        var index = FindByReferenceOccurrence(slots, entity, occurrence);
+
+        if (index < 0 && allowKeyFallback && _keySelector is { } keySelector && keySelector(entity) is { } key)
+        {
+            index = FindByKey(slots, keySelector, key, deleted: false);
+            if (index < 0)
+            {
+                index = FindByKey(slots, keySelector, key, deleted: true);
+            }
+        }
+
+        return index >= 0
+            ? index
+            : throw MissingEntityException("delete");
+    }
+
+    private static InvalidOperationException MissingEntityException(string operation) => new(
+        $"Can't {operation} the {typeof(T).Name}: the InMemoryRepository holds neither that instance nor one with its key. " +
+        "Add it first, or seed the repository with it.");
 
     private static int FindByReference(List<CommitSlot> slots, T entity, bool deleted)
     {
         for (var i = 0; i < slots.Count; i++)
         {
-            if ((slots[i].State == SlotState.Deleted) == deleted && ReferenceEquals(slots[i].Entity, entity))
+            var slot = slots[i];
+            if ((slot.State == SlotState.Deleted) == deleted
+                && (ReferenceEquals(slot.Entity, entity) || ReferenceEquals(slot.OriginalEntity, entity)))
             {
                 return i;
             }
         }
 
         return -1;
+    }
+
+    private static int FindByReferenceOccurrence(List<CommitSlot> slots, T entity, int occurrence)
+    {
+        var seen = 0;
+        var lastDeleted = -1;
+        for (var i = 0; i < slots.Count; i++)
+        {
+            var slot = slots[i];
+            if (ReferenceEquals(slot.Entity, entity) || ReferenceEquals(slot.OriginalEntity, entity))
+            {
+                if (seen == occurrence)
+                {
+                    return i;
+                }
+
+                if (slot.State == SlotState.Deleted)
+                {
+                    lastDeleted = i;
+                }
+
+                seen++;
+            }
+        }
+
+        return lastDeleted;
     }
 
     private static int FindByKey(List<CommitSlot> slots, Func<T, object?> keySelector, object key, bool deleted)
@@ -676,19 +783,9 @@ public class InMemoryRepository<[DynamicallyAccessedMembers(DynamicallyAccessedM
 
     private static Task<TResult> FromException<TResult>(Exception ex)
     {
-        if (ex is OperationCanceledException oce)
-        {
-            if (oce.CancellationToken.IsCancellationRequested)
-            {
-                return Task.FromCanceled<TResult>(oce.CancellationToken);
-            }
-
-            var tcs = new TaskCompletionSource<TResult>();
-            tcs.SetCanceled();
-            return tcs.Task;
-        }
-
-        return Task.FromException<TResult>(ex);
+        var builder = AsyncTaskMethodBuilder<TResult>.Create();
+        builder.SetException(ex);
+        return builder.Task;
     }
 
     private static List<T> ToListOrThrow(IEnumerable<T> entities, string paramName)
@@ -744,7 +841,7 @@ public class InMemoryRepository<[DynamicallyAccessedMembers(DynamicallyAccessedM
         Delete,
     }
 
-    private readonly record struct PendingWrite(PendingWriteKind Kind, T Entity);
+    private readonly record struct PendingWrite(PendingWriteKind Kind, T Entity, bool BoundToStoredInstance, int Occurrence);
 
     private enum SlotState : byte
     {
@@ -756,6 +853,7 @@ public class InMemoryRepository<[DynamicallyAccessedMembers(DynamicallyAccessedM
 
     private struct CommitSlot(T entity, SlotState state)
     {
+        public T OriginalEntity = entity;
         public T Entity = entity;
         public SlotState State = state;
     }
@@ -779,13 +877,9 @@ public class InMemoryRepository<[DynamicallyAccessedMembers(DynamicallyAccessedM
                     return ValueTask.FromResult(false);
                 }
 
-                if (cancellationToken.IsCancellationRequested)
-                {
-                    return ValueTask.FromCanceled<bool>(cancellationToken);
-                }
-
                 try
                 {
+                    cancellationToken.ThrowIfCancellationRequested();
                     _enumerator ??= source.GetEnumerator();
                     return ValueTask.FromResult(_enumerator.MoveNext());
                 }

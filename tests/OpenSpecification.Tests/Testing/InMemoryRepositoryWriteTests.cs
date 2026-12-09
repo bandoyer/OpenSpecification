@@ -741,6 +741,46 @@ public class InMemoryRepositoryWriteTests
         ex.Message.Should().Contain("'KeylessGenericBoxId'").And.NotContain("KeylessGenericBox`1Id");
     }
 
+    [Fact]
+    public async Task StagedDelete_DoesNotFallBackToDifferentEntityWithDefaultKey_AndDeduplicatesRepeatedLimitedDeletes()
+    {
+        // Path 1: [a, b] both Id == 0; stage Delete(a), ExecuteDelete(a), then SaveChangesAsync must fault and keep b.
+        var a1 = new City { Name = "a", Country = "Norway" };
+        var b1 = new City { Name = "b", Country = "Norway" };
+        var bulkOverlapRepo = new InMemoryRepository<City>([a1, b1]) { AutoSaveChanges = false };
+        await bulkOverlapRepo.DeleteAsync(a1);
+        (await bulkOverlapRepo.ExecuteDeleteAsync(Named("a"))).Should().Be(1);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => bulkOverlapRepo.SaveChangesAsync());
+        (await bulkOverlapRepo.ListAsync()).Should().ContainSingle().Which.Should().BeSameAs(b1);
+
+        // Path 2: [b] with Id == 0; stage Add(a), Delete(a), Delete(a), then SaveChangesAsync must fault and keep b.
+        var a2 = new City { Name = "a", Country = "Norway" };
+        var b2 = new City { Name = "b", Country = "Norway" };
+        var canceledAddRepo = new InMemoryRepository<City>([b2]) { AutoSaveChanges = false };
+        await canceledAddRepo.AddAsync(a2);
+        await canceledAddRepo.DeleteAsync(a2);
+        await canceledAddRepo.DeleteAsync(a2);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => canceledAddRepo.SaveChangesAsync());
+        (await canceledAddRepo.ListAsync()).Should().ContainSingle().Which.Should().BeSameAs(b2);
+
+        // Path 3: [oslo] updated by detached key copy then deleted by original stored reference still resolves via OriginalEntity.
+        var oslo = NewCity(1, "Oslo");
+        var replaceThenDelete = new InMemoryRepository<City>([oslo]) { AutoSaveChanges = false };
+        await replaceThenDelete.UpdateAsync(NewCity(1, "Oslo-v2"));
+        await replaceThenDelete.DeleteAsync(oslo);
+        (await replaceThenDelete.SaveChangesAsync()).Should().Be(1);
+        (await replaceThenDelete.CountAsync()).Should().Be(0);
+
+        // Path 4: [tag, tag] with repeated staged DeleteRangeAsync(Take(1)) targets the same first occurrence once.
+        var tag = new Tag { Code = "a1" };
+        var dupRepo = new InMemoryRepository<Tag>([tag, tag]) { AutoSaveChanges = false };
+        var firstOnly = Specification.For<Tag>(q => q.Take(1));
+        await dupRepo.DeleteRangeAsync(firstOnly);
+        await dupRepo.DeleteRangeAsync(firstOnly);
+        (await dupRepo.SaveChangesAsync()).Should().Be(1);
+        (await dupRepo.ListAsync()).Should().ContainSingle().Which.Should().BeSameAs(tag);
+    }
+
     public sealed class GenericBox<T>
     {
         public int GenericBoxId { get; set; }
