@@ -185,6 +185,7 @@ async Task VerifyNamedSubclassParityAndZeroAllocAsync()
     // Warm up JIT and per-Type caches on throwaway instances first.
     _ = new AllSingleClausesNamedSpec().Describe();
     _ = SpecificationEvaluator.Default.GetQuery(db.Parents, new AllSingleClausesNoFilterNamedSpec());
+    _ = SpecificationEvaluator.Default.GetQuery(db.Parents, CreateExactAllSingleClausesNoFilter());
     _ = new SingleResultOrderNamedSpec().Describe();
     _ = SpecificationEvaluator.Default.GetQuery(db.Parents, new SingleResultOrderNamedSpec());
 
@@ -193,10 +194,13 @@ async Task VerifyNamedSubclassParityAndZeroAllocAsync()
         entityDescribeDelta == 0,
         $"firstMinusSecondBytes={entityDescribeDelta}");
 
-    var entityEvalDelta = MeasureFirstVsSecondDelta(10, () => new AllSingleClausesNoFilterNamedSpec(), s => _ = SpecificationEvaluator.Default.GetQuery(db.Parents, s));
+    // Compare named vs exact Specification<Parent> first-vs-second GetQuery delta so lazy Expression.Parameters
+    // caching inside System.Linq.Expressions cancels out while any OneOrMany<T>.GetValues T[1] allocation shows up.
+    var namedEntityEvalDelta = MeasureFirstVsSecondDelta(10, () => new AllSingleClausesNoFilterNamedSpec(), s => _ = SpecificationEvaluator.Default.GetQuery(db.Parents, s));
+    var exactEntityEvalDelta = MeasureFirstVsSecondDelta(10, CreateExactAllSingleClausesNoFilter, s => _ = SpecificationEvaluator.Default.GetQuery(db.Parents, s));
     Check("named-entity-getquery-zero-oneormany-t1-alloc",
-        entityEvalDelta == 0,
-        $"firstMinusSecondBytes={entityEvalDelta}");
+        namedEntityEvalDelta == exactEntityEvalDelta,
+        $"namedDelta={namedEntityEvalDelta}, exactDelta={exactEntityEvalDelta}");
 
     var projDescribeDelta = MeasureFirstVsSecondDelta(10, () => new SingleResultOrderNamedSpec(), s => _ = s.Describe());
     Check("named-projection-describe-zero-oneormany-t1-alloc",
@@ -207,6 +211,19 @@ async Task VerifyNamedSubclassParityAndZeroAllocAsync()
     Check("named-projection-getquery-zero-oneormany-t1-alloc",
         projEvalDelta == 0,
         $"firstMinusSecondBytes={projEvalDelta}");
+}
+
+static Specification<Parent> CreateExactAllSingleClausesNoFilter()
+{
+    var spec = new Specification<Parent>();
+    spec.Query
+        .Where(p => p.Code > 0)
+        .Search(p => p.Name, "%a%")
+        .OrderBy(p => p.Code)
+        .Include(p => p.Children)
+        .Include(nameof(Parent.Children))
+        .TagWith("fast-tag");
+    return spec;
 }
 
 long MeasureFirstVsSecondDelta<TSpec>(int iterations, Func<TSpec> factory, Action<TSpec> action)
