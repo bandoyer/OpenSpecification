@@ -58,7 +58,7 @@ public class SpecificationEvaluator : ISpecificationEvaluator
         if (specification.Selector is not null && specification.SelectorMany is not null) throw SpecificationErrors.ConcurrentSelectors(specification);
 
         var orderSteps = ResultOrderHelper.GetSteps(specification);
-        var hasResultOrdering = ResultOrderHelper.HasPrimary(orderSteps);
+        var hasResultOrdering = ResultOrderHelper.HasOrdering(orderSteps);
         ResultOrderHelper.ValidateNonGroupedProjection(specification, hasResultOrdering);
 
         if (DistinctEvaluator.IsDistinctSpecification(specification) || hasResultOrdering)

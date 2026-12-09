@@ -2,33 +2,13 @@ namespace OpenSpecification;
 
 internal static class ResultOrderHelper
 {
-    internal static bool HasPrimary<TResult>(OneOrMany<OrderExpressionInfo<TResult>> steps)
-    {
-        if (steps.SingleOrDefault is { } single)
-        {
-            return single.IsPrimary;
-        }
-
-        if (steps.IsEmpty)
-        {
-            return false;
-        }
-
-        foreach (var step in steps.List)
-        {
-            if (step.IsPrimary)
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
+    internal static bool HasOrdering<TResult>(OneOrMany<OrderExpressionInfo<TResult>> steps)
+        => !steps.IsEmpty;
 
     internal static bool HasOrdering<T, TResult>(ISpecification<T, TResult> specification)
         => Specification<T, TResult>.TryGetOwnResultOrderExpressions(specification, out var own, out var fallback)
-            ? HasPrimary(own)
-            : fallback!.Any(static step => step.IsPrimary);
+            ? !own.IsEmpty
+            : fallback!.Any();
 
     // The post-projection ordering comes from ISpecification<T, TResult>.ResultOrderExpressions, read once. A
     // Specification<T, TResult> that doesn't re-implement it returns its own steps without copying them.
@@ -141,7 +121,17 @@ internal static class ResultOrderHelper
     {
         if (steps.SingleOrDefault is { } singleOrder)
         {
-            return singleOrder.IsPrimary ? singleOrder.ApplyPrimary(source) : source;
+            if (singleOrder.IsPrimary)
+            {
+                return singleOrder.ApplyPrimary(source);
+            }
+
+            if (singleOrder.IsSecondary)
+            {
+                throw SpecificationErrors.LeadingThenBy(specification, "ResultOrderExpressions");
+            }
+
+            return source;
         }
 
         if (steps.IsEmpty)
@@ -159,9 +149,9 @@ internal static class ResultOrderHelper
                 if (chainCount == 2) throw SpecificationErrors.DuplicateOrderChain(specification);
                 ordered = step.ApplyPrimary(source);
             }
-            else if (ordered is not null)
+            else if (step.IsSecondary)
             {
-                ordered = step.ApplyThen(ordered);
+                ordered = step.ApplyThen(ordered ?? throw SpecificationErrors.LeadingThenBy(specification, "ResultOrderExpressions"));
             }
         }
 
@@ -172,7 +162,17 @@ internal static class ResultOrderHelper
     {
         if (steps.SingleOrDefault is { } singleOrder)
         {
-            return singleOrder.IsPrimary ? singleOrder.ApplyPrimary(source) : source;
+            if (singleOrder.IsPrimary)
+            {
+                return singleOrder.ApplyPrimary(source);
+            }
+
+            if (singleOrder.IsSecondary)
+            {
+                throw SpecificationErrors.LeadingThenBy(specification, "ResultOrderExpressions");
+            }
+
+            return source;
         }
 
         if (steps.IsEmpty)
@@ -190,9 +190,9 @@ internal static class ResultOrderHelper
                 if (chainCount == 2) throw SpecificationErrors.DuplicateOrderChain(specification);
                 ordered = step.ApplyPrimary(source);
             }
-            else if (ordered is not null)
+            else if (step.IsSecondary)
             {
-                ordered = step.ApplyThen(ordered);
+                ordered = step.ApplyThen(ordered ?? throw SpecificationErrors.LeadingThenBy(specification, "ResultOrderExpressions"));
             }
         }
 
