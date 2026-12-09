@@ -252,6 +252,8 @@ git clone -q --shared "$REPO_ROOT" "$CLONE_A"
 git clone -q --shared "$REPO_ROOT" "$CLONE_B"
 cp "$V" "$CLONE_A/.agents/skills/verify-specification/bin/verify"
 cp "$V" "$CLONE_B/.agents/skills/verify-specification/bin/verify"
+cp "$(dirname "$V")/isolated-nuget.sh" "$CLONE_A/.agents/skills/verify-specification/bin/isolated-nuget.sh"
+cp "$(dirname "$V")/isolated-nuget.sh" "$CLONE_B/.agents/skills/verify-specification/bin/isolated-nuget.sh"
 VA="$CLONE_A/.agents/skills/verify-specification/bin/verify"
 VB="$CLONE_B/.agents/skills/verify-specification/bin/verify"
 TREE_A=$(env -u VERIFY_SPECIFICATION_SCRATCH "$VA" tree HEAD)
@@ -266,5 +268,48 @@ else
     fail "two-checkout isolation failed: ROOT_A=$ROOT_A ROOT_B=$ROOT_B TREE_B_exists=$([[ -e $TREE_B ]] && echo yes || echo no) TREE_A_exists=$([[ -d $TREE_A ]] && echo yes || echo no) CONSUMER_A_exists=$([[ -f $CONSUMER_A/Consumer.csproj ]] && echo yes || echo no)"
 fi
 env -u VERIFY_SPECIFICATION_SCRATCH "$VA" cleanup >/dev/null 2>&1 || true
+
+# An ambient NUGET_PACKAGES must not override a package consumer's isolated packages/ folder:
+# pre-seed a decoy NUGET_PACKAGES with a poisoned 11.0.0 OpenSpecification package (missing its analyzer)
+# and confirm `verify build` ignores the decoy cache, restores the fresh package into the consumer's packages/,
+# emits OSPEC001 transitively, and writes nothing into the decoy folder (retro pick from #186).
+PKG_TREE=$("$V" tree HEAD)
+if "$V" pack "$PKG_TREE" >/dev/null 2>&1; then
+    DECOY_NUGET=$(mktemp -d /tmp/verify-specification-nuget-decoy.XXXXXX)
+    PKG_SRC=$(mktemp -d /tmp/verify-specification-nuget-src.XXXXXX)
+    DECOYS+=("$DECOY_NUGET" "$PKG_SRC")
+    cat > "$PKG_SRC/MissingSelector.cs" <<'CS'
+using OpenSpecification;
+public sealed class NugetIsoItem { public int Id { get; set; } }
+public sealed class MissingSelectorSpec : Specification<NugetIsoItem, string>
+{
+    public MissingSelectorSpec() { Query.Where(x => x.Id > 0); }
+}
+public static class Program { public static void Main() { } }
+CS
+    CORE_NUPKG=$(find "$PKG_TREE/feed" -maxdepth 1 -name 'OpenSpecification.[0-9]*.nupkg' -print -quit)
+    CORE_VER=$(basename "$CORE_NUPKG" .nupkg)
+    CORE_VER=${CORE_VER#OpenSpecification.}
+    POISON_DIR="$DECOY_NUGET/openspecification/$CORE_VER"
+    mkdir -p "$POISON_DIR"
+    unzip -q "$CORE_NUPKG" -d "$POISON_DIR"
+    rm -rf -- "$POISON_DIR/analyzers"
+    cp "$CORE_NUPKG" "$POISON_DIR/openspecification.$CORE_VER.nupkg"
+    printf '{"version":2,"contentHash":"poison","source":"%s"}\n' "$PKG_TREE/feed" > "$POISON_DIR/.nupkg.metadata"
+
+    PKG_CONSUMER=$("$V" efcore-consumer --package "$PKG_TREE" guards-nuget-iso)
+    "$V" replace-sources "$PKG_CONSUMER" "$PKG_SRC/MissingSelector.cs" >/dev/null
+    build_out=$(NUGET_PACKAGES="$DECOY_NUGET" "$V" build "$PKG_CONSUMER" 2>&1) && build_status=0 || build_status=$?
+    if [[ $build_status -eq 0 && $build_out == *OSPEC001* \
+        && -f "$PKG_CONSUMER/packages/openspecification/$CORE_VER/analyzers/dotnet/cs/OpenSpecification.Analyzers.dll" \
+        && ! -e "$DECOY_NUGET/openspecification.entityframeworkcore" ]]; then
+        pass "ambient NUGET_PACKAGES cannot poison a package consumer's isolated restore (OSPEC001 fired from fresh pack)"
+    else
+        fail "ambient NUGET_PACKAGES bypassed isolated restore: exit=$build_status has_ospec=$([[ $build_out == *OSPEC001* ]] && echo yes || echo no) isolated_analyzer=$([[ -f $PKG_CONSUMER/packages/openspecification/$CORE_VER/analyzers/dotnet/cs/OpenSpecification.Analyzers.dll ]] && echo yes || echo no) decoy_polluted=$([[ -e $DECOY_NUGET/openspecification.entityframeworkcore ]] && echo yes || echo no)"
+    fi
+    "$V" cleanup "$PKG_CONSUMER" "$PKG_TREE" >/dev/null 2>&1 || true
+else
+    fail "verify pack failed while setting up NUGET_PACKAGES isolation test"
+fi
 
 exit $failed

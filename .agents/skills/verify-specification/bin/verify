@@ -256,23 +256,12 @@ sqlserver_version() {
     ' "$1" 2>/dev/null || true
 }
 
-# Writes $1/NuGet.config, whose restore reads the tree $2's feed from verify pack, then nuget.org, into $1's own packages/
-# folder, so a package packed again under the same version is never read from ~/.nuget/packages, and an unpublished one
-# never lands there.
+# shellcheck source=isolated-nuget.sh
+source "$SKILL_DIR/bin/isolated-nuget.sh"
+
+# Writes $1/NuGet.config through isolated-nuget.sh, pinning feed to $2/feed and packages to $1/packages.
 write_nuget_config() {
-    cat > "$1/NuGet.config" <<EOF
-<?xml version="1.0" encoding="utf-8"?>
-<configuration>
-  <config>
-    <add key="globalPackagesFolder" value="packages" />
-  </config>
-  <packageSources>
-    <clear />
-    <add key="feed" value="$2/feed" />
-    <add key="nuget.org" value="https://api.nuget.org/v3/index.json" />
-  </packageSources>
-</configuration>
-EOF
+    write_isolated_nuget_config "$1" "$2/feed"
 }
 
 # Makes the consumer consumers/<name> for the command $1 from the template folder $2, referencing the provider project
@@ -478,10 +467,13 @@ cmd_replace_sources() {
 
 cmd_build() {
     [[ $# -eq 1 ]] || die "usage: verify build <consumer>"
-    local dir status=0
+    local dir status=0 pkg_dir
+    local -a nuget_env=()
     dir=$(item consumers "$1")
+    pkg_dir=$(isolated_nuget_packages_dir "$dir")
+    [[ -z $pkg_dir ]] || nuget_env=("NUGET_PACKAGES=$pkg_dir")
     run_build_with_diagnostics "$(consumer_tree_key "$dir")" build "$dir/build.log" "" \
-        dotnet build "$dir/Consumer.csproj" --no-incremental --disable-build-servers -p:UseSharedCompilation=false -nologo -tl:off -clp:NoSummary || status=$?
+        "${nuget_env[@]}" dotnet build "$dir/Consumer.csproj" --no-incremental --disable-build-servers -p:UseSharedCompilation=false -nologo -tl:off -clp:NoSummary || status=$?
     report_warnings "$dir/build.log"
     report_probes "$dir/build.log" "$dir"
     echo "build: exit $status"
@@ -511,17 +503,20 @@ ancestor_lock_holder() {
 
 cmd_run() {
     [[ $# -eq 1 ]] || die "usage: verify run <consumer>"
-    local dir holder
+    local dir holder pkg_dir
+    local -a nuget_env=()
     # verify run takes the shared lock itself, so a caller already holding it would wait on itself forever.
     if holder=$(ancestor_lock_holder); then
         die "refused: process $holder already holds $LOCK, and verify run takes that lock itself, so it would wait forever; run it without the outer flock: verify run $1"
     fi
     dir=$(item consumers "$1")
+    pkg_dir=$(isolated_nuget_packages_dir "$dir")
+    [[ -z $pkg_dir ]] || nuget_env=("NUGET_PACKAGES=$pkg_dir")
     run_build_with_diagnostics "$(consumer_tree_key "$dir")" run-build "$dir/run-build.log" "" \
-        dotnet build "$dir/Consumer.csproj" --disable-build-servers -p:UseSharedCompilation=false -nologo -tl:off -v:quiet \
+        "${nuget_env[@]}" dotnet build "$dir/Consumer.csproj" --disable-build-servers -p:UseSharedCompilation=false -nologo -tl:off -v:quiet \
         || { cat "$dir/run-build.log" >&2; die "the consumer doesn't build; run verify build for its warnings and errors"; }
     SPECIFICATION_TEST_SQL_SERVER=${SPECIFICATION_TEST_SQL_SERVER:-$DEFAULT_SQL} \
-        flock --close "$LOCK" dotnet run --project "$dir/Consumer.csproj" --no-build
+        run_with_isolated_nuget "$dir" flock --close "$LOCK" dotnet run --project "$dir/Consumer.csproj" --no-build
 }
 
 cmd_warnings() {
