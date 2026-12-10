@@ -194,7 +194,7 @@ public static class DbSetExtensions
     /// <param name="specification">The encapsulated query logic.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The number of matching entities.</returns>
-    /// <remarks>It evaluates the criteria only (<c>Where</c>, <c>Search</c> and entity <c>Distinct()</c>), so <c>Skip</c>, <c>Take</c>, ordering and includes don't change it. A projection specification binds to the <c>CountAsync{TResult}</c> overload, which counts projected results; cast it to <c>ISpecification&lt;T&gt;</c> to ask about its matching entities.</remarks>
+    /// <remarks>It evaluates the criteria only (<c>Where</c>, <c>Search</c> and entity <c>Distinct()</c>), so <c>Skip</c>, <c>Take</c>, ordering and includes don't change it. A projection specification binds to the <c>CountAsync{TSource, TResult}</c> overload, which counts projected results; cast it to <c>ISpecification&lt;TSource&gt;</c> to ask about its matching entities.</remarks>
     /// <exception cref="NotSupportedException">If <paramref name="specification"/> defines a <c>PostProcessingAction</c>, before any query runs: only <c>ListAsync</c>, the <c>DbSet</c> extensions <c>ToListAsync</c> and <c>ToEnumerableAsync</c>, and <c>Evaluate</c> apply one (analyzer rule OSPEC004). Express a filter in <c>Where</c>.</exception>
     public static async Task<int> CountAsync<[DynamicallyAccessedMembers(EfCoreTrimAnnotations.EntityMemberTypes)] TSource>(
       this DbSet<TSource> source,
@@ -215,7 +215,7 @@ public static class DbSetExtensions
     /// <param name="specification">The encapsulated query logic.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns><see langword="true"/> if any entity matches.</returns>
-    /// <remarks>It evaluates the criteria only (<c>Where</c>, <c>Search</c> and entity <c>Distinct()</c>), so <c>Skip</c>, <c>Take</c>, ordering and includes don't change it. A projection specification binds to the <c>AnyAsync{TResult}</c> overload, which counts projected results; cast it to <c>ISpecification&lt;T&gt;</c> to ask about its matching entities.</remarks>
+    /// <remarks>It evaluates the criteria only (<c>Where</c>, <c>Search</c> and entity <c>Distinct()</c>), so <c>Skip</c>, <c>Take</c>, ordering and includes don't change it. A projection specification binds to the <c>AnyAsync{TSource, TResult}</c> overload, which checks whether any projected result exists; cast it to <c>ISpecification&lt;TSource&gt;</c> to ask about its matching entities.</remarks>
     /// <exception cref="NotSupportedException">If <paramref name="specification"/> defines a <c>PostProcessingAction</c>, before any query runs: only <c>ListAsync</c>, the <c>DbSet</c> extensions <c>ToListAsync</c> and <c>ToEnumerableAsync</c>, and <c>Evaluate</c> apply one (analyzer rule OSPEC004). Express a filter in <c>Where</c>.</exception>
     public static async Task<bool> AnyAsync<[DynamicallyAccessedMembers(EfCoreTrimAnnotations.EntityMemberTypes)] TSource>(
       this DbSet<TSource> source,

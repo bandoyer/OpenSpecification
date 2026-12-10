@@ -9,10 +9,10 @@ grand_parent: Features
 
 # Include
 
-The `Include` feature is used to indicate to the ORM that a related navigation property should be returned along with the base record being queried. It is used to expand the amount of related data being returned with an entity, providing [eager loading of related data](https://docs.microsoft.com/en-us/ef/core/querying/related-data/eager).
+The `Include` feature is used to indicate to the ORM that a related navigation property should be returned along with the base record being queried. It is used to expand the amount of related data being returned with an entity, providing [eager loading of related data](https://learn.microsoft.com/en-us/ef/core/querying/related-data/eager).
 
 Compatible with the following providers:
-- [EF Core](https://docs.microsoft.com/en-us/ef/core/querying/related-data/eager)
+- [EF Core](https://learn.microsoft.com/en-us/ef/core/querying/related-data/eager)
 
 **Note**: *Lazy-loading* is not recommended in web-based .NET applications.
 
@@ -34,7 +34,7 @@ public class CompanySpec : Specification<Company>
 The `ThenInclude` feature is used to indicate to the ORM that a related property of a previously `Include`d property should be returned with a query result.
 
 Compatible with the following providers:
-- [EF Core](https://docs.microsoft.com/en-us/ef/core/querying/related-data/eager)
+- [EF Core](https://learn.microsoft.com/en-us/ef/core/querying/related-data/eager)
 
 Below is a specification that loads a Company entity along with its collection of Stores, *then* each Store's collection of Products.
 

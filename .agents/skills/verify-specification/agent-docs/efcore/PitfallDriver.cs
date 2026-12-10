@@ -1,8 +1,7 @@
-// Self-checking verification driver for #137's consumer skill (skills/openspecification/SKILL.md, "Pitfalls"):
-// each pitfall-* line runs one "don't" from the skill's list as written, through RepositoryBase<T> on SQL Server, and
-// prints the exception it throws and the SQL commands (reads, writes and scalars) it sent before throwing. The skill names the exception, and the
-// OSPEC warning a package consumer's build shows for the same line; `verify build` on a --package consumer shows those
-// warnings here, one per pitfall-* specification.
+// Self-checking verification driver for #137/#221's consumer skill (skills/openspecification/SKILL.md, "Pitfalls"):
+// each pitfall-* line runs one "don't" from the skill's list as written (defined in PitfallProbes.cs), through
+// RepositoryBase<T> on SQL Server, and prints the exception it throws and the SQL commands (reads, writes and scalars)
+// it sent before throwing. `verify build` on a --package consumer shows the OSPEC001-OSPEC007 warnings in PitfallProbes.cs.
 using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -42,12 +41,7 @@ try
     var all = await repository.ListAsync(new ActiveCustomers());
     Check("control-list", $"{all.Count} rows, {commands.Count} sql", "2 rows, 1 sql");
 
-    await Pitfall("pitfall-postprocessing-first", () => repository.FirstOrDefaultAsync(new ActiveSortedInMemory()), "NotSupportedException");
-    await Pitfall("pitfall-paged-skip-take", () => repository.PagedListAsync(new FirstTenCustomers(), filter), "ArgumentException");
-    await Pitfall("pitfall-entity-orderby-distinct", () => repository.ListAsync(new CityNamesOrderedByCustomer()), "NotSupportedException");
-    await Pitfall("pitfall-no-selector", () => repository.ListAsync(new CustomerNamesWithoutSelect()), "SelectorNotFoundException");
-    await Pitfall("pitfall-second-orderby", () => repository.ListAsync(new ByNameThenCity()), "DuplicateOrderChainException");
-    await Pitfall("pitfall-select-and-selectmany", () => repository.ListAsync(new NamesAndOrderTotals()), "ConcurrentSelectorsException");
+    await Pitfalls.RunAsync(repository, filter, Pitfall);
 }
 finally
 {
@@ -115,58 +109,6 @@ public sealed class ShopContext(DbContextOptions<ShopContext> options) : DbConte
 public sealed class ActiveCustomers : Specification<Customer>
 {
     public ActiveCustomers() => Query.Where(c => c.IsActive);
-}
-
-// OSPEC004
-public sealed class ActiveSortedInMemory : Specification<Customer>
-{
-    public ActiveSortedInMemory()
-    {
-        Query.Where(c => c.IsActive);
-        Query.PostProcessingAction(customers => customers.OrderBy(c => c.Name));
-    }
-}
-
-// OSPEC003, at the PagedListAsync call
-public sealed class FirstTenCustomers : Specification<Customer>
-{
-    public FirstTenCustomers() => Query.OrderBy(c => c.Name).Take(10);
-}
-
-// OSPEC002
-public sealed class CityNamesOrderedByCustomer : Specification<Customer, string>
-{
-    public CityNamesOrderedByCustomer()
-    {
-        Query.OrderBy(c => c.Name);
-        Query.Select(c => c.City).Distinct();
-    }
-}
-
-// OSPEC001
-public sealed class CustomerNamesWithoutSelect : Specification<Customer, string>
-{
-    public CustomerNamesWithoutSelect() => Query.Where(c => c.IsActive);
-}
-
-// OSPEC005
-public sealed class ByNameThenCity : Specification<Customer>
-{
-    public ByNameThenCity()
-    {
-        Query.OrderBy(c => c.Name);
-        Query.OrderBy(c => c.City);
-    }
-}
-
-// OSPEC006
-public sealed class NamesAndOrderTotals : Specification<Customer, string>
-{
-    public NamesAndOrderTotals()
-    {
-        Query.Select(c => c.Name);
-        Query.SelectMany(c => c.Orders.Select(o => o.Total.ToString()));
-    }
 }
 
 public sealed class CommandCounter : DbCommandInterceptor

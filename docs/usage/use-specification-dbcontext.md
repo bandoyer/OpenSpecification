@@ -18,19 +18,27 @@ public class CustomerSpec : Specification<Customer>
     {
         Query.Where(x => x.Age > age)
              .Include(x => x.Addresses)
-             .OrderBy(x => x.FirstName);
+             .OrderBy(x => x.Name);
     }
 }
 
 public class Customer
 {
     public int Id { get; set; }
-    public string Name { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public int Age { get; set; }
+    public List<Address> Addresses { get; set; } = [];
+}
+
+public class Address
+{
+    public int Id { get; set; }
+    public string Street { get; set; } = string.Empty;
 }
 
 public class SampleDbContext : DbContext
 {
-    public DbSet<Customer> Customers { get; set; }
+    public DbSet<Customer> Customers { get; set; } = null!;
 
     public SampleDbContext(DbContextOptions<SampleDbContext> options)
         : base(options)
@@ -66,6 +74,8 @@ var customer = await dbContext.Customers
 The `OpenSpecification.EntityFrameworkCore` package adds methods to `DbSet<>` that apply a specification and run the query in one call. Each applies the specification as the repository method of the same name does.
 
 ```csharp
+using OpenSpecification.Paging;
+
 var spec = new CustomerSpec(20);
 
 List<Customer> customers = await dbContext.Customers.ToListAsync(spec);
@@ -73,6 +83,7 @@ IEnumerable<Customer> sequence = await dbContext.Customers.ToEnumerableAsync(spe
 Customer? first = await dbContext.Customers.FirstOrDefaultAsync(spec);
 int count = await dbContext.Customers.CountAsync(spec);
 bool any = await dbContext.Customers.AnyAsync(spec);
+PagedResult<Customer> page = await dbContext.Customers.ToPagedListAsync(spec, new PagingFilter { Page = 1, PageSize = 20 });
 
 await foreach (var customer in dbContext.Customers.AsAsyncEnumerable(spec))
 {
@@ -102,11 +113,12 @@ Customer? customer = await dbContext.Customers.SingleOrDefaultAsync(new Customer
 | `SingleOrDefaultAsync(spec)` | The only match, or `default` (`null` for reference types and nullable value types; project to a nullable type such as `int?` to distinguish no match from `0`). It throws when more than one row matches, and takes an `ISpecification<T>` or `ISpecification<T, TResult>`. |
 | `CountAsync(spec)` | The number of matches. It evaluates the criteria only, so `Skip` and `Take` don't change the count. |
 | `AnyAsync(spec)` | Whether any row matches. It evaluates the criteria only. |
+| `ToPagedListAsync(spec, filter)` | A `PagedResult<>` with the requested page and `Pagination` metadata (accepts an optional `PaginationSettings`). See [How to get a page of results](./use-paged-results.md). |
 | `AsAsyncEnumerable(spec)` | The matches as an `IAsyncEnumerable<>`. |
 
-Each method except `AsAsyncEnumerable` takes a `CancellationToken` after the specification. To call one without a token, leave the argument out, or pass `CancellationToken.None`. With these methods in scope, `dbContext.Customers.FirstOrDefaultAsync(default)` passes `default` as the specification and throws `ArgumentNullException`, and so do `SingleOrDefaultAsync`, `CountAsync` and `AnyAsync`.
+Each method except `AsAsyncEnumerable` takes an optional `CancellationToken` as its last parameter. To call one without a token, leave the argument out, or pass `CancellationToken.None`. With these methods in scope, `dbContext.Customers.FirstOrDefaultAsync(default)` passes `default` as the specification and throws `ArgumentNullException`, and so do `SingleOrDefaultAsync`, `CountAsync` and `AnyAsync`.
 
-Given a specification with a `Select`, `ToListAsync`, `ToEnumerableAsync`, `FirstOrDefaultAsync`, `SingleOrDefaultAsync` and `AsAsyncEnumerable` return the projected type.
+Given a projection specification (`ISpecification<TSource, TResult>`), `ToListAsync`, `ToEnumerableAsync`, `FirstOrDefaultAsync`, `SingleOrDefaultAsync`, and `AsAsyncEnumerable` return the projected type; `CountAsync<TSource, TResult>` and `AnyAsync<TSource, TResult>` count or check the projected results (distinct values, flattened `SelectMany` rows, or surviving `GroupBy` groups; cast to `ISpecification<TSource>` to count or check matching entities instead); and `ToPagedListAsync` returns `PagedResult<TResult>` whose `Pagination.TotalItems` matches `CountAsync<TSource, TResult>`. See [How to get a page of results](./use-paged-results.md#projections-distinct-and-groupby).
 
 ```csharp
 public class CustomerNameSpec : Specification<Customer, string>
@@ -133,6 +145,9 @@ List<string> names = await dbContext.Customers.ToListAsync(namesSpec);
 IEnumerable<string> nameSequence = await dbContext.Customers.ToEnumerableAsync(namesSpec);
 string? firstName = await dbContext.Customers.FirstOrDefaultAsync(namesSpec);
 string? name = await dbContext.Customers.SingleOrDefaultAsync(new CustomerNameByIdSpec(1));
+int projectedCount = await dbContext.Customers.CountAsync(namesSpec);
+bool anyProjected = await dbContext.Customers.AnyAsync(namesSpec);
+PagedResult<string> namePage = await dbContext.Customers.ToPagedListAsync(namesSpec, new PagingFilter { Page = 1, PageSize = 20 });
 
 await foreach (string customerName in dbContext.Customers.AsAsyncEnumerable(namesSpec))
 {

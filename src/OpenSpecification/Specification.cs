@@ -283,7 +283,7 @@ public class Specification<T, TResult> : Specification<T>, ISpecification<T, TRe
     /// <param name="filter">The page and page size requested.</param>
     /// <returns>The page's projected items and pagination details.</returns>
     /// <exception cref="ArgumentNullException">If <paramref name="entities"/> or <paramref name="filter"/> is null.</exception>
-    /// <exception cref="ArgumentException">If this specification defines <c>Skip</c> (&gt; 0) or <c>Take</c> (&gt;= 0), including group-level <c>Skip</c> or <c>Take</c>.</exception>
+    /// <exception cref="ArgumentException">If this specification defines <c>Skip</c> (&gt; 0) or <c>Take</c> (&gt;= 0), including post-projection <see cref="ResultSkip"/>/<see cref="ResultTake"/> or group-level <c>Skip</c> or <c>Take</c>.</exception>
     /// <exception cref="NotSupportedException">If this specification defines a <c>PostProcessingAction</c>.</exception>
     /// <remarks>Uses <see cref="PaginationSettings.Default"/> for the default page size and limit.</remarks>
     public new virtual PagedResult<TResult> EvaluatePaged(IEnumerable<T> entities, IPagingFilter filter)
@@ -306,7 +306,7 @@ public class Specification<T, TResult> : Specification<T>, ISpecification<T, TRe
     /// <param name="settings">The default page size and the page size limit.</param>
     /// <returns>The page's projected items and pagination details.</returns>
     /// <exception cref="ArgumentNullException">If <paramref name="entities"/>, <paramref name="filter"/>, or <paramref name="settings"/> is null.</exception>
-    /// <exception cref="ArgumentException">If this specification defines <c>Skip</c> (&gt; 0) or <c>Take</c> (&gt;= 0), including group-level <c>Skip</c> or <c>Take</c>.</exception>
+    /// <exception cref="ArgumentException">If this specification defines <c>Skip</c> (&gt; 0) or <c>Take</c> (&gt;= 0), including post-projection <see cref="ResultSkip"/>/<see cref="ResultTake"/> or group-level <c>Skip</c> or <c>Take</c>.</exception>
     /// <exception cref="NotSupportedException">If this specification defines a <c>PostProcessingAction</c>.</exception>
     public new virtual PagedResult<TResult> EvaluatePaged(IEnumerable<T> entities, IPagingFilter filter, PaginationSettings settings)
     {

@@ -171,7 +171,7 @@ public interface ISpecification<T>
     /// </summary>
     /// <remarks>
     /// This feature was introduced in EF Core 5.0. It only works when using Include
-    /// for more info: https://docs.microsoft.com/en-us/ef/core/querying/single-split-queries
+    /// for more info: https://learn.microsoft.com/en-us/ef/core/querying/single-split-queries
     /// </remarks>
     bool AsSplitQuery { get; }
 
@@ -181,7 +181,7 @@ public interface ISpecification<T>
     /// and ensure no duplicates are created in the query results
     /// </summary>
     /// <remarks>
-    /// for more info: https://docs.microsoft.com/en-us/ef/core/change-tracking/identity-resolution#identity-resolution-and-queries
+    /// for more info: https://learn.microsoft.com/en-us/ef/core/change-tracking/identity-resolution#identity-resolution-and-queries
     /// </remarks>
     bool AsNoTrackingWithIdentityResolution { get; }
 
@@ -189,7 +189,7 @@ public interface ISpecification<T>
     /// Returns whether or not the query should ignore the defined global query filters 
     /// </summary>
     /// <remarks>
-    /// for more info: https://docs.microsoft.com/en-us/ef/core/querying/filters
+    /// for more info: https://learn.microsoft.com/en-us/ef/core/querying/filters
     /// </remarks>
     bool IgnoreQueryFilters { get; }
 
