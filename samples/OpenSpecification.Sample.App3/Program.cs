@@ -1,8 +1,8 @@
-﻿using OpenSpecification.Sample.App3;
+﻿using OpenSpecification;
+using OpenSpecification.Sample.App3;
 using OpenSpecification.Sample.Domain;
 using OpenSpecification.Sample.Domain.Filters;
 using OpenSpecification.Sample.Domain.Specs;
-using AutoMapper;
 using Microsoft.EntityFrameworkCore;
 
 // Sample Application 3
@@ -12,8 +12,7 @@ using Microsoft.EntityFrameworkCore;
 // - Defined custom RepositoryBase implementation (also added an additional evaluator)
 // - Defined separate IRepository and IReadRepository interfaces. IRepository requires IAggregateRoot.
 // - Paged the responses with the library's paging types, from OpenSpecification.Paging.
-// - We're utilizing Automapper projections in our repository and defined ProjectTo methods for the IReadRepository.
-//      These methods return paginated responses automatically.
+// - Composed explicit Select(...) projections via WithProjectionOf and PagedListAsync.
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -22,7 +21,6 @@ builder.Services.AddDbContext<AppDbContext>(options => options.UseSqlServer(conn
 builder.Services.AddScoped(typeof(IRepository<>), typeof(Repository<>));
 builder.Services.AddScoped(typeof(IReadRepository<>), typeof(ReadRepository<>));
 
-builder.Services.AddAutoMapper(typeof(MappingProfile).Assembly);
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 var app = builder.Build();
@@ -31,13 +29,13 @@ app.UseSwaggerUI();
 app.UseHttpsRedirection();
 
 
-// Projecting directly to response DTOs. In addition the response is paginated and wrapped in PagedResult<T>.
+// Projecting directly to response DTOs via explicit Select(...). The response is paginated and wrapped in PagedResult<T>.
 app.MapGet("/customers", async (IReadRepository<Customer> repo,
                                 [AsParameters] CustomerFilter filter,
                                 CancellationToken cancellationToken) =>
 {
-    var spec = new CustomerSpec(filter);
-    var result = await repo.ProjectToListAsync<CustomerDto>(spec, filter, cancellationToken);
+    var spec = new CustomerSpec(filter).WithProjectionOf(CustomerDtoProjectionSpec.Instance);
+    var result = await repo.PagedListAsync(spec, filter, cancellationToken);
     return Results.Ok(result);
 });
 
@@ -46,14 +44,13 @@ app.MapGet("/customers/{id}", async (IReadRepository<Customer> repo,
                                      int id,
                                      CancellationToken cancellationToken) =>
 {
-    var spec = new CustomerByIdSpec(id);
-    var result = await repo.ProjectToFirstOrDefaultAsync<CustomerDto>(spec, cancellationToken);
+    var spec = new CustomerByIdSpec(id).WithProjectionOf(CustomerDtoProjectionSpec.Instance);
+    var result = await repo.FirstOrDefaultAsync(spec, cancellationToken);
     if (result is null) return Results.NotFound();
     return Results.Ok(result);
 });
 
 app.MapPost("/customers", async (IRepository<Customer> repo,
-                                 IMapper mapper,
                                  CustomerCreateDto customerCreateDto,
                                  CancellationToken cancellationToken) =>
 {
@@ -64,12 +61,10 @@ app.MapPost("/customers", async (IRepository<Customer> repo,
         Addresses = customerCreateDto.Addresses.Select(a => new Address { Street = a.Street }).ToList()
     };
     await repo.AddAsync(customer, cancellationToken);
-    var customerDto = mapper.Map<CustomerDto>(customer);
-    return Results.Ok(customerDto);
+    return Results.Ok(CustomerDto.FromEntity(customer));
 });
 
 app.MapPut("/customers/{id}", async (IRepository<Customer> repo,
-                                     IMapper mapper,
                                      int id,
                                      CustomerUpdateDto customerUpdate,
                                      CancellationToken cancellationToken) =>
@@ -80,8 +75,7 @@ app.MapPut("/customers/{id}", async (IRepository<Customer> repo,
     customer.Name = customerUpdate.Name;
     customer.Age = customerUpdate.Age;
     await repo.UpdateAsync(customer, cancellationToken);
-    var customerDto = mapper.Map<CustomerDto>(customer);
-    return Results.Ok(customerDto);
+    return Results.Ok(CustomerDto.FromEntity(customer));
 });
 
 await app.InitializeDbAsync();
@@ -89,9 +83,30 @@ app.Run();
 
 public record AddressDto(int Id, string Street, int CustomerId);
 public record AddressCreateDto(string Street);
-public record CustomerDto(int Id, string Name, int Age, List<AddressDto> Addresses);
+public record CustomerDto(int Id, string Name, int Age, List<AddressDto> Addresses)
+{
+    public static CustomerDto FromEntity(Customer customer) => new(
+        customer.Id,
+        customer.Name,
+        customer.Age,
+        customer.Addresses.Select(a => new AddressDto(a.Id, a.Street, a.CustomerId)).ToList());
+}
 public record CustomerCreateDto(string Name, int Age, List<AddressCreateDto> Addresses);
 public record CustomerUpdateDto(string Name, int Age);
+
+public sealed class CustomerDtoProjectionSpec : Specification<Customer, CustomerDto>
+{
+    public static CustomerDtoProjectionSpec Instance { get; } = new();
+
+    private CustomerDtoProjectionSpec()
+    {
+        Query.Select(x => new CustomerDto(
+            x.Id,
+            x.Name,
+            x.Age,
+            x.Addresses.Select(a => new AddressDto(a.Id, a.Street, a.CustomerId)).ToList()));
+    }
+}
 
 public class AppDbContext : DbContext
 {
@@ -103,24 +118,14 @@ public class AppDbContext : DbContext
 
 public class Repository<T> : RepositoryBase<T>, IRepository<T> where T : class, IAggregateRoot
 {
-    public Repository(AppDbContext dbContext, IMapper mapper) : base(dbContext, mapper)
+    public Repository(AppDbContext dbContext) : base(dbContext)
     {
     }
 }
 
 public class ReadRepository<T> : RepositoryBase<T>, IReadRepository<T> where T : class
 {
-    public ReadRepository(AppDbContext dbContext, IMapper mapper) : base(dbContext, mapper)
+    public ReadRepository(AppDbContext dbContext) : base(dbContext)
     {
-    }
-}
-
-// AutoMapper configuration
-public class MappingProfile : Profile
-{
-    public MappingProfile()
-    {
-        CreateMap<Address, AddressDto>();
-        CreateMap<Customer, CustomerDto>();
     }
 }

@@ -1,5 +1,4 @@
-﻿using OpenSpecification.Sample.Domain.Filters;
-using OpenSpecification;
+﻿using OpenSpecification;
 using OpenSpecification.Paging;
 
 namespace OpenSpecification.Sample.App3;
@@ -18,8 +17,5 @@ public interface IReadRepository<T> where T : class
     Task<int> CountAsync(ISpecification<T> specification, CancellationToken cancellationToken = default);
     Task<bool> AnyAsync(CancellationToken cancellationToken = default);
     Task<bool> AnyAsync(ISpecification<T> specification, CancellationToken cancellationToken = default);
-
-    Task<TResult?> ProjectToFirstOrDefaultAsync<TResult>(ISpecification<T> specification, CancellationToken cancellationToken);
-    Task<List<TResult>> ProjectToListAsync<TResult>(ISpecification<T> specification, CancellationToken cancellationToken);
-    Task<PagedResult<TResult>> ProjectToListAsync<TResult>(ISpecification<T> specification, BaseFilter filter, CancellationToken cancellationToken);
+    Task<PagedResult<TResult>> PagedListAsync<TResult>(ISpecification<T, TResult> specification, IPagingFilter filter, CancellationToken cancellationToken = default);
 }

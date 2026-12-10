@@ -35,6 +35,8 @@ jobs:
       run: dotnet test ci.slnf --configuration Release --no-build --no-restore --framework net11.0
     - name: Pack
       run: dotnet pack ci.slnf --configuration Release --no-build --no-restore --output packages
+    - name: Check package contents
+      run: ./tests/package-contents.sh
     - name: Keep the packages
       uses: actions/upload-artifact@v4
       with:

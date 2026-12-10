@@ -100,6 +100,34 @@ package_carries_readme() {
   done
 }
 
+# Each package carries clean NuGet metadata: non-empty <description>, no <summary>, and non-empty <tags> with no
+# duplicate tokens (spaces inside <PackageTags> split into repeated words in the packed nuspec).
+package_metadata_is_clean() {
+  local nupkg id nuspec tags dupes desc
+  for nupkg in "$feed"/*.nupkg; do
+    id=$(basename "$nupkg" | sed 's/\.[0-9].*//')
+    nuspec=$(unzip -p "$nupkg" '*.nuspec')
+    if grep -q '<summary>' <<< "$nuspec"; then
+      echo "FAIL $id's nuspec contains an ignored <summary> element"; failed=1
+    fi
+    desc=$(tr '\n' ' ' <<< "$nuspec" | sed -nE 's|.*<description>([^<]*)</description>.*|\1|p' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
+    if [[ -z $desc ]]; then
+      echo "FAIL $id's nuspec has an empty or missing <description>"; failed=1
+    fi
+    tags=$(tr '\n' ' ' <<< "$nuspec" | sed -nE 's|.*<tags>([^<]*)</tags>.*|\1|p')
+    if [[ -z ${tags//[[:space:]]/} ]]; then
+      echo "FAIL $id's nuspec has empty or missing <tags>"; failed=1
+      continue
+    fi
+    dupes=$(tr ' ;,\t\r\n' '\n' <<< "$tags" | grep -v '^$' | sort | uniq -d | paste -sd, -)
+    if [[ -n $dupes ]]; then
+      echo "FAIL $id's nuspec <tags> has duplicate tokens ($dupes): $tags"; failed=1
+    else
+      echo "ok $id metadata: unique tags ($tags)"
+    fi
+  done
+}
+
 # No project's Release build writes a runtimeconfig.json.
 release_build_writes_no_runtimeconfig() {
   local file
@@ -198,6 +226,7 @@ dump_missing_package_diagnostics() {
 lib_folders_hold_only_assembly_and_docs
 analyzer_ships_only_in_core_package
 package_carries_readme
+package_metadata_is_clean
 if (( missing_package )); then
   dump_missing_package_diagnostics
 else

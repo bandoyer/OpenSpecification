@@ -2,7 +2,6 @@
 using OpenSpecification.Sample.Domain.Specs;
 using OpenSpecification;
 using OpenSpecification.EntityFrameworkCore;
-using AutoMapper;
 using Microsoft.EntityFrameworkCore;
 
 // Sample Application 2
@@ -20,7 +19,6 @@ builder.Services.AddDbContext<AppDbContext>(options => options.UseSqlServer(conn
 builder.Services.AddScoped(typeof(IRepository<>), typeof(Repository<>));
 builder.Services.AddScoped(typeof(IReadRepository<>), typeof(ReadRepository<>));
 
-builder.Services.AddAutoMapper(typeof(MappingProfile).Assembly);
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 var app = builder.Build();
@@ -30,45 +28,38 @@ app.UseHttpsRedirection();
 
 
 app.MapGet("/customers", async (IReadRepository<Customer> repo,
-                                IMapper mapper,
                                 CancellationToken cancellationToken) =>
 {
-    var spec = new CustomerSpec();
-    var customers = await repo.ListAsync(spec, cancellationToken);
-    var customersDto = mapper.Map<List<CustomerDto>>(customers);
+    var spec = new CustomerSpec().WithProjectionOf(CustomerDtoProjectionSpec.Instance);
+    var customersDto = await repo.ListAsync(spec, cancellationToken);
     return Results.Ok(customersDto);
 });
 
 app.MapGet("/customers/{id}", async (IReadRepository<Customer> repo,
-                                     IMapper mapper,
                                      int id,
                                      CancellationToken cancellationToken) =>
 {
-    var spec = new CustomerByIdSpec(id);
-    var customer = await repo.SingleOrDefaultAsync(spec, cancellationToken);
-    if (customer is null) return Results.NotFound();
-    var customerDto = mapper.Map<CustomerDto>(customer);
+    var spec = new CustomerByIdSpec(id).WithProjectionOf(CustomerDtoProjectionSpec.Instance);
+    var customerDto = await repo.SingleOrDefaultAsync(spec, cancellationToken);
+    if (customerDto is null) return Results.NotFound();
     return Results.Ok(customerDto);
 });
 
 // Using the specification directly with the dbContext (no repositories).
 app.MapGet("/customers/v2/{id}", async (AppDbContext dbContext,
-                                        IMapper mapper,
                                         int id,
                                         CancellationToken cancellationToken) =>
 {
-    var spec = new CustomerByIdSpec(id);
-    var customer = await dbContext.Customers
+    var spec = new CustomerByIdSpec(id).WithProjectionOf(CustomerDtoProjectionSpec.Instance);
+    var customerDto = await dbContext.Customers
         .WithSpecification(spec)
         .FirstOrDefaultAsync(cancellationToken);
-    if (customer is null) return Results.NotFound();
-    var customerDto = mapper.Map<CustomerDto>(customer);
+    if (customerDto is null) return Results.NotFound();
     return Results.Ok(customerDto);
 });
 
 // In this version, we're projecting the result to a DTO directly in the specification
 app.MapGet("/customers/v3/{id}", async (IReadRepository<Customer> repo,
-                                        IMapper mapper,
                                         int id,
                                         CancellationToken cancellationToken) =>
 {
@@ -80,7 +71,6 @@ app.MapGet("/customers/v3/{id}", async (IReadRepository<Customer> repo,
 
 // We're selecting only a name from Customer.
 app.MapGet("/customer-names/{id}", async (IReadRepository<Customer> repo,
-                                          IMapper mapper,
                                           int id,
                                           CancellationToken cancellationToken) =>
 {
@@ -96,6 +86,20 @@ app.Run();
 
 public record AddressDto(int Id, string Street, int CustomerId);
 public record CustomerDto(int Id, string Name, int Age, List<AddressDto> Addresses);
+
+public sealed class CustomerDtoProjectionSpec : Specification<Customer, CustomerDto>
+{
+    public static CustomerDtoProjectionSpec Instance { get; } = new();
+
+    private CustomerDtoProjectionSpec()
+    {
+        Query.Select(x => new CustomerDto(
+            x.Id,
+            x.Name,
+            x.Age,
+            x.Addresses.Select(a => new AddressDto(a.Id, a.Street, a.CustomerId)).ToList()));
+    }
+}
 
 public class CustomerByIdProjectionSpec : Specification<Customer, CustomerDto>
 {
@@ -174,15 +178,5 @@ public class QueryTagEvaluator : IEvaluator
         }
 
         return query;
-    }
-}
-
-// AutoMapper configuration
-public class MappingProfile : Profile
-{
-    public MappingProfile()
-    {
-        CreateMap<Address, AddressDto>();
-        CreateMap<Customer, CustomerDto>();
     }
 }

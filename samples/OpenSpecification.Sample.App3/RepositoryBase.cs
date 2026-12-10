@@ -1,9 +1,6 @@
-﻿using OpenSpecification.Sample.Domain.Filters;
-using OpenSpecification;
+﻿using OpenSpecification;
 using OpenSpecification.EntityFrameworkCore;
 using OpenSpecification.Paging;
-using AutoMapper;
-using AutoMapper.QueryableExtensions;
 using Microsoft.EntityFrameworkCore;
 
 namespace OpenSpecification.Sample.App3;
@@ -11,20 +8,18 @@ namespace OpenSpecification.Sample.App3;
 public abstract class RepositoryBase<T> : IReadRepository<T> where T : class
 {
     protected DbContext DbContext { get; set; }
-    protected readonly AutoMapper.IConfigurationProvider _configurationProvider;
     protected ISpecificationEvaluator Evaluator { get; }
 
     // We have a custom evaluator for QueryTag, therefore we're passing our custom specification evaluator
-    protected RepositoryBase(DbContext dbContext, IMapper mapper)
-        : this(dbContext, AppSpecificationEvaluator.Instance, mapper)
+    protected RepositoryBase(DbContext dbContext)
+        : this(dbContext, AppSpecificationEvaluator.Instance)
     {
     }
 
-    protected RepositoryBase(DbContext dbContext, ISpecificationEvaluator specificationEvaluator, IMapper mapper)
+    protected RepositoryBase(DbContext dbContext, ISpecificationEvaluator specificationEvaluator)
     {
         DbContext = dbContext;
         Evaluator = specificationEvaluator;
-        _configurationProvider = mapper.ConfigurationProvider;
     }
 
     public virtual async Task<T> AddAsync(T entity, CancellationToken cancellationToken = default)
@@ -126,32 +121,18 @@ public abstract class RepositoryBase<T> : IReadRepository<T> where T : class
         return await DbContext.Set<T>().AnyAsync(cancellationToken);
     }
 
-    public async Task<TResult?> ProjectToFirstOrDefaultAsync<TResult>(ISpecification<T> specification, CancellationToken cancellationToken)
+    // Pages a specification's explicit Select(...) projection using the custom evaluator and OpenSpecification.Paging types.
+    public virtual async Task<PagedResult<TResult>> PagedListAsync<TResult>(ISpecification<T, TResult> specification, IPagingFilter filter, CancellationToken cancellationToken = default)
     {
-        return await ApplySpecification(specification)
-            .ProjectTo<TResult>(_configurationProvider)
-            .FirstOrDefaultAsync(cancellationToken);
-    }
-
-    public async Task<List<TResult>> ProjectToListAsync<TResult>(ISpecification<T> specification, CancellationToken cancellationToken)
-    {
-        return await ApplySpecification(specification)
-            .ProjectTo<TResult>(_configurationProvider)
-            .ToListAsync(cancellationToken);
-    }
-
-    // The library's PagedListAsync pages a specification's own projection. This pages an AutoMapper projection, so it
-    // counts and pages by hand, with the library's paging types.
-    public async Task<PagedResult<TResult>> ProjectToListAsync<TResult>(ISpecification<T> specification, BaseFilter filter, CancellationToken cancellationToken)
-    {
-        var count = await ApplySpecification(specification, SpecificationEvaluationStage.CriteriaOnly).CountAsync(cancellationToken);
+        var count = await ApplySpecification((ISpecification<T>)specification, SpecificationEvaluationStage.CriteriaOnly).CountAsync(cancellationToken);
         var pagination = Pagination.Create(count, filter, PaginationSettings.Default);
 
-        var data = await ApplySpecification(specification)
-            .Skip((pagination.Page - 1) * pagination.PageSize)
-            .Take(pagination.PageSize)
-            .ProjectTo<TResult>(_configurationProvider)
-            .ToListAsync(cancellationToken);
+        var data = count == 0
+            ? []
+            : await ApplySpecification(specification)
+                .Skip((pagination.Page - 1) * pagination.PageSize)
+                .Take(pagination.PageSize)
+                .ToListAsync(cancellationToken);
 
         return new PagedResult<TResult>(data, pagination);
     }
