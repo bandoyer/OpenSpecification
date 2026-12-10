@@ -6,7 +6,8 @@ A coding agent in a project that consumes the packages reads three things withou
 
 - `readme`: each package in `verify pack`'s feed holds `readme-nuget.md` at its root, the same file as the tree's.
 - `examples`: every ```csharp block of `readme-nuget.md` and of `skills/openspecification/SKILL.md` compiles in a package consumer, through `agent-docs/docs-example.sh`.
-- `pitfall-*`: each "don't" in the skill's pitfalls list, run as written by `agent-docs/efcore/` (`PitfallDriver.cs` and `PitfallProbes.cs`) on SQL Server, throws the exception the skill names with 0 SQL commands, and a package consumer's build shows the OSPEC warning (`OSPEC001` to `OSPEC007`) the skill names.
+- `pitfall-*`: each "don't" in the skill's pitfalls list and the package readme's "Rules that throw" / "Page" guidance, run as written by `agent-docs/efcore/` (`PitfallDriver.cs` and `PitfallProbes.cs`) on SQL Server, throws the exception named in both docs with 0 SQL commands, and a package consumer's build shows the OSPEC warning (`OSPEC001` to `OSPEC007`) both docs name.
+- `rule-ids`: `agent-docs/rule-ids.sh` confirms every `OSPECxxx` ID declared in `src/OpenSpecification.Analyzers/Descriptors.cs` has a non-range rule entry in `readme-nuget.md`, `skills/openspecification/SKILL.md`, `docs/usage/analyzers.md`, and a marked probe in `agent-docs/efcore/PitfallProbes.cs`.
 - `xml-docs`: the packed `lib/<tfm>/*.xml` files hold each member's rules, such as which execution paths reject a `PostProcessingAction`.
 - `llms-full`: `scripts/generate-llms-full.py --check` confirms `docs/llms-full.txt` matches `docs/llms.txt`'s non-`Optional` pages in order (with source YAML front matter stripped and LF line endings), and `tests/llms-full.sh` exercises generation, drift detection, and non-destructive failure paths in isolated `--root` fixtures.
 
@@ -44,7 +45,9 @@ Recipes:
   verify run "$C"
   ```
 
-  The build ends `build: exit 0` with one warning each of OSPEC001 to OSPEC007, all in `PitfallProbes.cs`, on the specification or execution call its comment names (and 0 `CS` warnings). The run prints `PASS control-list: 2 rows, 1 sql`, then one `PASS pitfall-<id>: <exception>, 0 sql` per pitfall (including `pitfall-bulk-projection`), then `agent-docs pitfalls: ALL PASS`, and exits 0. Compare each line with the skill's pitfalls list: the exception and the OSPEC code must match what the skill says for that line.
+  The build ends `build: exit 0` with one warning each of OSPEC001 to OSPEC007, all in `PitfallProbes.cs`, on the specification or execution call its comment names (and 0 `CS` warnings). The run prints `PASS control-list: 2 rows, 1 sql`, then one `PASS pitfall-<id>: <exception>, 0 sql` per pitfall (including `pitfall-bulk-projection`), then `agent-docs pitfalls: ALL PASS`, and exits 0. Compare each build warning and runtime exception against both `skills/openspecification/SKILL.md`'s pitfalls list and `readme-nuget.md`'s "Rules that throw" / "Page" guidance: the exception and the OSPEC code must match what both docs say.
+
+- **Rule-ID parity.** Run `"$S"/rule-ids.sh --root "$T"`: prints `ok: all <n> analyzer rule IDs (...) covered across 4 agent-docs/analyzer files` and exits 0 (and exits 1 naming the file and ID if any ID from `Descriptors.cs` is omitted outside a range phrase).
 
 - **XML docs.** `unzip -p "$F"/OpenSpecification.[0-9]*.nupkg lib/net11.0/OpenSpecification.xml` and the EF Core package's `lib/net11.0/OpenSpecification.EntityFrameworkCore.xml`; read the `<member name="M:...">` entries of the methods the criterion names.
 
