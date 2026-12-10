@@ -33,12 +33,13 @@ public static partial class AnalyzerHarness
             .Select(path => (MetadataReference)MetadataReference.CreateFromFile(path))
             .ToImmutableArray());
 
-    public static CSharpCompilation CreateCompilation(string source)
+    public static CSharpCompilation CreateCompilation(string source, LanguageVersion languageVersion = LanguageVersion.CSharp13)
     {
-        var tree = CSharpSyntaxTree.ParseText(Prelude + source, new CSharpParseOptions(LanguageVersion.CSharp13), path: "Test.cs");
+        var parseOptions = new CSharpParseOptions(languageVersion);
+        var tree = CSharpSyntaxTree.ParseText(Prelude + source, parseOptions, path: "Test.cs");
         var compilation = CSharpCompilation.Create(
             "AnalyzerTest",
-            [tree, CSharpSyntaxTree.ParseText("global using System; global using System.Collections.Generic; global using System.Linq; global using System.Threading.Tasks;", path: "Usings.cs")],
+            [tree, CSharpSyntaxTree.ParseText("global using System; global using System.Collections.Generic; global using System.Linq; global using System.Threading.Tasks;", parseOptions, path: "Usings.cs")],
             References.Value,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
 
@@ -51,9 +52,9 @@ public static partial class AnalyzerHarness
         return compilation;
     }
 
-    public static async Task<ImmutableArray<Diagnostic>> AnalyzeAsync(string source)
+    public static async Task<ImmutableArray<Diagnostic>> AnalyzeAsync(string source, LanguageVersion languageVersion = LanguageVersion.CSharp13)
     {
-        var compilation = CreateCompilation(source);
+        var compilation = CreateCompilation(source, languageVersion);
         var diagnostics = await compilation
             .WithAnalyzers([new SpecificationAnalyzer()])
             .GetAnalyzerDiagnosticsAsync();
@@ -62,7 +63,7 @@ public static partial class AnalyzerHarness
 
     // Checks that the diagnostics are exactly the ones the source's "// OSPEC00n" comments expect, by line, and returns
     // them for message checks.
-    public static async Task<ImmutableArray<Diagnostic>> VerifyAsync(string source)
+    public static async Task<ImmutableArray<Diagnostic>> VerifyAsync(string source, LanguageVersion languageVersion = LanguageVersion.CSharp13)
     {
         var offset = Prelude.Split('\n').Length - 1;
         var expected = source.Split('\n')
@@ -72,7 +73,7 @@ public static partial class AnalyzerHarness
             .Order()
             .ToList();
 
-        var diagnostics = await AnalyzeAsync(source);
+        var diagnostics = await AnalyzeAsync(source, languageVersion);
         var actual = diagnostics
             .Select(d => $"{d.Location.GetLineSpan().StartLinePosition.Line + 1 - offset}: {d.Id}")
             .Order()

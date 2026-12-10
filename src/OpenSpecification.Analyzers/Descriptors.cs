@@ -19,7 +19,7 @@ internal static class Descriptors
         "OSPEC002",
         "Conflicting ordering, paging or GroupBy clauses",
         "Specification '{0}' {1}, so evaluating it throws NotSupportedException. {2}",
-        "A projection specification can't combine entity OrderBy with Distinct() or post-projection OrderBy, combine entity OrderBy, Skip or Take with GroupBy, or combine group OrderBy with Distinct() or post-select OrderBy; evaluating it throws NotSupportedException.");
+        "A projection specification can't combine entity OrderBy or entity Skip/Take with Distinct() or post-projection OrderBy, combine entity Skip/Take with post-projection Skip/Take, combine entity OrderBy, Skip or Take with GroupBy, or combine group OrderBy with Distinct() or post-select OrderBy; evaluating it throws NotSupportedException.");
 
     public static readonly DiagnosticDescriptor PagedWithSkipTake = Create(
         "OSPEC003",
@@ -30,8 +30,8 @@ internal static class Descriptors
     public static readonly DiagnosticDescriptor PostProcessingNotSupported = Create(
         "OSPEC004",
         "PostProcessingAction on an execution path that doesn't support it",
-        "Specification '{0}' defines {1}, which {2} doesn't support, so it throws NotSupportedException. Remove the PostProcessingAction, or use ListAsync, ToListAsync, ToEnumerableAsync or Evaluate.",
-        "Only ListAsync, ToListAsync, ToEnumerableAsync and Evaluate apply a PostProcessingAction; every other execution path, and the projection list paths for an entity-level PostProcessingAction, throws NotSupportedException.");
+        "Specification '{0}' defines {1}, which {2} doesn't support, so it throws NotSupportedException. {3}",
+        "Only ListAsync, ToListAsync, ToEnumerableAsync and Evaluate apply a PostProcessingAction; every other execution path, the projection list paths for an entity-level PostProcessingAction, and grouped Evaluate for an entity-level PostProcessingAction throw NotSupportedException.");
 
     public static readonly DiagnosticDescriptor DuplicateCall = Create(
         "OSPEC005",
@@ -44,6 +44,12 @@ internal static class Descriptors
         "Multiple selectors in one specification",
         "Specification '{0}' calls both {1} and {2}, so evaluating it throws ConcurrentSelectorsException. Keep one selector.",
         "A projection specification takes one selector: Select, SelectMany, or GroupBy; combining any two throws ConcurrentSelectorsException.");
+
+    public static readonly DiagnosticDescriptor BulkProjectionNotSupported = Create(
+        "OSPEC007",
+        "Projection specification passed to a bulk operation",
+        "Specification '{0}' is a projection specification (ISpecification<T, TResult>), which {1} doesn't support, so it throws NotSupportedException. Use an entity specification (ISpecification<T>) instead.",
+        "DeleteRangeAsync(ISpecification<T>), ExecuteDeleteAsync and ExecuteUpdateAsync operate on entities and throw NotSupportedException for a projection specification (ISpecification<T, TResult>).");
 
     private static DiagnosticDescriptor Create(string id, string title, string message, string description)
         => new(id, title, message, Category, DiagnosticSeverity.Warning, isEnabledByDefault: true, description, HelpBase + id.ToLowerInvariant());

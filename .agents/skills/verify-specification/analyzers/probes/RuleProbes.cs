@@ -1,5 +1,6 @@
 // #135's true positives: each PROBE line names the OSPEC warning the bundled analyzer reports on it. Build against a
 // package consumer (`verify efcore-consumer --package`), since a project reference carries no analyzer.
+using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using OpenSpecification;
 using OpenSpecification.EntityFrameworkCore;
@@ -14,6 +15,100 @@ public class NoSelector : Specification<Product, string> // PROBE ospec001-subcl
 public class GroupByWithoutSelect : Specification<Product, string> // PROBE ospec001-groupby-subclass: OSPEC001
 {
     public GroupByWithoutSelect() => Query.GroupBy(p => p.Category);
+}
+
+public class MultiCtorMissingSelector : Specification<Product, string>
+{
+    public MultiCtorMissingSelector() => Query.Select(p => p.Name);
+    public MultiCtorMissingSelector(decimal minPrice) => Query.Where(p => p.Price >= minPrice); // PROBE ospec001-multi-ctor: OSPEC001
+}
+
+public class StaticFactoryWhereOnly : Specification<Product, string> // PROBE ospec001-static-where-only: OSPEC001
+{
+    private StaticFactoryWhereOnly() { }
+
+    public static StaticFactoryWhereOnly Create()
+    {
+        var spec = new StaticFactoryWhereOnly();
+        spec.Query.Where(p => p.Price > 0);
+        return spec;
+    }
+}
+
+public class StaticConfiguresOtherSpec : Specification<Product, string> // PROBE ospec001-static-other-spec: OSPEC001
+{
+    private StaticConfiguresOtherSpec() { }
+
+    public static Specification<Product, string> Other()
+    {
+        var other = new Specification<Product, string>();
+        other.Query.Select(p => p.Name);
+        return other;
+    }
+}
+
+public class EntitySkipZeroWithDistinct : Specification<Product, string>
+{
+    public EntitySkipZeroWithDistinct()
+    {
+        Query.Skip(0); // PROBE ospec002-entity-skip-zero-distinct: OSPEC002
+        Query.Select(p => p.Name).Distinct();
+    }
+}
+
+public class EntityTakeWithProjectedOrder : Specification<Product, string>
+{
+    public EntityTakeWithProjectedOrder()
+    {
+        Query.Take(5); // PROBE ospec002-entity-take-projected-order: OSPEC002
+        Query.Select(p => p.Name).OrderByDescending(n => n);
+    }
+}
+
+public class EntitySkipWithProjectedTake : Specification<Product, string>
+{
+    public EntitySkipWithProjectedTake()
+    {
+        Query.Skip(1); // PROBE ospec002-entity-skip-projected-take: OSPEC002
+        Query.Select(p => p.Name).Take(5);
+    }
+}
+
+public class EntityTakeWithProjectedSkip : Specification<Product, string>
+{
+    public EntityTakeWithProjectedSkip()
+    {
+        Query.Take(5); // PROBE ospec002-entity-take-projected-skip: OSPEC002
+        Query.Select(p => p.Name).Skip(0);
+    }
+}
+
+public abstract class BaseEntitySkip : Specification<Product, string>
+{
+    protected BaseEntitySkip() => Query.Skip(2);
+}
+
+public class DerivedProjectedTakeAfterBaseSkip : BaseEntitySkip
+{
+    public DerivedProjectedTakeAfterBaseSkip() => Query.Select(p => p.Name).Take(5); // PROBE ospec002-chained-skip-projected-take: OSPEC002
+}
+
+public class CrossStageDuplicateSkip : Specification<Product, string>
+{
+    public CrossStageDuplicateSkip()
+    {
+        Query.Skip(1); // PROBE ospec005-cross-stage-skip-no-002: none
+        Query.Select(p => p.Name).Skip(2); // PROBE ospec005-cross-stage-skip: OSPEC005
+    }
+}
+
+public class CrossStageDuplicateTake : Specification<Product, string>
+{
+    public CrossStageDuplicateTake()
+    {
+        Query.Take(5); // PROBE ospec005-cross-stage-take-no-002: none
+        Query.Select(p => p.Name).Take(2); // PROBE ospec005-cross-stage-take: OSPEC005
+    }
 }
 
 public class DistinctAfterEntityOrder : Specification<Product, string>
@@ -138,6 +233,66 @@ public class EntityReversedNames : Specification<Product, string>
     }
 }
 
+public class EntityReversedGrouped : Specification<Product, string>
+{
+    public EntityReversedGrouped()
+    {
+        Query.GroupBy(p => p.Category).Select(g => g.Key);
+        ((ISpecificationBuilder<Product>)Query).PostProcessingAction(products => products.Reverse());
+    }
+}
+
+public class ProductNamesProjection : Specification<Product, string>
+{
+    public ProductNamesProjection() => Query.Select(p => p.Name);
+}
+
+public class GroupedCategoriesProjection : Specification<Product, string>
+{
+    public GroupedCategoriesProjection() => Query.GroupBy(p => p.Category).Select(g => g.Key);
+}
+
+public class PlainEntitySpec : Specification<Product>
+{
+    public PlainEntitySpec() => Query.Where(p => p.Price > 0);
+}
+
+public sealed class CustomProductProjection : ISpecification<Product, string>
+{
+    public Expression<Func<Product, string>>? Selector => p => p.Name;
+    public Expression<Func<Product, IEnumerable<string>>>? SelectorMany => null;
+    public Func<IEnumerable<string>, IEnumerable<string>>? PostProcessingAction => null;
+    public IEnumerable<OrderExpressionInfo<string>> ResultOrderExpressions => [];
+    public int ResultSkip => -1;
+    public int ResultTake => -1;
+    public bool IsGrouped => false;
+    public Dictionary<string, object> Items { get; } = [];
+    public IEnumerable<WhereExpressionInfo<Product>> WhereExpressions => [];
+    public IEnumerable<OrderExpressionInfo<Product>> OrderExpressions => [];
+    public IEnumerable<IncludeExpressionInfo<Product>> IncludeExpressions => [];
+    public IEnumerable<string> IncludeStrings => [];
+    public IEnumerable<SearchExpressionInfo<Product>> SearchCriterias => [];
+    public int Take => -1;
+    public int Skip => -1;
+    Func<IEnumerable<Product>, IEnumerable<Product>>? ISpecification<Product>.PostProcessingAction => null;
+    public IEnumerable<string> QueryTags => [];
+    public bool AsTracking => false;
+    public bool AsNoTracking => false;
+    public bool AsSplitQuery => false;
+    public bool AsNoTrackingWithIdentityResolution => false;
+    public bool IgnoreQueryFilters => false;
+    public bool IgnoreAutoIncludes => false;
+    public IEnumerable<string> IgnoredQueryFilters => [];
+    public bool IsDistinct => false;
+    public IEnumerable<string> Evaluate(IEnumerable<Product> entities) => InMemorySpecificationEvaluator.Default.Evaluate(entities, this);
+    IEnumerable<Product> ISpecification<Product>.Evaluate(IEnumerable<Product> entities) => InMemorySpecificationEvaluator.Default.Evaluate(entities, (ISpecification<Product>)this);
+    public bool IsSatisfiedBy(Product entity) => true;
+    public PagedResult<string> EvaluatePaged(IEnumerable<Product> entities, IPagingFilter filter) => InMemorySpecificationEvaluator.Default.EvaluatePaged(entities, this, filter);
+    public PagedResult<string> EvaluatePaged(IEnumerable<Product> entities, IPagingFilter filter, PaginationSettings settings) => InMemorySpecificationEvaluator.Default.EvaluatePaged(entities, this, filter, settings);
+    PagedResult<Product> ISpecification<Product>.EvaluatePaged(IEnumerable<Product> entities, IPagingFilter filter) => InMemorySpecificationEvaluator.Default.EvaluatePaged(entities, (ISpecification<Product>)this, filter);
+    PagedResult<Product> ISpecification<Product>.EvaluatePaged(IEnumerable<Product> entities, IPagingFilter filter, PaginationSettings settings) => InMemorySpecificationEvaluator.Default.EvaluatePaged(entities, (ISpecification<Product>)this, filter, settings);
+}
+
 public class Duplicates : Specification<Product, string>
 {
     public Duplicates()
@@ -212,6 +367,12 @@ public static class RuleProbes
         q.Select(p => p.Name).OrderBy(n => n);
     });
 
+    public static object InlineEntitySkipProjectedTake() => Specification.For<Product, string>(q =>
+    {
+        q.Skip(1); // PROBE ospec002-inline-skip-projected-take: OSPEC002
+        q.Select(p => p.Name).Take(5);
+    });
+
     public static object InlineBothSelectors() => Specification.For<Product, string>(q =>
     {
         q.SelectMany(p => p.Tags);
@@ -236,6 +397,10 @@ public static class RuleProbes
         await repository.PagedListAsync(localTake, Filters.FirstPage); // PROBE ospec003-inline-local: OSPEC003
         var ctorTake = new MixedBaseTake(3);
         await repository.PagedListAsync(ctorTake, Filters.FirstPage); // PROBE ospec003-ctor-local: OSPEC003
+        await repository.PagedListAsync(new FirstTen().WithProjectionOf(new ProductNamesProjection()), Filters.FirstPage); // PROBE ospec003-with-projection-source: OSPEC003
+        await repository.PagedListAsync(new PlainEntitySpec().WithProjectionOf(new ProjectedTake()), Filters.FirstPage); // PROBE ospec003-with-projection-proj: OSPEC003
+        var composedPaged = new PlainEntitySpec().WithProjectionOf(new GroupTake());
+        await repository.PagedListAsync(composedPaged, Filters.FirstPage); // PROBE ospec003-with-projection-local: OSPEC003
     }
 
     public static async Task PostProcessing(ProductRepository repository, ShopContext db, InMemoryRepository<Product> memory, List<Product> products)
@@ -258,5 +423,35 @@ public static class RuleProbes
         await db.Products.ToEnumerableAsync(new EntityReversedNames()); // PROBE ospec004-projection-to-enumerable: OSPEC004
         var localPost = Specification.For<Product>(q => q.PostProcessingAction(items => items));
         await repository.CountAsync(localPost); // PROBE ospec004-inline-local: OSPEC004
+        await repository.ListAsync(new Reversed().WithProjectionOf(new ProductNamesProjection())); // PROBE ospec004-with-projection-list: OSPEC004
+        _ = new EntityReversedGrouped().Evaluate(products); // PROBE ospec004-grouped-evaluate-instance: OSPEC004
+        _ = InMemorySpecificationEvaluator.Default.Evaluate(products, new EntityReversedGrouped()); // PROBE ospec004-grouped-evaluate-evaluator: OSPEC004
+        var composedGroupedPost = new Reversed().WithProjectionOf(new GroupedCategoriesProjection());
+        _ = composedGroupedPost.Evaluate(products); // PROBE ospec004-with-projection-grouped-evaluate: OSPEC004
+    }
+
+    public static async Task BulkProjections(
+        ProductRepository repository,
+        ProductFactoryRepository factoryRepository,
+        ShopContext db,
+        InMemoryRepository<Product> memory,
+        IRepositoryBase<Product> repoInterface,
+        ISpecification<Product, string> projParam)
+    {
+        await repository.DeleteRangeAsync(new ProductNamesProjection()); // PROBE ospec007-repo-delete-range: OSPEC007
+        await repository.ExecuteDeleteAsync(new ProductNamesProjection()); // PROBE ospec007-repo-execute-delete: OSPEC007
+        await repository.ExecuteUpdateAsync(new ProductNamesProjection(), s => s.SetProperty(p => p.Price, 1m)); // PROBE ospec007-repo-execute-update: OSPEC007
+        await factoryRepository.DeleteRangeAsync(new ProductNamesProjection()); // PROBE ospec007-factory-delete-range: OSPEC007
+        await factoryRepository.ExecuteDeleteAsync(new ProductNamesProjection()); // PROBE ospec007-factory-execute-delete: OSPEC007
+        await factoryRepository.ExecuteUpdateAsync(new ProductNamesProjection(), s => s.SetProperty(p => p.Price, 1m)); // PROBE ospec007-factory-execute-update: OSPEC007
+        await memory.DeleteRangeAsync(new ProductNamesProjection()); // PROBE ospec007-inmemory-delete-range: OSPEC007
+        await memory.ExecuteDeleteAsync(new ProductNamesProjection()); // PROBE ospec007-inmemory-execute-delete: OSPEC007
+        await repoInterface.ExecuteDeleteAsync(projParam); // PROBE ospec007-interface-param: OSPEC007
+        await db.Products.ExecuteDeleteAsync(Specification.For<Product, string>(q => q.Select(p => p.Name))); // PROBE ospec007-dbset-inline: OSPEC007
+        await db.Products.ExecuteUpdateAsync(new PlainEntitySpec().WithProjectionOf(new ProductNamesProjection()), s => s.SetProperty(p => p.Price, 1m)); // PROBE ospec007-dbset-with-projection: OSPEC007
+        await repository.ExecuteDeleteAsync(new CustomProductProjection()); // PROBE ospec007-custom-interface: OSPEC007
+        await repository.ExecuteDeleteAsync((ISpecification<Product>)new ProductNamesProjection()); // PROBE ospec007-upcast: OSPEC007
+        ISpecification<Product> localProj = new ProductNamesProjection();
+        await repository.DeleteRangeAsync(localProj); // PROBE ospec007-local: OSPEC007
     }
 }

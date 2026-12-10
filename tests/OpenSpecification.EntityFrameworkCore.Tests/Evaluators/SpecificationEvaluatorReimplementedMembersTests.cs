@@ -202,6 +202,68 @@ public class SpecificationEvaluatorReimplementedMembersTests(TestFactory factory
             .Should().ThrowAsync<NotSupportedException>().WithMessage("*applies entity Skip or Take before a distinct projection*");
     }
 
+    [Fact]
+    public async Task LazyProbing_CountAsyncAndAnyAsync_DoNotInvokeUnrequestedGetters_AndNamedSubclassKeepsOneOrManyUnboxed()
+    {
+        await SeedRangeAsync<Country>([new() { Name = "A" }, new() { Name = "B" }, new() { Name = "C" }]);
+        var repo = new Repository<Country>(DbContext);
+
+        var lazySpec = new LazyCriteriaOnlySpec();
+        (await repo.CountAsync(lazySpec)).Should().Be(3);
+        (await repo.AnyAsync(lazySpec)).Should().BeTrue();
+        lazySpec.UnusedGetterCalls.Should().Be(0);
+
+        // Named subclass evaluated through EF Core SpecificationEvaluator.Default keeps all single-clause OneOrMany fields unboxed.
+        _ = SpecificationEvaluator.Default.GetQuery(DbContext.Stores, new NamedSingleClauseStoreSpec());
+        var namedStore = new NamedSingleClauseStoreSpec();
+        _ = SpecificationEvaluator.Default.GetQuery(DbContext.Stores, namedStore);
+
+        namedStore.OneOrManyWhereExpressions.RawValue.Should().BeOfType<WhereExpressionInfo<Store>>();
+        namedStore.OneOrManySearchExpressions.RawValue.Should().BeOfType<SearchExpressionInfo<Store>>();
+        namedStore.OneOrManyOrderExpressions.RawValue.Should().BeAssignableTo<OrderExpressionInfo<Store>>()
+            .And.NotBeOfType<OrderExpressionInfo<Store>[]>();
+        namedStore.OneOrManyIncludeExpressions.RawValue.Should().BeAssignableTo<IncludeExpressionInfo<Store>>()
+            .And.NotBeOfType<IncludeExpressionInfo<Store>[]>();
+        namedStore.OneOrManyIncludeStrings.RawValue.Should().BeOfType<string>();
+        namedStore.OneOrManyQueryTags.RawValue.Should().BeOfType<string>();
+    }
+
+    private sealed class LazyCriteriaOnlySpec : Specification<Country>, ISpecification<Country>
+    {
+        public int UnusedGetterCalls { get; private set; }
+
+        public LazyCriteriaOnlySpec() => Query.Where(c => c.Name != null);
+
+        IEnumerable<OrderExpressionInfo<Country>> ISpecification<Country>.OrderExpressions
+        {
+            get { UnusedGetterCalls++; throw new InvalidOperationException("OrderExpressions invoked eagerly"); }
+        }
+
+        IEnumerable<IncludeExpressionInfo<Country>> ISpecification<Country>.IncludeExpressions
+        {
+            get { UnusedGetterCalls++; throw new InvalidOperationException("IncludeExpressions invoked eagerly"); }
+        }
+
+        IEnumerable<string> ISpecification<Country>.IncludeStrings
+        {
+            get { UnusedGetterCalls++; throw new InvalidOperationException("IncludeStrings invoked eagerly"); }
+        }
+    }
+
+    private sealed class NamedSingleClauseStoreSpec : Specification<Store>
+    {
+        public NamedSingleClauseStoreSpec()
+        {
+            Query
+                .Where(s => s.Id > 0)
+                .Search(s => s.Name, "%a%")
+                .OrderBy(s => s.Id)
+                .Include(s => s.Company)
+                .Include(nameof(Store.Company))
+                .TagWith("ef-named-tag");
+        }
+    }
+
     private sealed class DirectProjectionRepository(DbContext dbContext) : RepositoryBase<Country>(dbContext)
     {
         protected override IQueryable<TResult> ApplySpecification<TResult>(ISpecification<Country, TResult> specification)

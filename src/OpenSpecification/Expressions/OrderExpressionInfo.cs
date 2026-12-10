@@ -1,10 +1,12 @@
 ﻿namespace OpenSpecification;
 
+internal interface IOrderExpressionInfo;
+
 /// <summary>
 /// Encapsulates strongly typed data needed to perform sorting, without boxing value-type keys.
 /// </summary>
 /// <typeparam name="T">Type of the entity to apply sort on.</typeparam>
-public abstract class OrderExpressionInfo<T>
+public abstract class OrderExpressionInfo<T> : IOrderExpressionInfo
 {
     /// <summary>
     /// A function to extract a key from an element. Its <see cref="LambdaExpression.ReturnType"/> is the key's type.

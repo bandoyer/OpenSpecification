@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
+using System.Threading;
 
 namespace OpenSpecification;
 
@@ -26,6 +27,13 @@ internal static class PostProcessingGuard
             {
                 return;
             }
+
+            if (ProjectionTypeCache<T>.HasCustomProjectionPostProcessingAction(concrete))
+            {
+                ThrowUnsupported(specification, operationName);
+            }
+
+            return;
         }
 
         if (ProjectionTypeCache<T>.HasCustomProjectionPostProcessingAction(specification, specification.GetType()))
@@ -75,12 +83,20 @@ internal sealed class ProjectionDescribeProperties
     internal required PropertyInfo SelectorMany { get; init; }
     internal required PropertyInfo IsGrouped { get; init; }
     internal required PropertyInfo ResultOrderExpressions { get; init; }
-    internal required Func<object?, int> CountResultOrderExpressions { get; init; }
     internal required PropertyInfo ResultSkip { get; init; }
     internal required PropertyInfo ResultTake { get; init; }
     internal required PropertyInfo PostProcessingAction { get; init; }
 }
 
+// Inspects custom/hybrid ISpecification<T, TResult> implementations once per (specType, typeof(T)) and caches the
+// result. Named Specification<T> subclasses attach the cached Entry lazily onto SpecificationMemberCache.TypeFlags so
+// repeated guard, DistinctEvaluator, and Describe() calls stay allocation-free and dictionary-free.
+//
+// Trimming / NativeAOT caveat: Specification<T, TResult> subclasses short-circuit via IsProjection and
+// HasPostProcessingAction without reflection. Custom ISpecification<T, TResult> or hybrid (Specification<T> +
+// ISpecification<T, TResult>) types upcast solely to ISpecification<T> rely on Type.GetInterfaces() here; if an app
+// never statically references the closed ISpecification<T, TResult> interface, the IL trimmer may remove that
+// interface from metadata unless preserved.
 internal static class ProjectionTypeCache<T>
 {
     private sealed class Entry(
@@ -105,21 +121,25 @@ internal static class ProjectionTypeCache<T>
                 return true;
             }
 
-            var concreteType = concrete.GetType();
-            if (concreteType == typeof(Specification<T>))
+            if (concrete.IsExactBuiltInType)
             {
                 return false;
             }
 
-            return GetEntry(concreteType).HasProjectionInterface;
+            return GetEntry(concrete).HasProjectionInterface;
         }
 
         return GetEntry(specification.GetType()).HasProjectionInterface;
     }
 
+    internal static bool HasCustomProjectionPostProcessingAction(Specification<T> specification)
+        => HasCustomProjectionPostProcessingAction(specification, GetEntry(specification).PostProcessingProperties);
+
     internal static bool HasCustomProjectionPostProcessingAction(ISpecification<T> specification, Type specType)
+        => HasCustomProjectionPostProcessingAction(specification, GetEntry(specType).PostProcessingProperties);
+
+    private static bool HasCustomProjectionPostProcessingAction(ISpecification<T> specification, PropertyInfo[] properties)
     {
-        var properties = GetEntry(specType).PostProcessingProperties;
         for (var i = 0; i < properties.Length; i++)
         {
             if (properties[i].GetValue(specification) is not null)
@@ -131,8 +151,24 @@ internal static class ProjectionTypeCache<T>
         return false;
     }
 
+    internal static ProjectionDescribeProperties? GetProjectionDescribeProperties(Specification<T> specification)
+        => GetEntry(specification).DescribeProperties;
+
     internal static ProjectionDescribeProperties? GetProjectionDescribeProperties(Type specType)
         => GetEntry(specType).DescribeProperties;
+
+    private static Entry GetEntry(Specification<T> concrete)
+    {
+        var flags = SpecificationMemberCache.GetOrAdd(concrete.GetType());
+        if (Volatile.Read(ref flags.ProjectionEntry) is Entry cached)
+        {
+            return cached;
+        }
+
+        var entry = GetEntry(flags.Type);
+        Volatile.Write(ref flags.ProjectionEntry, entry);
+        return entry;
+    }
 
     private static Entry GetEntry(Type specType)
         => Cache.TryGetValue(specType, out var entry)
@@ -182,18 +218,12 @@ internal static class ProjectionTypeCache<T>
                             && resultSkip is not null
                             && resultTake is not null)
                         {
-                            var orderElementType = resultOrderExpressions.PropertyType.IsGenericType
-                                ? resultOrderExpressions.PropertyType.GetGenericArguments()[0]
-                                : null;
                             describeProperties = new ProjectionDescribeProperties
                             {
                                 Selector = selector,
                                 SelectorMany = selectorMany,
                                 IsGrouped = isGrouped,
                                 ResultOrderExpressions = resultOrderExpressions,
-                                CountResultOrderExpressions = orderElementType is not null
-                                    ? UntypedSequenceCounter.GetCounter(orderElementType)
-                                    : UntypedSequenceCounter.CountFallback,
                                 ResultSkip = resultSkip,
                                 ResultTake = resultTake,
                                 PostProcessingAction = postProcessingProperty,
