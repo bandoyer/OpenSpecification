@@ -612,10 +612,12 @@ public sealed class ReimplProjectionSpec : Specification<Customer, string>, ISpe
     int ISpecification<Customer, string>.ResultTake => 1;
 }
 
+#pragma warning disable OSPEC001 // Intentionally omits Select/GroupBy to verify Describe() on explicit IsGrouped => true
 public sealed class ExplicitIsGroupedOnlySpec : Specification<Customer, string>, ISpecification<Customer, string>
 {
     bool ISpecification<Customer, string>.IsGrouped => true;
 }
+#pragma warning restore OSPEC001
 
 public sealed class CustomInvalidSearchSpec : ISpecification<Customer>
 {
