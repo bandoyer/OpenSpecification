@@ -22,7 +22,7 @@ Preconditions:
 
 Recipes:
 
-- **Pack.** `F=$(verify pack "$T" | head -1)`, then `unzip -Z1 "$F"/OpenSpecification.[0-9]*.nupkg | grep ^analyzers/` prints only `analyzers/dotnet/cs/OpenSpecification.Analyzers.dll`, the same for the EF Core package prints nothing, and `unzip -p "$F"/OpenSpecification.EntityFrameworkCore.[0-9]*.nupkg '*.nuspec' | grep '"OpenSpecification"'` shows `exclude="Build"`, without `Analyzers`. `tests/package-contents.sh`, run after a Release build of the checkout, prints `ok OpenSpecification analyzers: analyzers/dotnet/cs/OpenSpecification.Analyzers.dll` and exits 0.
+- **Pack.** `F=$(verify pack "$T")`, then `unzip -Z1 "$F"/OpenSpecification.[0-9]*.nupkg | grep ^analyzers/` prints only `analyzers/dotnet/cs/OpenSpecification.Analyzers.dll`, the same for the EF Core package prints nothing, and `unzip -p "$F"/OpenSpecification.EntityFrameworkCore.[0-9]*.nupkg '*.nuspec' | grep '"OpenSpecification"'` shows `exclude="Build"`, without `Analyzers`. `tests/package-contents.sh`, run after a Release build of the checkout, prints `ok OpenSpecification analyzers: analyzers/dotnet/cs/OpenSpecification.Analyzers.dll` and exits 0.
 
 - **Rules and quiet set.** Build a package consumer, which references the EF Core provider's package, from the driver and both probe files:
 

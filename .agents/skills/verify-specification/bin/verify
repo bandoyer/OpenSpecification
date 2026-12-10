@@ -33,7 +33,7 @@ verify efcore-consumer [--framework <tfm>] [--package] <tree> [<name>]
                                  make a consumer project that references the tree's EF Core provider; prints its folder.
                                  It targets $DEFAULT_FRAMEWORK unless --framework names another. With --package it references
                                  the provider package in the tree's feed, from verify pack, in place of the project
-verify pack <tree>               pack the tree's packages in Release into <tree>/feed; prints the feed, then each package
+verify pack <tree>               pack the tree's packages in Release into <tree>/feed; prints the feed (and lists packages on stderr)
 verify package-consumer <tree> <template> [<name>]
                                  make a consumer from package-consumer-templates/<template>/, whose NuGet.config restores
                                  from the tree's feed and nuget.org into the consumer's own packages/; prints its folder
@@ -433,7 +433,7 @@ cmd_pack() {
         die "pack failed with exit $status; see $tree/pack.log"
     fi
     printf '%s\n' "$tree/feed"
-    (cd "$tree/feed" && ls -1)
+    (cd "$tree/feed" && ls -1) >&2
 }
 
 # Makes consumers/<name>, which defaults to the template's name, from package-consumer-templates/<template>/, whose
