@@ -105,6 +105,9 @@ refuses "efcore-consumer --framework with a path for a framework" efcore-consume
 L=$("$V" library "$TREE")
 DEFAULT_FRAMEWORK=$(sed -n 's/^DEFAULT_FRAMEWORK=//p' "$V")
 PROVIDER_VERSION=$(sed -nE 's/.*<Version>([^<]+)<\/Version>.*/\1/p' "$TREE/src/$L.EntityFrameworkCore/$L.EntityFrameworkCore.csproj" | head -1)
+if [[ -z $PROVIDER_VERSION && -f $TREE/src/Directory.Build.props ]]; then
+    PROVIDER_VERSION=$(sed -nE 's/.*<Version>([^<]+)<\/Version>.*/\1/p' "$TREE/src/Directory.Build.props" | head -1)
+fi
 NET10_EFCORE=$(sed -n "/== 'net10.0'/,/<\/ItemGroup>/p" "$TREE/Directory.Packages.props" \
     | sed -nE 's/.*Include="Microsoft\.EntityFrameworkCore" Version="([^"]+)".*/\1/p' | head -1)
 OPTIONS=$("$V" efcore-consumer --package --framework net10.0 "$TREE" guards-options)

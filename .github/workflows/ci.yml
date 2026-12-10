@@ -5,9 +5,6 @@ on:
   pull_request:
     branches:
       - main
-    paths:
-      - 'src/**'
-      - 'tests/**'
 
 jobs:
   build:
@@ -28,3 +25,13 @@ jobs:
       run: dotnet test ci.slnf --configuration Release --no-build --no-restore --framework net10.0
     - name: Test (net11.0)
       run: dotnet test ci.slnf --configuration Release --no-build --no-restore --framework net11.0
+    - name: Pack and validate packages
+      run: dotnet pack ci.slnf --configuration Release --no-build --output "${{ runner.temp }}/packages"
+    - name: Check package contents
+      run: ./tests/package-contents.sh
+    - name: Check llms-full.txt
+      run: |
+        python3 scripts/generate-llms-full.py --check
+        ./tests/llms-full.sh
+    - name: Build full solution
+      run: dotnet build OpenSpecification.sln --configuration Release

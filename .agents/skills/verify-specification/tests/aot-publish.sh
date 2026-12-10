@@ -788,10 +788,11 @@ run_case() {
       summary="0 OpenSpecification* IL warnings ($upstream_count upstream dependency IL warnings)"
     fi
   elif [[ $probe == efcore-include && $tfm == net10.0 && -n $il_warnings ]]; then
-    # EF Core 10.0.x itself (upstream Microsoft.EntityFrameworkCore.dll, fixed in EF Core 11) emits two internal
-    # warnings when referenced by a trimmed/AOT consumer (QueryableMethods..cctor IL2026 and
-    # UpdateSettersBuilder.BuildSettersExpression IL3050). Allow only those two upstream origins; fail on any other.
-    classify_il_warnings '^Microsoft\.EntityFrameworkCore\.Query\.(QueryableMethods\.\.cctor|UpdateSettersBuilder\.BuildSettersExpression)$' "$il_warnings"
+    # EF Core 10.0.x itself (upstream Microsoft.EntityFrameworkCore.dll, fixed in later EF Core 10.0.x/11) emits
+    # internal warnings when referenced by a trimmed/AOT consumer (QueryableMethods..cctor IL2026,
+    # UpdateSettersBuilder.BuildSettersExpression IL3050, and in 10.0.0/10.0.1 EntityFrameworkQueryableExtensions.ExecuteUpdateAsync<TSource> IL2037).
+    # Allow only those upstream origins; fail on any other.
+    classify_il_warnings '^Microsoft\.EntityFrameworkCore\.(Query\.(QueryableMethods\.\.cctor|UpdateSettersBuilder\.BuildSettersExpression)|EntityFrameworkQueryableExtensions\.ExecuteUpdateAsync<TSource>)$' "$il_warnings"
     if [[ -n $unexpected ]]; then
       echo "FAIL $probe $tfm $mode: publish emitted unexpected IL trim/AOT warnings:"
       echo "$unexpected"

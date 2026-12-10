@@ -270,7 +270,7 @@ write_nuget_config() {
 # import OpenSpecification; for a tree from before #47, whose library is Ardalis.Specification, the consumer's copies of
 # them name Ardalis.Specification instead. The template's Consumer.csproj.in names the provider reference @PROVIDER@:
 # a ProjectReference to the provider project, or with --package a PackageReference to the provider package at the
-# project's <Version>, restored from the tree's feed through write_nuget_config's NuGet.config. @FRAMEWORK@ is the
+# project's <Version> (or src/Directory.Build.props's centralized <Version>), restored from the tree's feed through write_nuget_config's NuGet.config. @FRAMEWORK@ is the
 # consumer's framework, DEFAULT_FRAMEWORK unless --framework names another. The template may name @SQLSERVER@, the
 # version sqlserver_version gives for that framework. @DEFINES@ holds ;DBSET_READS when the tree has #11's DbSet extensions, which the
 # consumer's DBSET_READS lines call, and ;PROJECTED_ASYNC_ENUMERABLE when IReadRepositoryBase<T> has #16's
@@ -303,7 +303,10 @@ make_consumer() {
     if [[ -n $package ]]; then
         [[ -d $tree/feed ]] || die "$tree has no feed; run verify pack $tree first"
         version=$(sed -nE 's/.*<Version>([^<]+)<\/Version>.*/\1/p' "$provider" | head -1)
-        [[ -n $version ]] || die "$provider names no <Version>"
+        if [[ -z $version && -f $tree/src/Directory.Build.props ]]; then
+            version=$(sed -nE 's/.*<Version>([^<]+)<\/Version>.*/\1/p' "$tree/src/Directory.Build.props" | head -1)
+        fi
+        [[ -n $version ]] || die "$provider (and src/Directory.Build.props) names no <Version>"
         reference="<PackageReference Include=\"$project\" Version=\"$version\" />"
     else
         reference="<ProjectReference Include=\"$provider\" />"

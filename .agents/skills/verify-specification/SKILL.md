@@ -14,7 +14,7 @@ Every step goes through one helper, `.agents/skills/verify-specification/bin/ver
 ## Launch
 
 1. Export each commit you drive as a **tree**: `T=$(verify tree <commit>)`. It runs `git archive`, so the tree holds exactly that commit, without uncommitted edits, and the checkout stays as it was. A tree is reused while it exists.
-2. Make a consumer from the tree: `C=$(verify efcore-consumer "$T" <name>)`. The name defaults to the tree's short sha, and making a name again replaces that consumer. The command takes two options before the tree. `--framework <tfm>` makes the consumer target that framework in place of net11.0. `--package` makes it reference the provider package, at the version the provider's project file names, from the tree's feed, which `verify pack "$T"` makes first. Its restore reads that feed and then nuget.org into the consumer's own `packages/` folder, as a package consumer's does.
+2. Make a consumer from the tree: `C=$(verify efcore-consumer "$T" <name>)`. The name defaults to the tree's short sha, and making a name again replaces that consumer. The command takes two options before the tree. `--framework <tfm>` makes the consumer target that framework in place of net11.0. `--package` makes it reference the provider package, at the version the provider's project file or `src/Directory.Build.props` names, from the tree's feed, which `verify pack "$T"` makes first. Its restore reads that feed and then nuget.org into the consumer's own `packages/` folder, as a package consumer's does.
 
 The consumer is ready when `verify build "$C"` ends `build: exit 0`. Its run creates and seeds its own database, `VerifySpecificationEFCoreConsumer`, so nothing needs seeding first.
 

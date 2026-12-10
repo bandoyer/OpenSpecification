@@ -25,7 +25,7 @@ Preconditions:
   for p in "$F"/*.nupkg; do echo "== $p"; unzip -Z1 "$p" | grep '^lib/'; unzip -p "$p" '*.nuspec' | grep -E '<group|<dependency '; done
   ```
 
-  Only `OpenSpecification` and `OpenSpecification.EntityFrameworkCore` appear. Each `lib/<framework>/` folder (`lib/net10.0/` and `lib/net11.0/`) holds only the assembly and its `.xml` docs. `OpenSpecification` lists no `System.Buffers` or `System.Memory` dependencies. `OpenSpecification.EntityFrameworkCore`'s `<group targetFramework="net10.0">` names `Microsoft.EntityFrameworkCore` and `Microsoft.EntityFrameworkCore.Relational` at `10.0.14`, and `<group targetFramework="net11.0">` names them at `11.0.0`.
+  Only `OpenSpecification` and `OpenSpecification.EntityFrameworkCore` appear. Each `lib/<framework>/` folder (`lib/net10.0/` and `lib/net11.0/`) holds only the assembly and its `.xml` docs. `OpenSpecification` lists no `System.Buffers` or `System.Memory` dependencies. Since #220, `OpenSpecification.EntityFrameworkCore`'s `<group targetFramework="net10.0">` names `Microsoft.EntityFrameworkCore` and `Microsoft.EntityFrameworkCore.Relational` at `10.0.1` (while `tests/` remains on `10.0.14`, verifiable via `tests/OpenSpecification.EntityFrameworkCore.Tests/obj/project.assets.json`), and `<group targetFramework="net11.0">` names them at `11.0.0`.
 
 - **Package consumers (`net10.0` and `net11.0`).** Make a consumer that references the feed's provider package for each supported framework, build it, run it, and read what its restore picked:
 
@@ -39,7 +39,7 @@ Preconditions:
   done
   ```
 
-  `verify build` ends `build: exit 0` with no unexpected compiler warnings (the default consumer intentionally emits two `CS8625` probe warnings in `DbSetProbes.cs`, and standalone `net10.0` consumers using `Microsoft.EntityFrameworkCore.SqlServer` `10.0.14` without transitive pinning emit transitive `NU1902`/`NU1903` for `System.Security.Cryptography.Pkcs` `9.0.11`), and `verify run` prints the same lines as the consumer built against the provider project. The `jq` lines name `net10.0 OpenSpecification.EntityFrameworkCore/12.0.0 lib/net10.0/OpenSpecification.EntityFrameworkCore.dll` with `Microsoft.EntityFrameworkCore/10.0.14` on `net10.0`, and `net11.0 OpenSpecification.EntityFrameworkCore/12.0.0 lib/net11.0/OpenSpecification.EntityFrameworkCore.dll` with `Microsoft.EntityFrameworkCore/11.0.0` on `net11.0`.
+  `verify build` ends `build: exit 0` with no unexpected compiler warnings (the default consumer intentionally emits two `CS8625` probe warnings in `DbSetProbes.cs`, and standalone `net10.0` consumers using `Microsoft.EntityFrameworkCore.SqlServer` `10.0.x` without transitive pinning emit transitive `NU1902`/`NU1903` for `System.Security.Cryptography.Pkcs`), and `verify run` prints the same lines as the consumer built against the provider project. The `jq` lines name `net10.0 OpenSpecification.EntityFrameworkCore/12.0.0 lib/net10.0/OpenSpecification.EntityFrameworkCore.dll` with `Microsoft.EntityFrameworkCore/10.0.1` on `net10.0` (matching `src/`'s minimum floor since #220), and `net11.0 OpenSpecification.EntityFrameworkCore/12.0.0 lib/net11.0/OpenSpecification.EntityFrameworkCore.dll` with `Microsoft.EntityFrameworkCore/11.0.0` on `net11.0`.
 
 - **Unsupported `net9.0` consumer.** Build a `net9.0` package consumer against the feed:
 
