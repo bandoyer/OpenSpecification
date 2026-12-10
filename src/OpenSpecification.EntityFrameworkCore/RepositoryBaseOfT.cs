@@ -50,7 +50,7 @@ public abstract class RepositoryBase<[DynamicallyAccessedMembers(EfCoreTrimAnnot
 
         if (AutoSaveChanges)
         {
-            await SaveChangesAsync(cancellationToken);
+            await SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         }
 
         return entity;
@@ -66,7 +66,7 @@ public abstract class RepositoryBase<[DynamicallyAccessedMembers(EfCoreTrimAnnot
 
         if (AutoSaveChanges)
         {
-            await SaveChangesAsync(cancellationToken);
+            await SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         }
 
         return validated;
@@ -100,7 +100,7 @@ public abstract class RepositoryBase<[DynamicallyAccessedMembers(EfCoreTrimAnnot
         EntityUpdateHelper.StageUpdate(DbContext, entity);
 
         return AutoSaveChanges
-            ? await SaveChangesAsync(cancellationToken)
+            ? await SaveChangesAsync(cancellationToken).ConfigureAwait(false)
             : 0;
     }
 
@@ -130,7 +130,7 @@ public abstract class RepositoryBase<[DynamicallyAccessedMembers(EfCoreTrimAnnot
         EntityUpdateHelper.StageUpdateRange(DbContext, validated);
 
         return AutoSaveChanges
-            ? await SaveChangesAsync(cancellationToken)
+            ? await SaveChangesAsync(cancellationToken).ConfigureAwait(false)
             : 0;
     }
 
@@ -142,7 +142,7 @@ public abstract class RepositoryBase<[DynamicallyAccessedMembers(EfCoreTrimAnnot
         DbContext.Set<T>().Remove(entity);
 
         return AutoSaveChanges
-            ? await SaveChangesAsync(cancellationToken)
+            ? await SaveChangesAsync(cancellationToken).ConfigureAwait(false)
             : 0;
     }
 
@@ -154,7 +154,7 @@ public abstract class RepositoryBase<[DynamicallyAccessedMembers(EfCoreTrimAnnot
         DbContext.Set<T>().RemoveRange(validated);
 
         return AutoSaveChanges
-            ? await SaveChangesAsync(cancellationToken)
+            ? await SaveChangesAsync(cancellationToken).ConfigureAwait(false)
             : 0;
     }
 
@@ -166,11 +166,11 @@ public abstract class RepositoryBase<[DynamicallyAccessedMembers(EfCoreTrimAnnot
         BulkSpecificationGuard.EnsureEntitySpecification(specification);
         cancellationToken.ThrowIfCancellationRequested();
 
-        var entities = await ApplySpecification(specification).AsTracking().ToListAsync(cancellationToken);
+        var entities = await ApplySpecification(specification).AsTracking().ToListAsync(cancellationToken).ConfigureAwait(false);
         DbContext.Set<T>().RemoveRange(entities);
 
         return AutoSaveChanges
-            ? await SaveChangesAsync(cancellationToken)
+            ? await SaveChangesAsync(cancellationToken).ConfigureAwait(false)
             : 0;
     }
 
@@ -198,7 +198,7 @@ public abstract class RepositoryBase<[DynamicallyAccessedMembers(EfCoreTrimAnnot
         PostProcessingGuard.EnsureNotSet(specification, nameof(ExecuteDeleteAsync));
         BulkSpecificationGuard.EnsureEntitySpecification(specification);
         cancellationToken.ThrowIfCancellationRequested();
-        return await ApplySpecification(specification).ExecuteDeleteAsync(cancellationToken);
+        return await ApplySpecification(specification).ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -230,19 +230,19 @@ public abstract class RepositoryBase<[DynamicallyAccessedMembers(EfCoreTrimAnnot
         PostProcessingGuard.EnsureNotSet(specification, nameof(ExecuteUpdateAsync));
         BulkSpecificationGuard.EnsureEntitySpecification(specification);
         cancellationToken.ThrowIfCancellationRequested();
-        return await ApplySpecification(specification).ExecuteUpdateAsync(setPropertyCalls, cancellationToken);
+        return await ApplySpecification(specification).ExecuteUpdateAsync(setPropertyCalls, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>
     public virtual async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
     {
-        return await DbContext.SaveChangesAsync(cancellationToken);
+        return await DbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>
     public virtual async Task<T?> GetByIdAsync<TId>(TId id, CancellationToken cancellationToken = default) where TId : notnull
     {
-        return await DbContext.Set<T>().FindAsync(new object[] { id }, cancellationToken: cancellationToken);
+        return await DbContext.Set<T>().FindAsync(new object[] { id }, cancellationToken: cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>
@@ -250,7 +250,7 @@ public abstract class RepositoryBase<[DynamicallyAccessedMembers(EfCoreTrimAnnot
     {
         ArgumentNullException.ThrowIfNull(specification);
         PostProcessingGuard.EnsureNotSet(specification, nameof(FirstOrDefaultAsync));
-        return await ApplySpecification(specification).FirstOrDefaultAsync(cancellationToken);
+        return await ApplySpecification(specification).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>
@@ -258,7 +258,7 @@ public abstract class RepositoryBase<[DynamicallyAccessedMembers(EfCoreTrimAnnot
     {
         ArgumentNullException.ThrowIfNull(specification);
         PostProcessingGuard.EnsureNotSet(specification, nameof(FirstOrDefaultAsync));
-        return await ApplySpecification(specification).FirstOrDefaultAsync(cancellationToken);
+        return await ApplySpecification(specification).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>
@@ -266,7 +266,7 @@ public abstract class RepositoryBase<[DynamicallyAccessedMembers(EfCoreTrimAnnot
     {
         ArgumentNullException.ThrowIfNull(specification);
         PostProcessingGuard.EnsureNotSet(specification, nameof(SingleOrDefaultAsync));
-        return await ApplySpecification(specification).SingleOrDefaultAsync(cancellationToken);
+        return await ApplySpecification(specification).SingleOrDefaultAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>
@@ -274,20 +274,20 @@ public abstract class RepositoryBase<[DynamicallyAccessedMembers(EfCoreTrimAnnot
     {
         ArgumentNullException.ThrowIfNull(specification);
         PostProcessingGuard.EnsureNotSet(specification, nameof(SingleOrDefaultAsync));
-        return await ApplySpecification(specification).SingleOrDefaultAsync(cancellationToken);
+        return await ApplySpecification(specification).SingleOrDefaultAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>
     public virtual async Task<List<T>> ListAsync(CancellationToken cancellationToken = default)
     {
-        return await DbContext.Set<T>().ToListAsync(cancellationToken);
+        return await DbContext.Set<T>().ToListAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>
     public virtual async Task<List<T>> ListAsync(ISpecification<T> specification, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(specification);
-        var queryResult = await ApplySpecification(specification).ToListAsync(cancellationToken);
+        var queryResult = await ApplySpecification(specification).ToListAsync(cancellationToken).ConfigureAwait(false);
 
         return specification.PostProcessingAction is null
             ? queryResult
@@ -300,7 +300,7 @@ public abstract class RepositoryBase<[DynamicallyAccessedMembers(EfCoreTrimAnnot
         ArgumentNullException.ThrowIfNull(specification);
         PostProcessingGuard.EnsureEntityActionNotSet(specification, nameof(ListAsync));
 
-        var queryResult = await ApplySpecification(specification).ToListAsync(cancellationToken);
+        var queryResult = await ApplySpecification(specification).ToListAsync(cancellationToken).ConfigureAwait(false);
 
         return specification.PostProcessingAction is null
             ? queryResult
@@ -312,13 +312,13 @@ public abstract class RepositoryBase<[DynamicallyAccessedMembers(EfCoreTrimAnnot
     {
         ArgumentNullException.ThrowIfNull(specification);
         PostProcessingGuard.EnsureNotSet(specification, nameof(CountAsync));
-        return await ApplySpecification(specification, SpecificationEvaluationStage.CriteriaOnly).CountAsync(cancellationToken);
+        return await ApplySpecification(specification, SpecificationEvaluationStage.CriteriaOnly).CountAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>
     public virtual async Task<int> CountAsync(CancellationToken cancellationToken = default)
     {
-        return await DbContext.Set<T>().CountAsync(cancellationToken);
+        return await DbContext.Set<T>().CountAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>
@@ -326,13 +326,13 @@ public abstract class RepositoryBase<[DynamicallyAccessedMembers(EfCoreTrimAnnot
     {
         ArgumentNullException.ThrowIfNull(specification);
         PostProcessingGuard.EnsureNotSet(specification, nameof(AnyAsync));
-        return await ApplySpecification(specification, SpecificationEvaluationStage.CriteriaOnly).AnyAsync(cancellationToken);
+        return await ApplySpecification(specification, SpecificationEvaluationStage.CriteriaOnly).AnyAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>
     public virtual async Task<bool> AnyAsync(CancellationToken cancellationToken = default)
     {
-        return await DbContext.Set<T>().AnyAsync(cancellationToken);
+        return await DbContext.Set<T>().AnyAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>
@@ -343,7 +343,7 @@ public abstract class RepositoryBase<[DynamicallyAccessedMembers(EfCoreTrimAnnot
     {
         ArgumentNullException.ThrowIfNull(specification);
         PostProcessingGuard.EnsureNotSet(specification, nameof(CountAsync));
-        return await PagedQuery.CountAsync(ApplySpecification(specification, SpecificationEvaluationStage.CriteriaOnly), specification, cancellationToken);
+        return await PagedQuery.CountAsync(ApplySpecification(specification, SpecificationEvaluationStage.CriteriaOnly), specification, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>
@@ -354,7 +354,7 @@ public abstract class RepositoryBase<[DynamicallyAccessedMembers(EfCoreTrimAnnot
     {
         ArgumentNullException.ThrowIfNull(specification);
         PostProcessingGuard.EnsureNotSet(specification, nameof(AnyAsync));
-        return await PagedQuery.AnyAsync(ApplySpecification(specification, SpecificationEvaluationStage.CriteriaOnly), specification, cancellationToken);
+        return await PagedQuery.AnyAsync(ApplySpecification(specification, SpecificationEvaluationStage.CriteriaOnly), specification, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -379,7 +379,7 @@ public abstract class RepositoryBase<[DynamicallyAccessedMembers(EfCoreTrimAnnot
     public virtual async Task<PagedResult<T>> PagedListAsync(ISpecification<T> specification, IPagingFilter filter, CancellationToken cancellationToken = default)
     {
         specification.EnsurePageable(filter, PaginationSettings, nameof(PagedListAsync));
-        return await PagedQuery.ToPagedResultAsync(ApplySpecification(specification, SpecificationEvaluationStage.CriteriaOnly), ApplySpecification(specification), filter, PaginationSettings, cancellationToken);
+        return await PagedQuery.ToPagedResultAsync(ApplySpecification(specification, SpecificationEvaluationStage.CriteriaOnly), ApplySpecification(specification), filter, PaginationSettings, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -408,7 +408,7 @@ public abstract class RepositoryBase<[DynamicallyAccessedMembers(EfCoreTrimAnnot
     public virtual async Task<PagedResult<TResult>> PagedListAsync<TResult>(ISpecification<T, TResult> specification, IPagingFilter filter, CancellationToken cancellationToken = default)
     {
         specification.EnsurePageable(filter, PaginationSettings, nameof(PagedListAsync));
-        return await PagedQuery.ToPagedResultAsync(ApplySpecification(specification, SpecificationEvaluationStage.CriteriaOnly), ApplySpecification(specification), specification, filter, PaginationSettings, cancellationToken);
+        return await PagedQuery.ToPagedResultAsync(ApplySpecification(specification, SpecificationEvaluationStage.CriteriaOnly), ApplySpecification(specification), specification, filter, PaginationSettings, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>

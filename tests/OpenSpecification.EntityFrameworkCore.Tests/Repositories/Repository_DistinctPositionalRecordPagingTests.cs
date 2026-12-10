@@ -1,8 +1,10 @@
+using System.Collections;
 using System.Data.Common;
 using System.Linq.Expressions;
 using System.Threading;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Query;
 using OpenSpecification.Paging;
 
 namespace Tests.Repositories;
@@ -259,8 +261,9 @@ public class Repository_DistinctPositionalRecordPagingTests(TestFactory factory)
         }
 
         // 2b. An untranslatable predicate combined with a positional-record Distinct() projection triggers
-        // PagedQuery's parameterized-constructor catch path on both EF Core 10 and EF Core 11; both Distinct().CountAsync()
-        // and GroupBy(x => x).CountAsync() fail translation, so PagedQuery must rethrow the original InvalidOperationException with 0 SQL.
+        // PagedQuery's parameterized-constructor fallback on EF Core 10 (where both Distinct().CountAsync() and
+        // GroupBy(x => x).CountAsync() fail translation and PagedQuery rethrows the original InvalidOperationException)
+        // and propagates directly on EF Core 11 (#if NET10_0 compiles the fallback away) with 0 SQL.
         var untranslatablePosSpec = new Specification<Store, CityCompanyRecord>();
         untranslatablePosSpec.Query
             .Where(s => UntranslatablePredicate(s.City))
@@ -296,6 +299,64 @@ public class Repository_DistinctPositionalRecordPagingTests(TestFactory factory)
         var skipAct = () => repo.PagedListAsync(skipSpec, new PagingFilter { Page = 1, PageSize = 2 });
         await skipAct.Should().ThrowAsync<ArgumentException>().WithParameterName("specification");
         sqlLog.Commands.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("repo-select-count")]
+    [InlineData("repo-select-paged")]
+    [InlineData("repo-selectmany-count")]
+    [InlineData("repo-groupby-count")]
+    [InlineData("factory-select-count")]
+    [InlineData("factory-select-paged")]
+    public async Task CountDistinctAsync_FallbackRunsOnlyOnNet10_AndIsNotInvokedOnNet11(string scenario)
+    {
+        const string simulatedError = "Simulated Distinct().CountAsync() translation failure";
+        var stores = new[] { new Store { Id = 1, Name = "S1", City = "NYC", CompanyId = 1 } };
+        var provider = new ObservingDistinctCountQueryProvider(stores, simulatedError, fallbackResult: 42);
+
+        var selectSpec = new Specification<Store, CityCompanyRecord>();
+        selectSpec.Query.Distinct().Select(s => new CityCompanyRecord(s.City, s.CompanyId));
+
+        var selectManySpec = new Specification<Company, CityCompanyRecord>();
+        selectManySpec.Query.Distinct().SelectMany(c => c.Stores.Select(s => new CityCompanyRecord(s.City, c.Id)));
+
+        var groupBySpec = new Specification<Store, BucketSummaryRecord>();
+        groupBySpec.Query
+            .GroupBy(s => new { s.City, s.CompanyId })
+            .Select(g => new BucketSummaryRecord(g.Count(), g.Count() > 1 ? "multi" : "single"))
+            .Distinct();
+
+        var filter = new PagingFilter { Page = 1, PageSize = 2 };
+
+        Task<int> InvokeAsync() => scenario switch
+        {
+            "repo-select-count" => new ProviderOverrideRepository<Store>(DbContext, provider).CountAsync(selectSpec),
+            "repo-select-paged" => GetPagedTotalAsync(new ProviderOverrideRepository<Store>(DbContext, provider).PagedListAsync(selectSpec, filter)),
+            "repo-selectmany-count" => new ProviderOverrideRepository<Company>(DbContext, provider).CountAsync(selectManySpec),
+            "repo-groupby-count" => new ProviderOverrideRepository<Store>(DbContext, provider).CountAsync(groupBySpec),
+            "factory-select-count" => new ProviderOverrideFactoryRepository<Store>(_contextFactory, provider).CountAsync(selectSpec),
+            "factory-select-paged" => GetPagedTotalAsync(new ProviderOverrideFactoryRepository<Store>(_contextFactory, provider).PagedListAsync(selectSpec, filter)),
+            _ => throw new ArgumentOutOfRangeException(nameof(scenario)),
+        };
+
+#if NET10_0
+        var count = await InvokeAsync();
+        count.Should().Be(42);
+        provider.ExecuteCount.Should().Be(2);
+        provider.DistinctCountAttempts.Should().Be(1);
+        provider.GroupByFallbackAttempts.Should().Be(1);
+#else
+        var act = InvokeAsync;
+        var ex = (await act.Should().ThrowAsync<InvalidOperationException>()).Which;
+        ex.GetType().Should().Be(typeof(InvalidOperationException));
+        ex.Message.Should().Be(simulatedError);
+        provider.ExecuteCount.Should().Be(1);
+        provider.DistinctCountAttempts.Should().Be(1);
+        provider.GroupByFallbackAttempts.Should().Be(0);
+#endif
+
+        static async Task<int> GetPagedTotalAsync<TResult>(Task<PagedResult<TResult>> pagedTask)
+            => (await pagedTask).Pagination.TotalItems;
     }
 
     private static bool UntranslatablePredicate(string? value) => value?.Length > 0;
@@ -413,5 +474,97 @@ public class Repository_DistinctPositionalRecordPagingTests(TestFactory factory)
 
         protected override IQueryable<TResult> ApplySpecification<TResult>(ISpecification<Store, TResult> specification)
             => SpecificationEvaluator.GetQuery(DbContext.Set<Store>().Where(s => s.Company.Name == "Alpha"), specification);
+    }
+
+    private sealed class ProviderOverrideRepository<T>(TestDbContext context, ObservingDistinctCountQueryProvider provider)
+        : RepositoryBase<T>(context) where T : class
+    {
+        protected override IQueryable<T> ApplySpecification(ISpecification<T> specification, SpecificationEvaluationStage stage = SpecificationEvaluationStage.Full)
+            => SpecificationEvaluator.GetQuery(new ObservingQueryable<T>(provider, provider.SourceExpressionFor<T>()), specification, stage);
+
+        protected override IQueryable<TResult> ApplySpecification<TResult>(ISpecification<T, TResult> specification)
+            => SpecificationEvaluator.GetQuery(new ObservingQueryable<T>(provider, provider.SourceExpressionFor<T>()), specification);
+    }
+
+    private sealed class ProviderOverrideFactoryRepository<T>(IDbContextFactory<TestDbContext> dbContextFactory, ObservingDistinctCountQueryProvider provider)
+        : ContextFactoryRepositoryBase<T, TestDbContext>(dbContextFactory) where T : class
+    {
+        protected override IQueryable<T> ApplySpecification(ISpecification<T> specification, TestDbContext dbContext, SpecificationEvaluationStage stage = SpecificationEvaluationStage.Full)
+            => SpecificationEvaluator.GetQuery(new ObservingQueryable<T>(provider, provider.SourceExpressionFor<T>()), specification, stage);
+
+        protected override IQueryable<TResult> ApplySpecification<TResult>(ISpecification<T, TResult> specification, TestDbContext dbContext)
+            => SpecificationEvaluator.GetQuery(new ObservingQueryable<T>(provider, provider.SourceExpressionFor<T>()), specification);
+    }
+
+    private sealed class ObservingDistinctCountQueryProvider(Store[] stores, string errorMessage, int fallbackResult) : IAsyncQueryProvider
+    {
+        private readonly Company[] _companies = [new Company { Id = 1, Name = "Alpha", Stores = [.. stores] }];
+
+        public int ExecuteCount { get; private set; }
+        public int DistinctCountAttempts { get; private set; }
+        public int GroupByFallbackAttempts { get; private set; }
+
+        public Expression SourceExpressionFor<T>()
+            => typeof(T) == typeof(Store)
+                ? stores.AsQueryable().Expression
+                : _companies.AsQueryable().Expression;
+
+        public IQueryable CreateQuery(Expression expression)
+        {
+            var elementType = expression.Type.GetGenericArguments()[0];
+            return (IQueryable)Activator.CreateInstance(typeof(ObservingQueryable<>).MakeGenericType(elementType), this, expression)!;
+        }
+
+        public IQueryable<TElement> CreateQuery<TElement>(Expression expression)
+            => new ObservingQueryable<TElement>(this, expression);
+
+        public object? Execute(Expression expression) => stores.AsQueryable().Provider.Execute(expression);
+        public TResult Execute<TResult>(Expression expression) => stores.AsQueryable().Provider.Execute<TResult>(expression);
+
+        public TResult ExecuteAsync<TResult>(Expression expression, CancellationToken cancellationToken = default)
+        {
+            ExecuteCount++;
+            if (expression is MethodCallExpression { Method.Name: "Count", Arguments: [MethodCallExpression inner, ..] })
+            {
+                if (inner.Method.Name == "Distinct")
+                {
+                    DistinctCountAttempts++;
+                    throw new InvalidOperationException(errorMessage);
+                }
+
+                if (inner.Method.Name == "GroupBy")
+                {
+                    GroupByFallbackAttempts++;
+                    return (TResult)(object)Task.FromResult(fallbackResult);
+                }
+            }
+
+            return (TResult)(object)Task.FromResult(stores.Length);
+        }
+
+        public IEnumerator<TElement> ExecuteEnumerable<TElement>(Expression expression)
+            => stores.AsQueryable().Provider.CreateQuery<TElement>(expression).GetEnumerator();
+
+        public IAsyncEnumerator<TElement> CreateEnumerator<TElement>(Expression expression)
+            => new SyncAsyncEnumerator<TElement>(stores.AsQueryable().Provider.CreateQuery<TElement>(expression).ToList());
+    }
+
+    private sealed class ObservingQueryable<T>(ObservingDistinctCountQueryProvider provider, Expression expression)
+        : IOrderedQueryable<T>, IAsyncEnumerable<T>
+    {
+        public Type ElementType => typeof(T);
+        public Expression Expression => expression;
+        public IQueryProvider Provider => provider;
+        public IEnumerator<T> GetEnumerator() => provider.ExecuteEnumerable<T>(expression);
+        IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+        public IAsyncEnumerator<T> GetAsyncEnumerator(CancellationToken cancellationToken = default) => provider.CreateEnumerator<T>(expression);
+    }
+
+    private sealed class SyncAsyncEnumerator<T>(List<T> items) : IAsyncEnumerator<T>
+    {
+        private int _index = -1;
+        public T Current => items[_index];
+        public ValueTask<bool> MoveNextAsync() => ValueTask.FromResult(++_index < items.Count);
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 }

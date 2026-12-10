@@ -50,3 +50,4 @@ leading-thenby-consistency-efcore	replace	leading-thenby-consistency/efcore	-	HE
 core-api-polish-and-guards-efcore	replace	core-api-polish-and-guards/efcore	-	HEAD
 efcore-repo-hardening-efcore	replace	efcore-repo-hardening/efcore	-	HEAD
 named-subclass-fastpath-aot-efcore	replace	named-subclass-fastpath-aot/efcore	-	HEAD
+efcore-configureawait-net10-fallback-efcore	replace	efcore-configureawait-net10-fallback/efcore	-	HEAD

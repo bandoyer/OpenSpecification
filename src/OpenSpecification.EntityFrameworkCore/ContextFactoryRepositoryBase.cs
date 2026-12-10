@@ -59,8 +59,11 @@ public abstract class ContextFactoryRepositoryBase<
     /// <inheritdoc/>
     public virtual async Task<TEntity?> GetByIdAsync<TId>(TId id, CancellationToken cancellationToken = default) where TId : notnull
     {
-        await using var dbContext = await DbContextFactory.CreateDbContextAsync(cancellationToken);
-        return await dbContext.Set<TEntity>().FindAsync(new object[] { id }, cancellationToken: cancellationToken);
+        var dbContext = await DbContextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        await using (dbContext.ConfigureAwait(false))
+        {
+            return await dbContext.Set<TEntity>().FindAsync(new object[] { id }, cancellationToken: cancellationToken).ConfigureAwait(false);
+        }
     }
 
     /// <inheritdoc/>
@@ -68,8 +71,11 @@ public abstract class ContextFactoryRepositoryBase<
     {
         ArgumentNullException.ThrowIfNull(specification);
         PostProcessingGuard.EnsureNotSet(specification, nameof(FirstOrDefaultAsync));
-        await using var dbContext = await DbContextFactory.CreateDbContextAsync(cancellationToken);
-        return await ApplySpecification(specification, dbContext).FirstOrDefaultAsync(cancellationToken);
+        var dbContext = await DbContextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        await using (dbContext.ConfigureAwait(false))
+        {
+            return await ApplySpecification(specification, dbContext).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+        }
     }
 
     /// <inheritdoc/>
@@ -77,8 +83,11 @@ public abstract class ContextFactoryRepositoryBase<
     {
         ArgumentNullException.ThrowIfNull(specification);
         PostProcessingGuard.EnsureNotSet(specification, nameof(FirstOrDefaultAsync));
-        await using var dbContext = await DbContextFactory.CreateDbContextAsync(cancellationToken);
-        return await ApplySpecification(specification, dbContext).FirstOrDefaultAsync(cancellationToken);
+        var dbContext = await DbContextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        await using (dbContext.ConfigureAwait(false))
+        {
+            return await ApplySpecification(specification, dbContext).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+        }
     }
 
     /// <inheritdoc/>
@@ -86,8 +95,11 @@ public abstract class ContextFactoryRepositoryBase<
     {
         ArgumentNullException.ThrowIfNull(specification);
         PostProcessingGuard.EnsureNotSet(specification, nameof(SingleOrDefaultAsync));
-        await using var dbContext = await DbContextFactory.CreateDbContextAsync(cancellationToken);
-        return await ApplySpecification(specification, dbContext).SingleOrDefaultAsync(cancellationToken);
+        var dbContext = await DbContextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        await using (dbContext.ConfigureAwait(false))
+        {
+            return await ApplySpecification(specification, dbContext).SingleOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+        }
     }
 
     /// <inheritdoc/>
@@ -96,27 +108,36 @@ public abstract class ContextFactoryRepositoryBase<
     {
         ArgumentNullException.ThrowIfNull(specification);
         PostProcessingGuard.EnsureNotSet(specification, nameof(SingleOrDefaultAsync));
-        await using var dbContext = await DbContextFactory.CreateDbContextAsync(cancellationToken);
-        return await ApplySpecification(specification, dbContext).SingleOrDefaultAsync(cancellationToken);
+        var dbContext = await DbContextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        await using (dbContext.ConfigureAwait(false))
+        {
+            return await ApplySpecification(specification, dbContext).SingleOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+        }
     }
 
     /// <inheritdoc/>
     public virtual async Task<List<TEntity>> ListAsync(CancellationToken cancellationToken = default)
     {
-        await using var dbContext = await DbContextFactory.CreateDbContextAsync(cancellationToken);
-        return await dbContext.Set<TEntity>().ToListAsync(cancellationToken);
+        var dbContext = await DbContextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        await using (dbContext.ConfigureAwait(false))
+        {
+            return await dbContext.Set<TEntity>().ToListAsync(cancellationToken).ConfigureAwait(false);
+        }
     }
 
     /// <inheritdoc/>
     public virtual async Task<List<TEntity>> ListAsync(ISpecification<TEntity> specification, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(specification);
-        await using var dbContext = await DbContextFactory.CreateDbContextAsync(cancellationToken);
-        var queryResult = await ApplySpecification(specification, dbContext).ToListAsync(cancellationToken);
+        var dbContext = await DbContextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        await using (dbContext.ConfigureAwait(false))
+        {
+            var queryResult = await ApplySpecification(specification, dbContext).ToListAsync(cancellationToken).ConfigureAwait(false);
 
-        return specification.PostProcessingAction is null
-            ? queryResult
-            : specification.PostProcessingAction(queryResult).AsList();
+            return specification.PostProcessingAction is null
+                ? queryResult
+                : specification.PostProcessingAction(queryResult).AsList();
+        }
     }
 
     /// <inheritdoc/>
@@ -124,12 +145,15 @@ public abstract class ContextFactoryRepositoryBase<
     {
         ArgumentNullException.ThrowIfNull(specification);
         PostProcessingGuard.EnsureEntityActionNotSet(specification, nameof(ListAsync));
-        await using var dbContext = await DbContextFactory.CreateDbContextAsync(cancellationToken);
-        var queryResult = await ApplySpecification(specification, dbContext).ToListAsync(cancellationToken);
+        var dbContext = await DbContextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        await using (dbContext.ConfigureAwait(false))
+        {
+            var queryResult = await ApplySpecification(specification, dbContext).ToListAsync(cancellationToken).ConfigureAwait(false);
 
-        return specification.PostProcessingAction is null
-            ? queryResult
-            : specification.PostProcessingAction(queryResult).AsList();
+            return specification.PostProcessingAction is null
+                ? queryResult
+                : specification.PostProcessingAction(queryResult).AsList();
+        }
     }
 
     /// <inheritdoc/>
@@ -137,15 +161,21 @@ public abstract class ContextFactoryRepositoryBase<
     {
         ArgumentNullException.ThrowIfNull(specification);
         PostProcessingGuard.EnsureNotSet(specification, nameof(CountAsync));
-        await using var dbContext = await DbContextFactory.CreateDbContextAsync(cancellationToken);
-        return await ApplySpecification(specification, dbContext, SpecificationEvaluationStage.CriteriaOnly).CountAsync(cancellationToken);
+        var dbContext = await DbContextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        await using (dbContext.ConfigureAwait(false))
+        {
+            return await ApplySpecification(specification, dbContext, SpecificationEvaluationStage.CriteriaOnly).CountAsync(cancellationToken).ConfigureAwait(false);
+        }
     }
 
     /// <inheritdoc/>
     public virtual async Task<int> CountAsync(CancellationToken cancellationToken = default)
     {
-        await using var dbContext = await DbContextFactory.CreateDbContextAsync(cancellationToken);
-        return await dbContext.Set<TEntity>().CountAsync(cancellationToken);
+        var dbContext = await DbContextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        await using (dbContext.ConfigureAwait(false))
+        {
+            return await dbContext.Set<TEntity>().CountAsync(cancellationToken).ConfigureAwait(false);
+        }
     }
 
     /// <inheritdoc/>
@@ -153,15 +183,21 @@ public abstract class ContextFactoryRepositoryBase<
     {
         ArgumentNullException.ThrowIfNull(specification);
         PostProcessingGuard.EnsureNotSet(specification, nameof(AnyAsync));
-        await using var dbContext = await DbContextFactory.CreateDbContextAsync(cancellationToken);
-        return await ApplySpecification(specification, dbContext, SpecificationEvaluationStage.CriteriaOnly).AnyAsync(cancellationToken);
+        var dbContext = await DbContextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        await using (dbContext.ConfigureAwait(false))
+        {
+            return await ApplySpecification(specification, dbContext, SpecificationEvaluationStage.CriteriaOnly).AnyAsync(cancellationToken).ConfigureAwait(false);
+        }
     }
 
     /// <inheritdoc/>
     public virtual async Task<bool> AnyAsync(CancellationToken cancellationToken = default)
     {
-        await using var dbContext = await DbContextFactory.CreateDbContextAsync(cancellationToken);
-        return await dbContext.Set<TEntity>().AnyAsync(cancellationToken);
+        var dbContext = await DbContextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        await using (dbContext.ConfigureAwait(false))
+        {
+            return await dbContext.Set<TEntity>().AnyAsync(cancellationToken).ConfigureAwait(false);
+        }
     }
 
     /// <inheritdoc/>
@@ -173,8 +209,11 @@ public abstract class ContextFactoryRepositoryBase<
     {
         ArgumentNullException.ThrowIfNull(specification);
         PostProcessingGuard.EnsureNotSet(specification, nameof(CountAsync));
-        await using var dbContext = await DbContextFactory.CreateDbContextAsync(cancellationToken);
-        return await PagedQuery.CountAsync(ApplySpecification(specification, dbContext, SpecificationEvaluationStage.CriteriaOnly), specification, cancellationToken);
+        var dbContext = await DbContextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        await using (dbContext.ConfigureAwait(false))
+        {
+            return await PagedQuery.CountAsync(ApplySpecification(specification, dbContext, SpecificationEvaluationStage.CriteriaOnly), specification, cancellationToken).ConfigureAwait(false);
+        }
     }
 
     /// <inheritdoc/>
@@ -186,8 +225,11 @@ public abstract class ContextFactoryRepositoryBase<
     {
         ArgumentNullException.ThrowIfNull(specification);
         PostProcessingGuard.EnsureNotSet(specification, nameof(AnyAsync));
-        await using var dbContext = await DbContextFactory.CreateDbContextAsync(cancellationToken);
-        return await PagedQuery.AnyAsync(ApplySpecification(specification, dbContext, SpecificationEvaluationStage.CriteriaOnly), specification, cancellationToken);
+        var dbContext = await DbContextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        await using (dbContext.ConfigureAwait(false))
+        {
+            return await PagedQuery.AnyAsync(ApplySpecification(specification, dbContext, SpecificationEvaluationStage.CriteriaOnly), specification, cancellationToken).ConfigureAwait(false);
+        }
     }
 
     /// <summary>
@@ -212,8 +254,11 @@ public abstract class ContextFactoryRepositoryBase<
     public virtual async Task<PagedResult<TEntity>> PagedListAsync(ISpecification<TEntity> specification, IPagingFilter filter, CancellationToken cancellationToken = default)
     {
         specification.EnsurePageable(filter, PaginationSettings, nameof(PagedListAsync));
-        await using var dbContext = await DbContextFactory.CreateDbContextAsync(cancellationToken);
-        return await PagedQuery.ToPagedResultAsync(ApplySpecification(specification, dbContext, SpecificationEvaluationStage.CriteriaOnly), ApplySpecification(specification, dbContext), filter, PaginationSettings, cancellationToken);
+        var dbContext = await DbContextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        await using (dbContext.ConfigureAwait(false))
+        {
+            return await PagedQuery.ToPagedResultAsync(ApplySpecification(specification, dbContext, SpecificationEvaluationStage.CriteriaOnly), ApplySpecification(specification, dbContext), filter, PaginationSettings, cancellationToken).ConfigureAwait(false);
+        }
     }
 
     /// <summary>
@@ -242,8 +287,11 @@ public abstract class ContextFactoryRepositoryBase<
     public virtual async Task<PagedResult<TResult>> PagedListAsync<TResult>(ISpecification<TEntity, TResult> specification, IPagingFilter filter, CancellationToken cancellationToken = default)
     {
         specification.EnsurePageable(filter, PaginationSettings, nameof(PagedListAsync));
-        await using var dbContext = await DbContextFactory.CreateDbContextAsync(cancellationToken);
-        return await PagedQuery.ToPagedResultAsync(ApplySpecification(specification, dbContext, SpecificationEvaluationStage.CriteriaOnly), ApplySpecification(specification, dbContext), specification, filter, PaginationSettings, cancellationToken);
+        var dbContext = await DbContextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        await using (dbContext.ConfigureAwait(false))
+        {
+            return await PagedQuery.ToPagedResultAsync(ApplySpecification(specification, dbContext, SpecificationEvaluationStage.CriteriaOnly), ApplySpecification(specification, dbContext), specification, filter, PaginationSettings, cancellationToken).ConfigureAwait(false);
+        }
     }
 
     /// <inheritdoc/>
@@ -269,10 +317,13 @@ public abstract class ContextFactoryRepositoryBase<
     private async IAsyncEnumerable<TResult> AsAsyncEnumerableCore<TResult>(Func<TContext, IQueryable<TResult>> query,
       [EnumeratorCancellation] CancellationToken cancellationToken)
     {
-        await using var dbContext = await DbContextFactory.CreateDbContextAsync(cancellationToken);
-        await foreach (var item in query(dbContext).AsAsyncEnumerable().WithCancellation(cancellationToken))
+        var dbContext = await DbContextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        await using (dbContext.ConfigureAwait(false))
         {
-            yield return item;
+            await foreach (var item in query(dbContext).AsAsyncEnumerable().WithCancellation(cancellationToken).ConfigureAwait(false))
+            {
+                yield return item;
+            }
         }
     }
 
@@ -281,12 +332,15 @@ public abstract class ContextFactoryRepositoryBase<
     {
         ArgumentNullException.ThrowIfNull(entity);
         cancellationToken.ThrowIfCancellationRequested();
-        await using var dbContext = await DbContextFactory.CreateDbContextAsync(cancellationToken);
-        dbContext.Set<TEntity>().Add(entity);
+        var dbContext = await DbContextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        await using (dbContext.ConfigureAwait(false))
+        {
+            dbContext.Set<TEntity>().Add(entity);
 
-        await SaveChangesAsync(dbContext, cancellationToken);
+            await SaveChangesAsync(dbContext, cancellationToken).ConfigureAwait(false);
 
-        return entity;
+            return entity;
+        }
     }
 
     /// <inheritdoc/>
@@ -299,12 +353,15 @@ public abstract class ContextFactoryRepositoryBase<
             return validated;
         }
 
-        await using var dbContext = await DbContextFactory.CreateDbContextAsync(cancellationToken);
-        dbContext.Set<TEntity>().AddRange(validated);
+        var dbContext = await DbContextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        await using (dbContext.ConfigureAwait(false))
+        {
+            dbContext.Set<TEntity>().AddRange(validated);
 
-        await SaveChangesAsync(dbContext, cancellationToken);
+            await SaveChangesAsync(dbContext, cancellationToken).ConfigureAwait(false);
 
-        return validated;
+            return validated;
+        }
     }
 
     /// <summary>
@@ -326,11 +383,14 @@ public abstract class ContextFactoryRepositoryBase<
     {
         ArgumentNullException.ThrowIfNull(entity);
         cancellationToken.ThrowIfCancellationRequested();
-        await using var dbContext = await DbContextFactory.CreateDbContextAsync(cancellationToken);
-        EntityUpdateHelper.StageUpdate(dbContext, entity);
+        var dbContext = await DbContextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        await using (dbContext.ConfigureAwait(false))
+        {
+            EntityUpdateHelper.StageUpdate(dbContext, entity);
 
-        var result = await SaveChangesAsync(dbContext, cancellationToken);
-        return result;
+            var result = await SaveChangesAsync(dbContext, cancellationToken).ConfigureAwait(false);
+            return result;
+        }
     }
 
     /// <summary>
@@ -357,11 +417,14 @@ public abstract class ContextFactoryRepositoryBase<
             return 0;
         }
 
-        await using var dbContext = await DbContextFactory.CreateDbContextAsync(cancellationToken);
-        EntityUpdateHelper.StageUpdateRange(dbContext, validated);
+        var dbContext = await DbContextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        await using (dbContext.ConfigureAwait(false))
+        {
+            EntityUpdateHelper.StageUpdateRange(dbContext, validated);
 
-        var result = await SaveChangesAsync(dbContext, cancellationToken);
-        return result;
+            var result = await SaveChangesAsync(dbContext, cancellationToken).ConfigureAwait(false);
+            return result;
+        }
     }
 
     /// <inheritdoc/>
@@ -369,11 +432,14 @@ public abstract class ContextFactoryRepositoryBase<
     {
         ArgumentNullException.ThrowIfNull(entity);
         cancellationToken.ThrowIfCancellationRequested();
-        await using var dbContext = await DbContextFactory.CreateDbContextAsync(cancellationToken);
-        dbContext.Set<TEntity>().Remove(entity);
+        var dbContext = await DbContextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        await using (dbContext.ConfigureAwait(false))
+        {
+            dbContext.Set<TEntity>().Remove(entity);
 
-        var result = await SaveChangesAsync(dbContext, cancellationToken);
-        return result;
+            var result = await SaveChangesAsync(dbContext, cancellationToken).ConfigureAwait(false);
+            return result;
+        }
     }
 
     /// <inheritdoc/>
@@ -386,11 +452,14 @@ public abstract class ContextFactoryRepositoryBase<
             return 0;
         }
 
-        await using var dbContext = await DbContextFactory.CreateDbContextAsync(cancellationToken);
-        dbContext.Set<TEntity>().RemoveRange(validated);
+        var dbContext = await DbContextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        await using (dbContext.ConfigureAwait(false))
+        {
+            dbContext.Set<TEntity>().RemoveRange(validated);
 
-        var result = await SaveChangesAsync(dbContext, cancellationToken);
-        return result;
+            var result = await SaveChangesAsync(dbContext, cancellationToken).ConfigureAwait(false);
+            return result;
+        }
     }
 
     /// <inheritdoc/>
@@ -400,12 +469,15 @@ public abstract class ContextFactoryRepositoryBase<
         PostProcessingGuard.EnsureNotSet(specification, nameof(DeleteRangeAsync));
         BulkSpecificationGuard.EnsureEntitySpecification(specification);
         cancellationToken.ThrowIfCancellationRequested();
-        await using var dbContext = await DbContextFactory.CreateDbContextAsync(cancellationToken);
-        var entities = await ApplySpecification(specification, dbContext).AsTracking().ToListAsync(cancellationToken);
-        dbContext.Set<TEntity>().RemoveRange(entities);
+        var dbContext = await DbContextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        await using (dbContext.ConfigureAwait(false))
+        {
+            var entities = await ApplySpecification(specification, dbContext).AsTracking().ToListAsync(cancellationToken).ConfigureAwait(false);
+            dbContext.Set<TEntity>().RemoveRange(entities);
 
-        var result = await SaveChangesAsync(dbContext, cancellationToken);
-        return result;
+            var result = await SaveChangesAsync(dbContext, cancellationToken).ConfigureAwait(false);
+            return result;
+        }
     }
 
     /// <summary>
@@ -431,8 +503,11 @@ public abstract class ContextFactoryRepositoryBase<
         PostProcessingGuard.EnsureNotSet(specification, nameof(ExecuteDeleteAsync));
         BulkSpecificationGuard.EnsureEntitySpecification(specification);
         cancellationToken.ThrowIfCancellationRequested();
-        await using var dbContext = await DbContextFactory.CreateDbContextAsync(cancellationToken);
-        return await ApplySpecification(specification, dbContext).ExecuteDeleteAsync(cancellationToken);
+        var dbContext = await DbContextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        await using (dbContext.ConfigureAwait(false))
+        {
+            return await ApplySpecification(specification, dbContext).ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
+        }
     }
 
     /// <summary>
@@ -463,8 +538,11 @@ public abstract class ContextFactoryRepositoryBase<
         PostProcessingGuard.EnsureNotSet(specification, nameof(ExecuteUpdateAsync));
         BulkSpecificationGuard.EnsureEntitySpecification(specification);
         cancellationToken.ThrowIfCancellationRequested();
-        await using var dbContext = await DbContextFactory.CreateDbContextAsync(cancellationToken);
-        return await ApplySpecification(specification, dbContext).ExecuteUpdateAsync(setPropertyCalls, cancellationToken);
+        var dbContext = await DbContextFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        await using (dbContext.ConfigureAwait(false))
+        {
+            return await ApplySpecification(specification, dbContext).ExecuteUpdateAsync(setPropertyCalls, cancellationToken).ConfigureAwait(false);
+        }
     }
 
     /// <summary>
