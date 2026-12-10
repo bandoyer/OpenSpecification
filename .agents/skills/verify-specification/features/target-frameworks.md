@@ -17,7 +17,7 @@ A developer's project gets the build of each package that matches its framework.
 Preconditions:
 
 - `verify doctor` passes, and nuget.org is reachable.
-- `T` is a tree from `verify tree <commit>`, and `F=$(verify pack "$T" | head -1)` is its feed.
+- `T` is a tree from `verify tree <commit>`, and `F=$(verify pack "$T")` is its feed.
 
 - **Framework builds.** List each package's builds and the dependency groups its nuspec declares:
 

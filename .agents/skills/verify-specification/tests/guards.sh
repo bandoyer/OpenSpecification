@@ -277,7 +277,17 @@ env -u VERIFY_SPECIFICATION_SCRATCH "$VA" cleanup >/dev/null 2>&1 || true
 # and confirm `verify build` ignores the decoy cache, restores the fresh package into the consumer's packages/,
 # emits OSPEC001 transitively, and writes nothing into the decoy folder (retro pick from #186).
 PKG_TREE=$("$V" tree HEAD)
-if "$V" pack "$PKG_TREE" >/dev/null 2>&1; then
+PACK_ERR=$(mktemp /tmp/verify-specification-pack-err.XXXXXX)
+DECOYS+=("$PACK_ERR")
+if PACK_OUT=$(set -o pipefail; "$V" pack "$PKG_TREE" 2>"$PACK_ERR"); then
+    PACK_LINES=$(printf '%s\n' "$PACK_OUT" | wc -l)
+    if [[ $PACK_LINES -eq 1 && $PACK_OUT == "$PKG_TREE/feed" ]] \
+        && grep -q '^OpenSpecification\.[0-9].*\.nupkg$' "$PACK_ERR" \
+        && grep -q '^OpenSpecification\.EntityFrameworkCore\.[0-9].*\.nupkg$' "$PACK_ERR"; then
+        pass "verify pack prints only the feed path on stdout under pipefail and lists packages on stderr"
+    else
+        fail "verify pack stdout/stderr contract: lines=$PACK_LINES stdout='${PACK_OUT//$'\n'/ | }' stderr='$(tr '\n' '|' < "$PACK_ERR")'"
+    fi
     DECOY_NUGET=$(mktemp -d /tmp/verify-specification-nuget-decoy.XXXXXX)
     PKG_SRC=$(mktemp -d /tmp/verify-specification-nuget-src.XXXXXX)
     DECOYS+=("$DECOY_NUGET" "$PKG_SRC")

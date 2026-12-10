@@ -19,9 +19,9 @@ A developer installs the library from NuGet: `OpenSpecification` and `OpenSpecif
 Preconditions:
 
 - `verify doctor` passes, and nuget.org is reachable.
-- `T` is a tree from `verify tree <commit>`, and `F=$(verify pack "$T" | head -1)` is its feed. `verify package-consumer "$T" <template> [<name>]` copies `package-consumer-templates/<template>/` into a consumer, `<name>` defaulting to the template's name.
+- `T` is a tree from `verify tree <commit>`, and `F=$(verify pack "$T")` is its feed. `verify package-consumer "$T" <template> [<name>]` copies `package-consumer-templates/<template>/` into a consumer, `<name>` defaulting to the template's name.
 
-- **Pack.** `verify pack "$T"` prints the feed folder, then one `.nupkg` and one `.snupkg` for each package. To read a package's nuspec and file list:
+- **Pack.** `verify pack "$T"` prints the feed folder on stdout and lists one `.nupkg` and one `.snupkg` for each package on stderr. To read a package's nuspec and file list:
 
   ```bash
   for p in "$F"/*.nupkg; do echo "== $p"; unzip -p "$p" '*.nuspec'; unzip -Z1 "$p"; done

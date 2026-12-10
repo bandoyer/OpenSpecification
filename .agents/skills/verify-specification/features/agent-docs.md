@@ -19,7 +19,7 @@ A coding agent in a project that consumes the packages reads three things withou
 Preconditions:
 
 - `verify doctor` passes, and nuget.org is reachable.
-- `T` is a tree from `verify tree <commit>` at #137 or later, `F=$(verify pack "$T" | head -1)` has made its feed, and `S` is `.agents/skills/verify-specification/agent-docs`.
+- `T` is a tree from `verify tree <commit>` at #137 or later, `F=$(verify pack "$T")` has made its feed, and `S` is `.agents/skills/verify-specification/agent-docs`.
 
 Recipes:
 
