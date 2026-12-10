@@ -3,8 +3,9 @@
 # HEAD and any declared historical baselines, and fails if any */efcore or */inmemory driver folder
 # is missing from the manifest. When SPECIFICATION_TEST_SQL_SERVER is set, any manifest driver whose
 # paths differ from the merge base with --base (default: origin/main, else origin/HEAD, else main)
-# or carry working-tree edits is also executed via `verify run` on net10.0 and net11.0, failing on
-# any non-zero exit. Runs automatically via tests/check.sh.
+# or carry working-tree edits is also executed via `verify run` on net10.0 and net11.0 against both
+# project and packed (--package) consumers (packing HEAD lazily once only when a driver changed),
+# failing on any non-zero exit. Runs automatically via tests/check.sh.
 # Usage: feature-compatibility.sh [--driver <name>] [--base <ref>] [--manifest <file>] [--source-dir <dir>] [--helper <verify>]
 set -uo pipefail
 
@@ -72,6 +73,7 @@ fail() { echo "FAIL: $1"; failed=1; }
 
 declare -A MANIFEST_PATHS=()
 declare -A TREE_CACHE=()
+declare -A PACKED_CACHE=()
 declare -a ROWS=()
 
 while IFS=$'\t' read -r name mode paths packages baselines; do
@@ -113,6 +115,22 @@ ensure_tree() {
     PREPARED_TREE=${TREE_CACHE["$ref"]}
 }
 
+ensure_packed_tree() {
+    local ref=$1 tree out
+    if ! ensure_tree "$ref"; then
+        return 1
+    fi
+    tree=$PREPARED_TREE
+    if [[ -z ${PACKED_CACHE["$ref"]+x} ]]; then
+        if ! out=$("$V" pack "$tree" 2>&1); then
+            PREPARED_TREE=$out
+            return 1
+        fi
+        PACKED_CACHE["$ref"]=1
+    fi
+    PREPARED_TREE=$tree
+}
+
 add_packages() {
     local csproj=$1 packages=$2 spec pkg ver
     [[ $packages == "-" || -z $packages ]] && return 0
@@ -124,23 +142,32 @@ add_packages() {
     done
 }
 
-# Reuse one consumer directory per (ref, mode, packages, framework) to avoid redundant restores.
+# Reuse one consumer directory per (ref, mode, packages, framework, pkg_mode) to avoid redundant restores.
 declare -A CONSUMER_CACHE=()
 declare -A TEMPLATE_SNAPSHOT=()
 PREPARED_CONSUMER=""
 PREPARED_SNAP=""
 
 prepare_consumer() {
-    local ref=$1 mode=$2 packages=$3 fw=${4:-net11.0} key tree c snap safe_name
-    key="${ref}|${mode}|${packages}|${fw}"
+    local ref=$1 mode=$2 packages=$3 fw=${4:-net11.0} pkg_mode=${5:-project} key tree c snap safe_name
+    local -a consumer_args=()
+    key="${ref}|${mode}|${packages}|${fw}|${pkg_mode}"
     if [[ -z ${CONSUMER_CACHE["$key"]+x} ]]; then
-        if ! ensure_tree "$ref"; then
-            PREPARED_CONSUMER=$PREPARED_TREE
-            return 1
+        if [[ $pkg_mode == package ]]; then
+            if ! ensure_packed_tree "$ref"; then
+                PREPARED_CONSUMER=$PREPARED_TREE
+                return 1
+            fi
+            consumer_args+=(--package)
+        else
+            if ! ensure_tree "$ref"; then
+                PREPARED_CONSUMER=$PREPARED_TREE
+                return 1
+            fi
         fi
         tree=$PREPARED_TREE
         safe_name=$(printf '%s' "$key" | tr -c 'A-Za-z0-9._-' '-')
-        if ! c=$("$V" efcore-consumer --framework "$fw" "$tree" "compat-$safe_name" 2>&1); then
+        if ! c=$("$V" efcore-consumer --framework "$fw" "${consumer_args[@]}" "$tree" "compat-$safe_name" 2>&1); then
             PREPARED_CONSUMER=$c
             return 1
         fi
@@ -174,12 +201,12 @@ driver_paths_changed() {
 
 LAST_BUILT_CONSUMER=""
 build_driver() {
-    local label=$1 ref=$2 mode=$3 paths_csv=$4 packages=$5 fw=$6
-    local c snap p src out bad_probes bad_cs_warns diag copy_ok=1
+    local label=$1 ref=$2 mode=$3 paths_csv=$4 packages=$5 fw=$6 pkg_mode=${7:-project}
+    local c snap p src out bad_probes bad_warns diag copy_ok=1
     local -a dpaths=() sources=()
     LAST_BUILT_CONSUMER=""
 
-    if ! prepare_consumer "$ref" "$mode" "$packages" "$fw"; then
+    if ! prepare_consumer "$ref" "$mode" "$packages" "$fw" "$pkg_mode"; then
         fail "$label: consumer setup failed: ${PREPARED_CONSUMER//$'\n'/ | }"
         return 1
     fi
@@ -212,12 +239,12 @@ build_driver() {
 
     if out=$("$V" build "$c" 2>&1); then
         bad_probes=$(grep '^probe ' <<<"$out" | grep -vE '^probe [^ ]+ \([^)]+\): got (.*); an annotated provider gives \1$' || true)
-        bad_cs_warns=$(grep -E '^warning .*: CS[0-9]+' <<<"$out" | grep -v 'Probes\.cs:' || true)
+        bad_warns=$(grep -E '^warning [^ ]+ (CS|OSPEC)[0-9]+ ' <<<"$out" | grep -v 'Probes\.cs:' || true)
         if [[ -n $bad_probes ]]; then
             fail "$label: probe mismatch: $bad_probes"
             return 1
-        elif [[ -n $bad_cs_warns ]]; then
-            fail "$label: unexpected C# warnings: $bad_cs_warns"
+        elif [[ -n $bad_warns ]]; then
+            fail "$label: unexpected C#/analyzer warnings: $bad_warns"
             return 1
         fi
         LAST_BUILT_CONSUMER=$c
@@ -230,11 +257,14 @@ build_driver() {
 }
 
 run_changed_driver() {
-    local name=$1 mode=$2 paths_csv=$3 packages=$4 fw=$5 consumer=${6:-}
+    local name=$1 mode=$2 paths_csv=$3 packages=$4 fw=$5 consumer=${6:-} pkg_mode=${7:-project}
     local run_label="$name on HEAD ($mode, run $fw)" out diag
+    if [[ $pkg_mode == package ]]; then
+        run_label="$name on HEAD ($mode, run $fw --package)"
+    fi
 
     if [[ -z $consumer ]]; then
-        if ! build_driver "$run_label" HEAD "$mode" "$paths_csv" "$packages" "$fw"; then
+        if ! build_driver "$run_label" HEAD "$mode" "$paths_csv" "$packages" "$fw" "$pkg_mode"; then
             return 1
         fi
         consumer=$LAST_BUILT_CONSUMER
@@ -263,12 +293,14 @@ for row in "${ROWS[@]}"; do
         case_label="$name on $ref ($mode)"
         checked=$((checked + 1))
 
-        if build_driver "$case_label" "$ref" "$mode" "$paths" "$packages" net11.0; then
+        if build_driver "$case_label" "$ref" "$mode" "$paths" "$packages" net11.0 project; then
             head_consumer=$LAST_BUILT_CONSUMER
             pass "$case_label"
             if [[ $ref == HEAD && -n ${SPECIFICATION_TEST_SQL_SERVER:-} ]] && driver_paths_changed "$paths"; then
-                run_changed_driver "$name" "$mode" "$paths" "$packages" net10.0 "" || true
-                run_changed_driver "$name" "$mode" "$paths" "$packages" net11.0 "$head_consumer" || true
+                run_changed_driver "$name" "$mode" "$paths" "$packages" net10.0 "" project || true
+                run_changed_driver "$name" "$mode" "$paths" "$packages" net11.0 "$head_consumer" project || true
+                run_changed_driver "$name" "$mode" "$paths" "$packages" net10.0 "" package || true
+                run_changed_driver "$name" "$mode" "$paths" "$packages" net11.0 "" package || true
             fi
         fi
     done
