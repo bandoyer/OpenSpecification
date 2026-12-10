@@ -15,6 +15,8 @@ public class WhereValidator : IValidator
     /// <inheritdoc/>
     public bool IsValid<T>(T entity, ISpecification<T> specification)
     {
+        ArgumentNullException.ThrowIfNull(specification);
+
         if (Specification<T>.TryGetOwnWhereExpressions(specification, out var ownWhere, out var fallbackWhere))
         {
             if (ownWhere.IsEmpty) return true;
@@ -30,7 +32,9 @@ public class WhereValidator : IValidator
             return true;
         }
 
-        foreach (var whereExpr in fallbackWhere!)
+        if (fallbackWhere is null) return true;
+
+        foreach (var whereExpr in fallbackWhere)
         {
             if (whereExpr.FilterFunc(entity) == false) return false;
         }

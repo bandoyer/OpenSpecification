@@ -13,8 +13,8 @@ internal interface IGroupByPlan<T, TResult>
     IQueryable<TResult> Apply(IQueryable<T> criteriaSource, bool isDistinct, OneOrMany<OrderExpressionInfo<TResult>> resultOrderSteps, object specification);
     IEnumerable<TResult> Apply(IEnumerable<T> criteriaSource, bool isDistinct, OneOrMany<OrderExpressionInfo<TResult>> resultOrderSteps, object specification);
     IQueryable<int> ApplyCount(IQueryable<T> criteriaSource);
-    IQueryable<TResult> ApplyGroupProjection(IQueryable<T> criteriaSource);
-    int Count(IEnumerable<T> criteriaSource, bool isDistinct);
+    IQueryable<TResult> ApplyGroupProjection(IQueryable<T> criteriaSource, object specification);
+    int Count(IEnumerable<T> criteriaSource, bool isDistinct, object specification);
     bool Any(IEnumerable<T> criteriaSource);
     IGroupByPlan<T, TResult> Clone();
 }
@@ -203,7 +203,7 @@ internal sealed class GroupingStagePlan<T, TKey, TResult> : IGroupByPlan<T, TRes
 
     public IQueryable<TResult> Apply(IQueryable<T> criteriaSource, bool isDistinct, OneOrMany<OrderExpressionInfo<TResult>> resultOrderSteps, object specification)
     {
-        var resultSelector = _resultSelector ?? throw new SelectorNotFoundException();
+        var resultSelector = _resultSelector ?? throw SpecificationErrors.SelectorNotFound(specification);
         var grouped = ApplyGroupAndHaving(criteriaSource);
 
         if (_orderSteps.SingleOrDefault is { } singleOrder)
@@ -289,7 +289,7 @@ internal sealed class GroupingStagePlan<T, TKey, TResult> : IGroupByPlan<T, TRes
 
     public IEnumerable<TResult> Apply(IEnumerable<T> criteriaSource, bool isDistinct, OneOrMany<OrderExpressionInfo<TResult>> resultOrderSteps, object specification)
     {
-        var resultSelector = _resultSelector ?? throw new SelectorNotFoundException();
+        var resultSelector = _resultSelector ?? throw SpecificationErrors.SelectorNotFound(specification);
         var resultFunc = _compiledResultSelector ??= resultSelector.Compile();
         var grouped = ApplyGroupAndHaving(criteriaSource);
 
@@ -358,13 +358,13 @@ internal sealed class GroupingStagePlan<T, TKey, TResult> : IGroupByPlan<T, TRes
 
     public LambdaExpression? ResultSelectorExpression => _resultSelector;
 
-    public IQueryable<TResult> ApplyGroupProjection(IQueryable<T> criteriaSource)
+    public IQueryable<TResult> ApplyGroupProjection(IQueryable<T> criteriaSource, object specification)
     {
-        var resultSelector = _resultSelector ?? throw new SelectorNotFoundException();
+        var resultSelector = _resultSelector ?? throw SpecificationErrors.SelectorNotFound(specification);
         return ApplyGroupAndHaving(criteriaSource).Select(resultSelector);
     }
 
-    public int Count(IEnumerable<T> criteriaSource, bool isDistinct)
+    public int Count(IEnumerable<T> criteriaSource, bool isDistinct, object specification)
     {
         var grouped = ApplyGroupAndHaving(criteriaSource);
         if (!isDistinct)
@@ -372,7 +372,7 @@ internal sealed class GroupingStagePlan<T, TKey, TResult> : IGroupByPlan<T, TRes
             return grouped.Count();
         }
 
-        var resultSelector = _resultSelector ?? throw new SelectorNotFoundException();
+        var resultSelector = _resultSelector ?? throw SpecificationErrors.SelectorNotFound(specification);
         var resultFunc = _compiledResultSelector ??= resultSelector.Compile();
         return grouped.Select(resultFunc).Distinct().Count();
     }
@@ -447,6 +447,9 @@ internal static class GroupByHelper
 
         if (specification.Skip >= 0 || specification.Take >= 0)
             throw SpecificationErrors.NotSupported(specification, "applies entity Skip or Take before GroupBy", "Remove entity Skip and Take from the specification.");
+
+        if (ResultOrderHelper.HasResultPaging(specification))
+            throw SpecificationErrors.NotSupported(specification, "applies post-projection ResultSkip or ResultTake on a GroupBy specification", "Use group-stage Skip or Take on GroupBy(...).Select(...) instead.");
 
         if (DistinctEvaluator.IsDistinctSpecification(specification) && plan.HasOrdering)
             throw SpecificationErrors.NotSupported(specification, "orders groups before a distinct grouped projection", "Remove group OrderBy from the specification.");

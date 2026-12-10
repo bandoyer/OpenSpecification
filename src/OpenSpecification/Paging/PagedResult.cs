@@ -11,8 +11,12 @@ public sealed class PagedResult<T>
     /// </summary>
     /// <param name="items">The page's items.</param>
     /// <param name="pagination">The page's details.</param>
+    /// <exception cref="ArgumentNullException">If <paramref name="items"/> or <paramref name="pagination"/> is <see langword="null"/>.</exception>
     public PagedResult(List<T> items, Pagination pagination)
     {
+        ArgumentNullException.ThrowIfNull(items);
+        ArgumentNullException.ThrowIfNull(pagination);
+
         Items = items;
         Pagination = pagination;
     }

@@ -989,6 +989,15 @@ public class InMemorySpecificationEvaluatorPagedTests
             q.Distinct();
         });
         FluentActions.Invoking(() => skipZeroDistinctNoSelect.EvaluatePaged(source, filter))
+            .Should().Throw<SelectorNotFoundException>();
+
+        var skipZeroDistinctWithSelect = Specification.For<Customer, int>(q =>
+        {
+            q.Skip(0);
+            q.Distinct();
+            q.Select(c => c.Id);
+        });
+        FluentActions.Invoking(() => skipZeroDistinctWithSelect.EvaluatePaged(source, filter))
             .Should().Throw<NotSupportedException>().WithMessage("*applies entity Skip or Take before a distinct projection*");
 
         var orderSkipZeroResultOrder = Specification.For<Customer, int>(q =>

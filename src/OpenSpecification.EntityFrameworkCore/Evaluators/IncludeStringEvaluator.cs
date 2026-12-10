@@ -34,7 +34,9 @@ public sealed class IncludeStringEvaluator : IEvaluator
             return query;
         }
 
-        foreach (var includeString in fallbackIncludeStrings!)
+        if (fallbackIncludeStrings is null) return query;
+
+        foreach (var includeString in fallbackIncludeStrings)
         {
             query = query.Include(includeString);
         }

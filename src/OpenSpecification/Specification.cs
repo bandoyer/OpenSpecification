@@ -74,12 +74,21 @@ public class Specification<T, TResult> : Specification<T>, ISpecification<T, TRe
 
     internal void CopyResultPagingFrom(Specification<T, TResult> source)
     {
+        if (source.IsExactBuiltInType)
+        {
+            _hasResultSkip = source._hasResultSkip;
+            ResultSkip = source.ResultSkip;
+            _hasResultTake = source._hasResultTake;
+            ResultTake = source.ResultTake;
+            return;
+        }
+
         ISpecification<T, TResult> sourceInterface = source;
         var resultSkip = sourceInterface.ResultSkip;
         var resultTake = sourceInterface.ResultTake;
-        _hasResultSkip = source._hasResultSkip || resultSkip >= 0;
+        _hasResultSkip = resultSkip >= 0;
         ResultSkip = resultSkip;
-        _hasResultTake = source._hasResultTake || resultTake >= 0;
+        _hasResultTake = resultTake >= 0;
         ResultTake = resultTake;
     }
 
@@ -134,20 +143,28 @@ public class Specification<T, TResult> : Specification<T>, ISpecification<T, TRe
 
     internal override void DescribeProjection(SpecificationDescription description)
     {
-        if (GroupByPlan is { } plan)
-        {
-            plan.Describe(description);
-            return;
-        }
-
         if (IsExactBuiltInType)
         {
+            if (GroupByPlan is { } exactPlan)
+            {
+                exactPlan.Describe(description);
+            }
+
             description.Flag("Select", Selector is not null);
             description.Flag("SelectMany", SelectorMany is not null);
             return;
         }
 
         ISpecification<T, TResult> iface = this;
+        if (GroupByPlan is { } plan)
+        {
+            plan.Describe(description);
+        }
+        else
+        {
+            description.Flag("GroupBy", iface.IsGrouped);
+        }
+
         description.Flag("Select", iface.Selector is not null);
         description.Flag("SelectMany", iface.SelectorMany is not null);
     }
@@ -683,17 +700,20 @@ public class Specification<T> : ISpecification<T>
         };
 
     private int ReadItemsCountNonAllocating()
+        => ReadItemsNonAllocating()?.Count ?? 0;
+
+    private Dictionary<string, object>? ReadItemsNonAllocating()
     {
         var flags = SpecificationMemberCache.GetOrAdd(GetType());
         var state = SpecificationMemberCache.ReadState(flags, SpecificationMemberCache.ShiftItems);
         if (state == SpecificationMemberCache.StateOwn)
         {
-            return _items?.Count ?? 0;
+            return _items;
         }
 
         if (state == SpecificationMemberCache.StateReimplemented)
         {
-            return ((ISpecification<T>)this).Items?.Count ?? 0;
+            return ((ISpecification<T>)this).Items;
         }
 
         var previousTarget = SpecificationProbeState.Target;
@@ -714,11 +734,11 @@ public class Specification<T> : ISpecification<T>
         if (ReferenceEquals(probed, SpecificationMemberCache.ItemsProbeSentinel))
         {
             SpecificationMemberCache.SetState(flags, SpecificationMemberCache.ShiftItems, SpecificationMemberCache.StateOwn);
-            return _items?.Count ?? 0;
+            return _items;
         }
 
         SpecificationMemberCache.SetState(flags, SpecificationMemberCache.ShiftItems, SpecificationMemberCache.StateReimplemented);
-        return probed?.Count ?? 0;
+        return probed;
     }
 
     private static int CountThenIncludes(OneOrMany<IncludeExpressionInfo<T>> includeExpressions)
@@ -782,13 +802,13 @@ public class Specification<T> : ISpecification<T>
     /// </summary>
     /// <param name="key">The key of the item to look up.</param>
     /// <param name="value">When this method returns <see langword="true"/>, the value associated with <paramref name="key"/>; otherwise <see langword="null"/>.</param>
-    /// <returns><see langword="true"/> if <see cref="Items"/> contains an entry with the specified key; otherwise <see langword="false"/>.</returns>
+    /// <returns><see langword="true"/> if <see cref="Items"/> contains a non-null entry with the specified key; otherwise <see langword="false"/>.</returns>
     /// <exception cref="ArgumentNullException">Thrown when <paramref name="key"/> is <see langword="null"/>.</exception>
     public bool TryGetItem(string key, [NotNullWhen(true)] out object? value)
     {
         ArgumentNullException.ThrowIfNull(key);
 
-        if (_items is { } items && items.TryGetValue(key, out var found))
+        if (_items is { } items && items.TryGetValue(key, out var found) && found is not null)
         {
             value = found;
             return true;
@@ -1295,24 +1315,167 @@ public class Specification<T> : ISpecification<T>
 
     private static void CopyState(Specification<T> source, Specification<T> target)
     {
-        target.PostProcessingAction = source.PostProcessingAction;
-        target._hasTake = source._hasTake;
-        target._hasSkip = source._hasSkip;
-        target.Take = source.Take;
-        target.Skip = source.Skip;
-        target.IgnoreAutoIncludes = source.IgnoreAutoIncludes;
-        target.IgnoreQueryFilters = source.IgnoreQueryFilters;
-        target.AsSplitQuery = source.AsSplitQuery;
-        target.AsNoTracking = source.AsNoTracking;
-        target.AsTracking = source.AsTracking;
-        target.AsNoTrackingWithIdentityResolution = source.AsNoTrackingWithIdentityResolution;
-        target.IsDistinct = source.IsDistinct;
-        target._whereExpressions = source._whereExpressions.Clone();
-        target._searchExpressions = source._searchExpressions.Clone();
-        target._orderExpressions = source._orderExpressions.Clone();
-        target._includeExpressions = source._includeExpressions.Clone();
-        target._includeStrings = source._includeStrings.Clone();
-        target._queryMetadata = source._queryMetadata switch
+        if (source.IsExactBuiltInType)
+        {
+            target.PostProcessingAction = source.PostProcessingAction;
+            target._hasTake = source._hasTake;
+            target._hasSkip = source._hasSkip;
+            target.Take = source.Take;
+            target.Skip = source.Skip;
+            target.IgnoreAutoIncludes = source.IgnoreAutoIncludes;
+            target.IgnoreQueryFilters = source.IgnoreQueryFilters;
+            target.AsSplitQuery = source.AsSplitQuery;
+            target.AsNoTracking = source.AsNoTracking;
+            target.AsTracking = source.AsTracking;
+            target.AsNoTrackingWithIdentityResolution = source.AsNoTrackingWithIdentityResolution;
+            target.IsDistinct = source.IsDistinct;
+            target._whereExpressions = source._whereExpressions.Clone();
+            target._searchExpressions = source._searchExpressions.Clone();
+            target._orderExpressions = source._orderExpressions.Clone();
+            target._includeExpressions = source._includeExpressions.Clone();
+            target._includeStrings = source._includeStrings.Clone();
+            target._queryMetadata = CloneQueryMetadata(source._queryMetadata);
+            if (source._items is not null)
+            {
+                target._items = new Dictionary<string, object>(source._items);
+            }
+            return;
+        }
+
+        ISpecification<T> sourceInterface = source;
+        target.PostProcessingAction = sourceInterface.PostProcessingAction;
+        var take = sourceInterface.Take;
+        var skip = sourceInterface.Skip;
+        target._hasTake = take >= 0;
+        target._hasSkip = skip >= 0;
+        target.Take = take;
+        target.Skip = skip;
+        target.IgnoreAutoIncludes = sourceInterface.IgnoreAutoIncludes;
+        target.IgnoreQueryFilters = sourceInterface.IgnoreQueryFilters;
+        target.AsSplitQuery = sourceInterface.AsSplitQuery;
+        target.AsNoTracking = sourceInterface.AsNoTracking;
+        target.AsTracking = sourceInterface.AsTracking;
+        target.AsNoTrackingWithIdentityResolution = sourceInterface.AsNoTrackingWithIdentityResolution;
+        target.IsDistinct = sourceInterface.IsDistinct;
+
+        if (TryGetOwnWhereExpressions(source, out var ownWhere, out var fallbackWhere))
+        {
+            target._whereExpressions = ownWhere.Clone();
+        }
+        else if (fallbackWhere is not null)
+        {
+            foreach (var item in fallbackWhere)
+            {
+                target._whereExpressions.Add(item);
+            }
+        }
+
+        if (TryGetOwnSearchExpressions(source, out var ownSearch, out var fallbackSearch))
+        {
+            target._searchExpressions = ownSearch.Clone();
+        }
+        else if (fallbackSearch is not null)
+        {
+            foreach (var item in fallbackSearch)
+            {
+                target.Add(item);
+            }
+        }
+
+        if (TryGetOwnOrderExpressions(source, out var ownOrders, out var fallbackOrders))
+        {
+            target._orderExpressions = ownOrders.Clone();
+        }
+        else if (fallbackOrders is not null)
+        {
+            foreach (var item in fallbackOrders)
+            {
+                target._orderExpressions.Add(item);
+            }
+        }
+
+        if (TryGetOwnIncludeExpressions(source, out var ownIncludes, out var fallbackIncludes))
+        {
+            target._includeExpressions = ownIncludes.Clone();
+        }
+        else if (fallbackIncludes is not null)
+        {
+            foreach (var item in fallbackIncludes)
+            {
+                target._includeExpressions.Add(item);
+            }
+        }
+
+        if (TryGetOwnIncludeStrings(source, out var ownIncludeStrings, out var fallbackIncludeStrings))
+        {
+            target._includeStrings = ownIncludeStrings.Clone();
+        }
+        else if (fallbackIncludeStrings is not null)
+        {
+            foreach (var item in fallbackIncludeStrings)
+            {
+                target._includeStrings.Add(item);
+            }
+        }
+
+        var ownTagsOk = TryGetOwnQueryTags(source, out var ownTags, out var fallbackTags);
+        var ownIgnoredOk = TryGetOwnIgnoredQueryFilters(source, out var ownIgnored, out var fallbackIgnored);
+        if (ownTagsOk && ownIgnoredOk)
+        {
+            target._queryMetadata = CloneQueryMetadata(source._queryMetadata);
+        }
+        else
+        {
+            if (ownTagsOk)
+            {
+                if (!ownTags.IsEmpty)
+                {
+                    target._queryMetadata = ownTags.Clone().RawValue;
+                }
+            }
+            else if (fallbackTags is not null)
+            {
+                foreach (var tag in fallbackTags)
+                {
+                    target.AddQueryTag(tag);
+                }
+            }
+
+            if (ownIgnoredOk)
+            {
+                if (!ownIgnored.IsEmpty)
+                {
+                    if (ownIgnored.HasSingleItem)
+                    {
+                        target.AddIgnoredQueryFilter(ownIgnored.Single);
+                    }
+                    else
+                    {
+                        foreach (var filter in ownIgnored.List)
+                        {
+                            target.AddIgnoredQueryFilter(filter);
+                        }
+                    }
+                }
+            }
+            else if (fallbackIgnored is not null)
+            {
+                foreach (var filter in fallbackIgnored)
+                {
+                    target.AddIgnoredQueryFilter(filter);
+                }
+            }
+        }
+
+        var sourceItems = source.ReadItemsNonAllocating();
+        if (sourceItems is not null)
+        {
+            target._items = new Dictionary<string, object>(sourceItems);
+        }
+    }
+
+    private static object? CloneQueryMetadata(object? queryMetadata)
+        => queryMetadata switch
         {
             null => null,
             QueryMetadata metadata => new QueryMetadata
@@ -1322,11 +1485,6 @@ public class Specification<T> : ISpecification<T>
             },
             var raw => OneOrMany<string>.FromRaw(raw).Clone().RawValue,
         };
-        if (source._items is not null)
-        {
-            target._items = new Dictionary<string, object>(source._items);
-        }
-    }
 
     private sealed class QueryMetadata
     {

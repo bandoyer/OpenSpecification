@@ -35,7 +35,9 @@ public class QueryTagEvaluator : IEvaluator
             return query;
         }
 
-        foreach (var tag in fallbackTags!)
+        if (fallbackTags is null) return query;
+
+        foreach (var tag in fallbackTags)
         {
             query = query.TagWith(tag);
         }

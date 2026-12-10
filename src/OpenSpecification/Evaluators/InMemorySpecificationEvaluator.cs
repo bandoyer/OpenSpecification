@@ -35,13 +35,24 @@ public class InMemorySpecificationEvaluator : IInMemorySpecificationEvaluator
     }
 
     /// <summary>
-    /// Initializes a new instance of the <see cref="InMemorySpecificationEvaluator"/> class  with the specified
+    /// Initializes a new instance of the <see cref="InMemorySpecificationEvaluator"/> class with the specified
     /// collection of in-memory evaluators.
     /// </summary>
     /// <param name="evaluators">A collection of <see cref="IInMemoryEvaluator"/> instances used to evaluate specifications.</param>
+    /// <exception cref="ArgumentNullException">If <paramref name="evaluators"/> is <see langword="null"/> or contains a <see langword="null"/> element.</exception>
     public InMemorySpecificationEvaluator(IEnumerable<IInMemoryEvaluator> evaluators)
     {
-        Evaluators = evaluators.ToList();
+        ArgumentNullException.ThrowIfNull(evaluators);
+        var list = evaluators.ToList();
+        for (var i = 0; i < list.Count; i++)
+        {
+            if (list[i] is null)
+            {
+                throw new ArgumentNullException(nameof(evaluators), "The evaluators collection cannot contain null elements.");
+            }
+        }
+
+        Evaluators = list;
     }
 
     /// <inheritdoc/>
@@ -291,7 +302,7 @@ public class InMemorySpecificationEvaluator : IInMemorySpecificationEvaluator
         if (GroupByHelper.GetPlan(specification) is { } groupByPlan)
         {
             GroupByHelper.Validate(specification, groupByPlan);
-            return groupByPlan.Count(criteria, isDistinct);
+            return groupByPlan.Count(criteria, isDistinct, specification);
         }
 
         ValidateProjection(specification);

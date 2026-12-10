@@ -504,22 +504,49 @@ public class InMemorySpecificationEvaluatorTests
     public void Evaluate_AndEvaluatePaged_TolerateNullCollectionsOnCustomProjectedSpec()
     {
         List<Customer> customers = [new(1, "A", "Last"), new(2, "B", "Last")];
-        var custom = Substitute.For<ISpecification<Customer, string>>();
-        custom.Selector.Returns(c => c.FirstName);
-        custom.Skip.Returns(-1);
-        custom.Take.Returns(-1);
-        custom.ResultSkip.Returns(-1);
-        custom.ResultTake.Returns(-1);
-        custom.WhereExpressions.Returns((IEnumerable<WhereExpressionInfo<Customer>>)null!);
-        custom.SearchCriterias.Returns((IEnumerable<SearchExpressionInfo<Customer>>)null!);
-        custom.OrderExpressions.Returns((IEnumerable<OrderExpressionInfo<Customer>>)null!);
-        custom.ResultOrderExpressions.Returns((IEnumerable<OrderExpressionInfo<string>>)null!);
+        var custom = new CustomNullCollectionsProjectedSpec();
 
         _evaluator.Evaluate(customers, custom).Should().Equal("A", "B");
         _evaluator.EvaluatePaged(customers, custom, new OpenSpecification.Paging.PagingFilter { Page = 1, PageSize = 10 }).Items.Should().Equal("A", "B");
         ResultOrderHelper.HasOrdering(custom).Should().BeFalse();
         ResultOrderHelper.HasEntityOrdering(custom).Should().BeFalse();
         ResultOrderHelper.GetSteps(custom).IsEmpty.Should().BeTrue();
+    }
+
+    private sealed class CustomNullCollectionsProjectedSpec : ISpecification<Customer, string>
+    {
+        public Expression<Func<Customer, string>>? Selector => c => c.FirstName;
+        public Expression<Func<Customer, IEnumerable<string>>>? SelectorMany => null;
+        public Func<IEnumerable<string>, IEnumerable<string>>? PostProcessingAction => null;
+        Func<IEnumerable<Customer>, IEnumerable<Customer>>? ISpecification<Customer>.PostProcessingAction => null;
+        public IEnumerable<OrderExpressionInfo<string>> ResultOrderExpressions => null!;
+        public int ResultSkip => -1;
+        public int ResultTake => -1;
+        public bool IsGrouped => false;
+        public Dictionary<string, object> Items => null!;
+        public IEnumerable<WhereExpressionInfo<Customer>> WhereExpressions => null!;
+        public IEnumerable<OrderExpressionInfo<Customer>> OrderExpressions => null!;
+        public IEnumerable<IncludeExpressionInfo<Customer>> IncludeExpressions => null!;
+        public IEnumerable<string> IncludeStrings => null!;
+        public IEnumerable<SearchExpressionInfo<Customer>> SearchCriterias => null!;
+        public int Take => -1;
+        public int Skip => -1;
+        public IEnumerable<string> QueryTags => null!;
+        public bool AsTracking => false;
+        public bool AsNoTracking => false;
+        public bool AsSplitQuery => false;
+        public bool AsNoTrackingWithIdentityResolution => false;
+        public bool IgnoreQueryFilters => false;
+        public bool IgnoreAutoIncludes => false;
+        public IEnumerable<string> IgnoredQueryFilters => null!;
+        public bool IsDistinct => false;
+        public IEnumerable<string> Evaluate(IEnumerable<Customer> entities) => [];
+        IEnumerable<Customer> ISpecification<Customer>.Evaluate(IEnumerable<Customer> entities) => entities;
+        public bool IsSatisfiedBy(Customer entity) => true;
+        public OpenSpecification.Paging.PagedResult<string> EvaluatePaged(IEnumerable<Customer> entities, OpenSpecification.Paging.IPagingFilter filter) => throw new NotImplementedException();
+        public OpenSpecification.Paging.PagedResult<string> EvaluatePaged(IEnumerable<Customer> entities, OpenSpecification.Paging.IPagingFilter filter, OpenSpecification.Paging.PaginationSettings settings) => throw new NotImplementedException();
+        OpenSpecification.Paging.PagedResult<Customer> ISpecification<Customer>.EvaluatePaged(IEnumerable<Customer> entities, OpenSpecification.Paging.IPagingFilter filter) => throw new NotImplementedException();
+        OpenSpecification.Paging.PagedResult<Customer> ISpecification<Customer>.EvaluatePaged(IEnumerable<Customer> entities, OpenSpecification.Paging.IPagingFilter filter, OpenSpecification.Paging.PaginationSettings settings) => throw new NotImplementedException();
     }
 
     private sealed class StageRecordingMemoryEvaluator(string name, Func<SpecificationEvaluationStage, bool> predicate, List<string> calls) : IInMemoryEvaluator
