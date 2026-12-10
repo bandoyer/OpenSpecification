@@ -197,6 +197,37 @@ public class SearchValidatorTests
         _validator.IsValid(gamma, clearBuilder).Should().BeTrue();
     }
 
+    [Fact]
+    public void ThrowsArgumentNullException_GivenNullSpecification()
+    {
+        var customer = new Customer(1, "FirstName1", "LastName1");
+
+        FluentActions.Invoking(() => _validator.IsValid(customer, null!))
+            .Should().Throw<ArgumentNullException>().WithParameterName("specification");
+    }
+
+    [Theory]
+    [InlineData("[abc")]
+    [InlineData("[]")]
+    [InlineData("[")]
+    public void InvalidSearchPattern_ThrowsUpfront_OnNullPropertyAndShortCircuitedOrOrAnd(string invalidPattern)
+    {
+        var customer = new Customer(1, "FirstName1", null);
+
+        var single = new Specification<Customer>();
+        single.Query.Search(x => x.LastName, invalidPattern);
+
+        var shortCircuitOr = new Specification<Customer>();
+        shortCircuitOr.Query.Search(x => x.FirstName, "%First%", 1).Search(x => x.LastName, invalidPattern, 1);
+
+        var shortCircuitAnd = new Specification<Customer>();
+        shortCircuitAnd.Query.Search(x => x.FirstName, "%NoMatch%", 1).Search(x => x.LastName, invalidPattern, 2);
+
+        FluentActions.Invoking(() => _validator.IsValid(customer, single)).Should().Throw<InvalidSearchPatternException>();
+        FluentActions.Invoking(() => _validator.IsValid(customer, shortCircuitOr)).Should().Throw<InvalidSearchPatternException>();
+        FluentActions.Invoking(() => _validator.IsValid(customer, shortCircuitAnd)).Should().Throw<InvalidSearchPatternException>();
+    }
+
     private sealed class ReimplSearchEmptyBuilderSpec : Specification<Customer>, ISpecification<Customer>
     {
         IEnumerable<SearchExpressionInfo<Customer>> ISpecification<Customer>.SearchCriterias =>

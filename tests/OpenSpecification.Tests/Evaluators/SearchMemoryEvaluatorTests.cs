@@ -185,6 +185,29 @@ public class SearchMemoryEvaluatorTests
         _evaluator.Evaluate(input, new ReimplSearchClearBuilderSpec()).Should().Equal(input);
     }
 
+    [Theory]
+    [InlineData("[abc")]
+    [InlineData("[]")]
+    [InlineData("[")]
+    public void InvalidSearchPattern_ThrowsUpfront_OnEmptyNullPropertyAndShortCircuitedOr(string invalidPattern)
+    {
+        var single = new Specification<Customer>();
+        single.Query.Search(x => x.LastName, invalidPattern);
+
+        var shortCircuitOr = new Specification<Customer>();
+        shortCircuitOr.Query.Search(x => x.FirstName, "%axxa%", 1).Search(x => x.LastName, invalidPattern, 1);
+
+        var shortCircuitAnd = new Specification<Customer>();
+        shortCircuitAnd.Query.Search(x => x.FirstName, "%nomatch%", 1).Search(x => x.LastName, invalidPattern, 2);
+
+        List<Customer> nullLastName = [new(1, "axxa", null)];
+
+        FluentActions.Invoking(() => _evaluator.Evaluate([], single).ToList()).Should().Throw<InvalidSearchPatternException>();
+        FluentActions.Invoking(() => _evaluator.Evaluate(nullLastName, single).ToList()).Should().Throw<InvalidSearchPatternException>();
+        FluentActions.Invoking(() => _evaluator.Evaluate(nullLastName, shortCircuitOr).ToList()).Should().Throw<InvalidSearchPatternException>();
+        FluentActions.Invoking(() => _evaluator.Evaluate(nullLastName, shortCircuitAnd).ToList()).Should().Throw<InvalidSearchPatternException>();
+    }
+
     private sealed class ReimplSearchEmptyBuilderSpec : Specification<Customer>, ISpecification<Customer>
     {
         IEnumerable<SearchExpressionInfo<Customer>> ISpecification<Customer>.SearchCriterias =>

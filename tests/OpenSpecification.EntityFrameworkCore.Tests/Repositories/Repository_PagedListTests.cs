@@ -372,6 +372,83 @@ public class Repository_PagedListTests(TestFactory factory) : IntegrationTest(fa
         sql.Commands.Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task PagedListAsync_MissingOrConcurrentSelectorWithSkipTakeDistinct_ThrowsSelectorExceptionFirst_WithZeroSql()
+    {
+        var (context, sql) = CreateInterceptedContext();
+        await using var _ = context;
+        var repo = new Repository<Company>(context);
+        var filter = new PagingFilter { Page = 1, PageSize = 10 };
+
+        var missingSkip = new Specification<Company, string?>();
+        missingSkip.Query.Skip(1);
+        var missingSkipDistinct = new Specification<Company, string?>();
+        missingSkipDistinct.Query.Skip(1).Distinct();
+        var missingSkipZeroDistinct = new Specification<Company, string?>();
+        missingSkipZeroDistinct.Query.Skip(0).Distinct();
+        var concurrentTake = new Specification<Company, string?>();
+        concurrentTake.Query.Select(c => c.Name);
+        concurrentTake.Query.SelectMany(c => c.Stores.Select(s => s.Name));
+        concurrentTake.Query.Take(1);
+
+        await repo.Invoking(r => r.PagedListAsync(missingSkip, filter)).Should().ThrowAsync<SelectorNotFoundException>();
+        await repo.Invoking(r => r.PagedListAsync(missingSkipDistinct, filter)).Should().ThrowAsync<SelectorNotFoundException>();
+        await context.Companies.Invoking(s => s.ToPagedListAsync(missingSkipZeroDistinct, filter)).Should().ThrowAsync<SelectorNotFoundException>();
+        await repo.Invoking(r => r.PagedListAsync(concurrentTake, filter)).Should().ThrowAsync<ConcurrentSelectorsException>();
+        sql.Commands.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ListAsync_AndPagedListAsync_SucceedOnSqlServer_GivenNullCollectionCustomSpec()
+    {
+        await SeedRangeAsync([new Country { Name = "Alpha", No = 1 }, new Country { Name = "Beta", No = 2 }]);
+        var repo = new Repository<Country>(DbContext);
+        var spec = new CustomNullCollectionsCountrySpec();
+
+        var list = await repo.ListAsync(spec);
+        var paged = await repo.PagedListAsync(spec, new PagingFilter { Page = 1, PageSize = 10 });
+
+        list.Should().BeEquivalentTo(["Alpha", "Beta"]);
+        paged.Items.Should().BeEquivalentTo(["Alpha", "Beta"]);
+        paged.Pagination.TotalItems.Should().Be(2);
+    }
+
+    private sealed class CustomNullCollectionsCountrySpec : ISpecification<Country, string?>
+    {
+        public System.Linq.Expressions.Expression<Func<Country, string?>>? Selector => c => c.Name;
+        public System.Linq.Expressions.Expression<Func<Country, IEnumerable<string?>>>? SelectorMany => null;
+        public Func<IEnumerable<string?>, IEnumerable<string?>>? PostProcessingAction => null;
+        Func<IEnumerable<Country>, IEnumerable<Country>>? ISpecification<Country>.PostProcessingAction => null;
+        public IEnumerable<OrderExpressionInfo<string?>> ResultOrderExpressions => null!;
+        public int ResultSkip => -1;
+        public int ResultTake => -1;
+        public bool IsGrouped => false;
+        public Dictionary<string, object> Items => null!;
+        public IEnumerable<WhereExpressionInfo<Country>> WhereExpressions => null!;
+        public IEnumerable<OrderExpressionInfo<Country>> OrderExpressions => null!;
+        public IEnumerable<IncludeExpressionInfo<Country>> IncludeExpressions => null!;
+        public IEnumerable<string> IncludeStrings => null!;
+        public IEnumerable<SearchExpressionInfo<Country>> SearchCriterias => null!;
+        public int Take => -1;
+        public int Skip => -1;
+        public IEnumerable<string> QueryTags => null!;
+        public bool AsTracking => false;
+        public bool AsNoTracking => false;
+        public bool AsSplitQuery => false;
+        public bool AsNoTrackingWithIdentityResolution => false;
+        public bool IgnoreQueryFilters => false;
+        public bool IgnoreAutoIncludes => false;
+        public IEnumerable<string> IgnoredQueryFilters => null!;
+        public bool IsDistinct => false;
+        public IEnumerable<string?> Evaluate(IEnumerable<Country> entities) => [];
+        IEnumerable<Country> ISpecification<Country>.Evaluate(IEnumerable<Country> entities) => entities;
+        public bool IsSatisfiedBy(Country entity) => true;
+        public PagedResult<string?> EvaluatePaged(IEnumerable<Country> entities, IPagingFilter filter) => throw new NotImplementedException();
+        public PagedResult<string?> EvaluatePaged(IEnumerable<Country> entities, IPagingFilter filter, PaginationSettings settings) => throw new NotImplementedException();
+        PagedResult<Country> ISpecification<Country>.EvaluatePaged(IEnumerable<Country> entities, IPagingFilter filter) => throw new NotImplementedException();
+        PagedResult<Country> ISpecification<Country>.EvaluatePaged(IEnumerable<Country> entities, IPagingFilter filter, PaginationSettings settings) => throw new NotImplementedException();
+    }
+
     private (TestDbContext Context, SqlCaptureInterceptor Sql) CreateInterceptedContext()
     {
         var sql = new SqlCaptureInterceptor();

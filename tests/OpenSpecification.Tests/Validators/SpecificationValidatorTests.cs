@@ -104,6 +104,19 @@ public class SpecificationValidatorTests
         result[3].Should().BeOfType<WhereValidator>();
     }
 
+    [Fact]
+    public void ConstructorAndIsValid_ThrowArgumentNullException_WithAccurateParameterNames()
+    {
+        var customer = new Customer(1, "FirstName1", "LastName1");
+
+        FluentActions.Invoking(() => new SpecificationValidator(null!))
+            .Should().Throw<ArgumentNullException>().WithParameterName("validators");
+        FluentActions.Invoking(() => new SpecificationValidator([WhereValidator.Instance, null!]))
+            .Should().Throw<ArgumentNullException>().WithParameterName("validators");
+        FluentActions.Invoking(() => _validatorDefault.IsValid(customer, null!))
+            .Should().Throw<ArgumentNullException>().WithParameterName("specification");
+    }
+
     private class SpecificationValidatorDerived : SpecificationValidator
     {
         public SpecificationValidatorDerived()

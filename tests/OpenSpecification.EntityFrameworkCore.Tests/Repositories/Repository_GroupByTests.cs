@@ -868,6 +868,43 @@ public class Repository_GroupByTests(TestFactory factory) : IntegrationTest(fact
         await FluentActions.Awaiting(() => countryRepo.ListAsync(preSkip)).Should().ThrowAsync<NotSupportedException>();
     }
 
+    [Fact]
+    public async Task GroupBy_WithResultSkipOrResultTake_ThrowsNotSupportedException_AcrossAllEfCorePaths()
+    {
+        await SeedCountriesAsync();
+        var repo = new Repository<Country>(DbContext);
+        var filter = new PagingFilter { Page = 1, PageSize = 10 };
+
+        var takeZeroSpec = new GroupedCountryWithResultTakeZeroSpec();
+        var skipZeroCustomOrderSpec = new GroupedCountryWithResultSkipZeroCustomOrderSpec();
+
+        await FluentActions.Awaiting(() => repo.ListAsync(takeZeroSpec))
+            .Should().ThrowAsync<NotSupportedException>().WithMessage("*GroupedCountryWithResultTakeZeroSpec*");
+        await FluentActions.Awaiting(() => repo.CountAsync(takeZeroSpec))
+            .Should().ThrowAsync<NotSupportedException>().WithMessage("*GroupedCountryWithResultTakeZeroSpec*");
+        await FluentActions.Awaiting(() => repo.AnyAsync(takeZeroSpec))
+            .Should().ThrowAsync<NotSupportedException>().WithMessage("*GroupedCountryWithResultTakeZeroSpec*");
+        await FluentActions.Awaiting(() => repo.PagedListAsync(takeZeroSpec, filter))
+            .Should().ThrowAsync<NotSupportedException>().WithMessage("*GroupedCountryWithResultTakeZeroSpec*");
+        await FluentActions.Awaiting(() => repo.PagedListAsync(skipZeroCustomOrderSpec, filter))
+            .Should().ThrowAsync<NotSupportedException>().WithMessage("*GroupedCountryWithResultSkipZeroCustomOrderSpec*");
+        await FluentActions.Awaiting(() => DbContext.Countries.ToPagedListAsync(skipZeroCustomOrderSpec, filter))
+            .Should().ThrowAsync<NotSupportedException>().WithMessage("*GroupedCountryWithResultSkipZeroCustomOrderSpec*");
+    }
+
+    private sealed class GroupedCountryWithResultTakeZeroSpec : Specification<Country, string?>, ISpecification<Country, string?>
+    {
+        public GroupedCountryWithResultTakeZeroSpec() => Query.GroupBy(c => c.Name).Select(g => g.Key);
+        int ISpecification<Country, string?>.ResultTake => 0;
+    }
+
+    private sealed class GroupedCountryWithResultSkipZeroCustomOrderSpec : Specification<Country, string?>, ISpecification<Country, string?>
+    {
+        public GroupedCountryWithResultSkipZeroCustomOrderSpec() => Query.GroupBy(c => c.Name).Select(g => g.Key);
+        int ISpecification<Country, string?>.ResultSkip => 0;
+        IEnumerable<OrderExpressionInfo<string?>> ISpecification<Country, string?>.ResultOrderExpressions => [];
+    }
+
     private async Task<(int Alpha, int Beta)> SeedStoresForHavingAndOrderingAsync()
     {
         var country = new Country { Name = "US", No = 1 };

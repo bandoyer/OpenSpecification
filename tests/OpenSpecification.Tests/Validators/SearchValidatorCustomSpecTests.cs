@@ -193,4 +193,28 @@ public class SearchValidatorCustomSpecTests
 
         result.Should().BeFalse();
     }
+
+    [Fact]
+    public void ReturnsTrue_GivenNullSearchCriterias()
+    {
+        var customer = new Customer(1, "FirstName1", "LastName1");
+        var spec = Substitute.For<ISpecification<Customer>>();
+        spec.SearchCriterias.Returns((IEnumerable<SearchExpressionInfo<Customer>>)null!);
+
+        _validator.IsValid(customer, spec).Should().BeTrue();
+    }
+
+    [Fact]
+    public void ThrowsInvalidSearchPatternExceptionUpfront_GivenShortCircuitedCustomSpec()
+    {
+        var customer = new Customer(1, "FirstName1", null);
+        var spec = Substitute.For<ISpecification<Customer>>();
+        spec.SearchCriterias.Returns(
+        [
+            new SearchExpressionInfo<Customer>(x => x.FirstName, "%NoMatch%", 1),
+            new SearchExpressionInfo<Customer>(x => x.LastName, "[abc", 2),
+        ]);
+
+        FluentActions.Invoking(() => _validator.IsValid(customer, spec)).Should().Throw<InvalidSearchPatternException>();
+    }
 }

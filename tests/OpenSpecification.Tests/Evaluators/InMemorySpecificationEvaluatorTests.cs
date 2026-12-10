@@ -491,6 +491,37 @@ public class InMemorySpecificationEvaluatorTests
         calls.Should().Equal("all", "full");
     }
 
+    [Fact]
+    public void Constructor_ThrowsArgumentNullException_GivenNullEvaluatorsOrNullElement()
+    {
+        FluentActions.Invoking(() => new InMemorySpecificationEvaluator(null!))
+            .Should().Throw<ArgumentNullException>().WithParameterName("evaluators");
+        FluentActions.Invoking(() => new InMemorySpecificationEvaluator([WhereEvaluator.Instance, null!]))
+            .Should().Throw<ArgumentNullException>().WithParameterName("evaluators");
+    }
+
+    [Fact]
+    public void Evaluate_AndEvaluatePaged_TolerateNullCollectionsOnCustomProjectedSpec()
+    {
+        List<Customer> customers = [new(1, "A", "Last"), new(2, "B", "Last")];
+        var custom = Substitute.For<ISpecification<Customer, string>>();
+        custom.Selector.Returns(c => c.FirstName);
+        custom.Skip.Returns(-1);
+        custom.Take.Returns(-1);
+        custom.ResultSkip.Returns(-1);
+        custom.ResultTake.Returns(-1);
+        custom.WhereExpressions.Returns((IEnumerable<WhereExpressionInfo<Customer>>)null!);
+        custom.SearchCriterias.Returns((IEnumerable<SearchExpressionInfo<Customer>>)null!);
+        custom.OrderExpressions.Returns((IEnumerable<OrderExpressionInfo<Customer>>)null!);
+        custom.ResultOrderExpressions.Returns((IEnumerable<OrderExpressionInfo<string>>)null!);
+
+        _evaluator.Evaluate(customers, custom).Should().Equal("A", "B");
+        _evaluator.EvaluatePaged(customers, custom, new OpenSpecification.Paging.PagingFilter { Page = 1, PageSize = 10 }).Items.Should().Equal("A", "B");
+        ResultOrderHelper.HasOrdering(custom).Should().BeFalse();
+        ResultOrderHelper.HasEntityOrdering(custom).Should().BeFalse();
+        ResultOrderHelper.GetSteps(custom).IsEmpty.Should().BeTrue();
+    }
+
     private sealed class StageRecordingMemoryEvaluator(string name, Func<SpecificationEvaluationStage, bool> predicate, List<string> calls) : IInMemoryEvaluator
     {
         public bool AppliesTo(SpecificationEvaluationStage stage) => predicate(stage);

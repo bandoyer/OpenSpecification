@@ -488,4 +488,45 @@ public class ActionableExceptionMessagesTests
         FluentActions.Invoking(() => BulkSpecificationGuard.EnsureEntitySpecification<Customer>(new NoSelector())).Should().Throw<NotSupportedException>()
             .WithMessage("Specification 'NoSelector' is a projection specification (ISpecification<T, TResult>), which bulk operations don't support. Use an entity specification (ISpecification<T>) instead.");
     }
+
+    private sealed class GroupedNoResultSelector : Specification<Customer, string>
+    {
+        public GroupedNoResultSelector() => Query.GroupBy(c => c.City);
+    }
+
+    [Fact]
+    public void GroupByPlan_DefensiveSelectorNotFound_NamesTheSpecification()
+    {
+        var spec = new GroupedNoResultSelector();
+        var plan = spec.GroupByPlan!;
+        var expected = $"Specification 'GroupedNoResultSelector' has no selector transform defined. {SelectorFix}";
+
+        FluentActions.Invoking(() => plan.Apply(_customers.AsQueryable(), false, default, spec))
+            .Should().Throw<SelectorNotFoundException>().WithMessage(expected);
+        FluentActions.Invoking(() => plan.Apply(_customers, false, default, spec))
+            .Should().Throw<SelectorNotFoundException>().WithMessage(expected);
+
+        var applyGroupProj = plan.GetType().GetMethod("ApplyGroupProjection")!;
+        var countMethod = plan.GetType().GetMethod("Count")!;
+        object?[] projArgs = applyGroupProj.GetParameters().Length == 2
+            ? [_customers.AsQueryable(), spec]
+            : [_customers.AsQueryable()];
+        object?[] countArgs = countMethod.GetParameters().Length == 3
+            ? [_customers, true, spec]
+            : [_customers, true];
+
+        Action invokeProj = () =>
+        {
+            try { applyGroupProj.Invoke(plan, projArgs); }
+            catch (System.Reflection.TargetInvocationException tie) { throw tie.InnerException!; }
+        };
+        Action invokeCount = () =>
+        {
+            try { countMethod.Invoke(plan, countArgs); }
+            catch (System.Reflection.TargetInvocationException tie) { throw tie.InnerException!; }
+        };
+
+        invokeProj.Should().Throw<SelectorNotFoundException>().WithMessage(expected);
+        invokeCount.Should().Throw<SelectorNotFoundException>().WithMessage(expected);
+    }
 }

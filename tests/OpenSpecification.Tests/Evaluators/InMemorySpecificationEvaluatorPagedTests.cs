@@ -433,7 +433,14 @@ public class InMemorySpecificationEvaluatorPagedTests
         var groupedWithInterfaceResultTakeZero = new GroupedWithExplicitResultTakeZeroSpec();
         var unenumeratedSource = new SinglePassEnumerable<Customer>([new(1, "A", "xy", "G1")]);
         FluentActions.Invoking(() => groupedWithInterfaceResultTakeZero.EvaluatePaged(unenumeratedSource, filter))
-            .Should().Throw<ArgumentException>().WithParameterName("specification");
+            .Should().Throw<NotSupportedException>()
+            .WithMessage("*GroupedWithExplicitResultTakeZeroSpec*");
+        unenumeratedSource.EnumerationCount.Should().Be(0);
+
+        var groupedWithInterfaceResultSkipZeroCustomOrder = new GroupedWithExplicitResultSkipZeroCustomOrderSpec();
+        FluentActions.Invoking(() => groupedWithInterfaceResultSkipZeroCustomOrder.EvaluatePaged(unenumeratedSource, filter))
+            .Should().Throw<NotSupportedException>()
+            .WithMessage("*GroupedWithExplicitResultSkipZeroCustomOrderSpec*");
         unenumeratedSource.EnumerationCount.Should().Be(0);
     }
 
@@ -441,6 +448,44 @@ public class InMemorySpecificationEvaluatorPagedTests
     {
         public GroupedWithExplicitResultTakeZeroSpec() => Query.GroupBy(x => x.Group).Select(g => g.Key);
         int ISpecification<Customer, string>.ResultTake => 0;
+    }
+
+    private sealed class GroupedWithExplicitResultSkipZeroCustomOrderSpec : Specification<Customer, string>, ISpecification<Customer, string>
+    {
+        public GroupedWithExplicitResultSkipZeroCustomOrderSpec() => Query.GroupBy(x => x.Group).Select(g => g.Key);
+        int ISpecification<Customer, string>.ResultSkip => 0;
+        IEnumerable<OrderExpressionInfo<string>> ISpecification<Customer, string>.ResultOrderExpressions => [];
+    }
+
+    [Fact]
+    public void EvaluatePaged_MissingOrConcurrentSelectorWithSkipTakeDistinct_ThrowsSelectorExceptionFirst()
+    {
+        var filter = new PagingFilter { Page = 1, PageSize = 10 };
+        var source = new SinglePassEnumerable<Customer>([new(1, "A", "xy", "G1")]);
+
+        var missingWithSkip = new Specification<Customer, string>();
+        missingWithSkip.Query.Skip(1);
+
+        var missingWithTake = new Specification<Customer, string>();
+        missingWithTake.Query.Take(1);
+
+        var missingWithSkipDistinct = new Specification<Customer, string>();
+        missingWithSkipDistinct.Query.Skip(1).Distinct();
+
+        var missingWithSkipZeroDistinct = new Specification<Customer, string>();
+        missingWithSkipZeroDistinct.Query.Skip(0).Distinct();
+
+        var concurrentWithTake = new Specification<CustomerWithMails, string>();
+        concurrentWithTake.Query.Select(x => x.FirstName);
+        concurrentWithTake.Query.SelectMany(x => x.Emails);
+        concurrentWithTake.Query.Take(1);
+
+        FluentActions.Invoking(() => missingWithSkip.EvaluatePaged(source, filter)).Should().Throw<SelectorNotFoundException>();
+        FluentActions.Invoking(() => missingWithTake.EvaluatePaged(source, filter)).Should().Throw<SelectorNotFoundException>();
+        FluentActions.Invoking(() => missingWithSkipDistinct.EvaluatePaged(source, filter)).Should().Throw<SelectorNotFoundException>();
+        FluentActions.Invoking(() => missingWithSkipZeroDistinct.EvaluatePaged(source, filter)).Should().Throw<SelectorNotFoundException>();
+        FluentActions.Invoking(() => concurrentWithTake.EvaluatePaged([], filter)).Should().Throw<ConcurrentSelectorsException>();
+        source.EnumerationCount.Should().Be(0);
     }
 
     [Fact]

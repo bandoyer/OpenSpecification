@@ -294,6 +294,24 @@ public class OrderEvaluatorTests
             .Should().Throw<DuplicateOrderChainException>();
     }
 
+    [Fact]
+    public void NullOrderExpressions_OnCustomOrReimplementedSpec_ReturnsSourceUnchanged()
+    {
+        List<Customer> input = [new(2, "b"), new(1, "a")];
+
+        var custom = Substitute.For<ISpecification<Customer>>();
+        custom.OrderExpressions.Returns((IEnumerable<OrderExpressionInfo<Customer>>)null!);
+
+        _evaluator.Evaluate(input, custom).Should().Equal(input);
+        _evaluator.GetQuery(input.AsQueryable(), custom).Should().Equal(input);
+        Assert(new ReimplNullOrderSpec(), input, input);
+    }
+
+    private sealed class ReimplNullOrderSpec : Specification<Customer>, ISpecification<Customer>
+    {
+        IEnumerable<OrderExpressionInfo<Customer>> ISpecification<Customer>.OrderExpressions => null!;
+    }
+
     private sealed class ReimplOrderEmptyBuilderSpec(params OrderTypeEnum[] steps) : Specification<Customer>, ISpecification<Customer>
     {
         IEnumerable<OrderExpressionInfo<Customer>> ISpecification<Customer>.OrderExpressions =>

@@ -288,6 +288,17 @@ public class SpecificationTests
     }
 
     [Fact]
+    public void TryGetItem_ReturnsFalseWithNullOut_WhenStoredValueIsNull()
+    {
+        var spec = new Specification<Customer>();
+        spec.Items["nullValue"] = null!;
+
+        spec.HasItems.Should().BeTrue();
+        spec.TryGetItem("nullValue", out var value).Should().BeFalse();
+        value.Should().BeNull();
+    }
+
+    [Fact]
     public void TryGetItem_ThrowsArgumentNullException_GivenNullKey()
     {
         var empty = new Specification<Customer>();
