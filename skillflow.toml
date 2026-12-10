@@ -19,6 +19,7 @@ sources = [
   "Released baselines: v10.3.0 (final 10.x / EF6 baseline, frozen on release/10.x), v11.0.0 (#125-#137), and v12.0.0 (#166, #168, #171, #172, #175, #176, #178-#187)",
   "Dan's v12.x direction (2026-12-09): main targets net10.0;net11.0 only (EF Core 10 & 11) with IsTrimmable/IsAotCompatible on OpenSpecification and IsTrimmable on OpenSpecification.EntityFrameworkCore. The v12.1.0 wave (#214-#221) is strictly non-breaking against v12.0.0 (verified via EnablePackageValidation + PackageValidationBaselineVersion=12.0.0 once #220 lands).",
   "Dan's aim (2026-10-30, extended 2026-12-09): a maintained fork that professionals can rely on, modernized for .NET 10/11, EF Core, NativeAOT, and AI coding agents",
+  "GLOSSARY.md and docs/adr/ (ubiquitous domain vocabulary, settled architecture decisions, and explicit non-goals)",
   "CONTRIBUTING.md, AGENTS.md, and .skillflow/lessons.md",
 ]
 merge = "Verify passed at a commit skillflow check still holds to the PR head, no Act on finding is open in review.md, the suite passed from a fresh clone of the head merged with the default branch as it is now (artifacts/pr-suite.txt), GitHub says the PR can merge, and the diff matches the sources."
