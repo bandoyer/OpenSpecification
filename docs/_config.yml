@@ -6,8 +6,9 @@ aux_links:
   "OpenSpecification on GitHub":
     - "//github.com/bandoyer/OpenSpecification"
 
-# The agent docs are for coding agents working in the repo, not for package users.
+# Agent docs and ADRs are for contributors and coding agents working in the repo, not for package users.
 exclude:
+  - adr
   - agents
   - Gemfile
   - Gemfile.lock
