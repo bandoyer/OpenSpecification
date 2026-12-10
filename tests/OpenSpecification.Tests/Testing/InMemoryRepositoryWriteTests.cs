@@ -868,6 +868,111 @@ public class InMemoryRepositoryWriteTests
         (await largeRepo.CountAsync()).Should().Be(10_000);
     }
 
+    [Fact]
+    public async Task SpecDelete_PreservesVirtualDispatch_MidEvalCancellation_DetachedEvaluatorKeyMatch_ReplacedCancelledAdd_AndReadOnlyCollectionSource()
+    {
+        // R3-1: DeleteRangeAsync(ISpecification<T>) dispatches through virtual DeleteRangeAsync(IEnumerable<T>).
+        foreach (var autoSave in new[] { true, false })
+        {
+            var guarded = new GuardedDeleteRangeRepository([NewCity(1, "keep"), NewCity(2, "Oslo"), NewCity(3, "Bergen")])
+            {
+                AutoSaveChanges = autoSave,
+            };
+            var returned = await guarded.DeleteRangeAsync(new Specification<City>());
+            guarded.RangeCalls.Should().Be(1);
+            if (autoSave)
+            {
+                returned.Should().Be(2);
+            }
+            else
+            {
+                returned.Should().Be(0);
+                (await guarded.SaveChangesAsync()).Should().Be(2);
+            }
+
+            (await guarded.ListAsync()).Select(c => c.Name).Should().Equal("keep");
+        }
+
+        // R3-2: Cancellation triggered during predicate evaluation cancels DeleteRangeAsync(spec) and ExecuteDeleteAsync(spec) without mutating.
+        foreach (var autoSave in new[] { true, false })
+        {
+            using var cts = new CancellationTokenSource();
+            var cancelSpec = Specification.For<City>(q => q.Where(c => CancelAndMatch(cts, c)));
+            var repo = new InMemoryRepository<City>([NewCity(1, "Oslo"), NewCity(2, "Bergen")]) { AutoSaveChanges = autoSave };
+            var task = repo.DeleteRangeAsync(cancelSpec, cts.Token);
+            task.Status.Should().Be(TaskStatus.Canceled);
+            await Assert.ThrowsAsync<OperationCanceledException>(() => task);
+            (await repo.SaveChangesAsync()).Should().Be(0);
+            (await repo.ListAsync()).Select(c => c.Name).Should().Equal("Oslo", "Bergen");
+        }
+
+        {
+            using var cts = new CancellationTokenSource();
+            var cancelSpec = Specification.For<City>(q => q.Where(c => CancelAndMatch(cts, c)));
+            var repo = new InMemoryRepository<City>([NewCity(1, "Oslo"), NewCity(2, "Bergen")]);
+            var task = repo.ExecuteDeleteAsync(cancelSpec, cts.Token);
+            task.Status.Should().Be(TaskStatus.Canceled);
+            await Assert.ThrowsAsync<OperationCanceledException>(() => task);
+            (await repo.ListAsync()).Select(c => c.Name).Should().Equal("Oslo", "Bergen");
+        }
+
+        // R3-3: Custom evaluator returning a detached entity copy with matching key still deletes by key.
+        var byKeyRepo = new InMemoryRepository<City>([NewCity(1, "Oslo"), NewCity(2, "Bergen")], evaluator: new DetachedCopyEvaluator());
+        (await byKeyRepo.DeleteRangeAsync(Specification.For<City>(q => q.Take(1)))).Should().Be(1);
+        (await byKeyRepo.ListAsync()).Select(c => c.Name).Should().Equal("Bergen");
+
+        // R3-4: Deleting the original of a key-replaced then cancelled Added entity (Id == 0) faults atomically instead of matching another pending Add.
+        var kept = NewCity(1, "kept");
+        var original = new City { Id = 0, Name = "a", Country = "Norway" };
+        var replacement = new City { Id = 0, Name = "replacement", Country = "Norway" };
+        var other = new City { Id = 0, Name = "b", Country = "Norway" };
+        var cancelAddRepo = new InMemoryRepository<City>([kept]) { AutoSaveChanges = false };
+        await cancelAddRepo.AddAsync(NewCity(2, "unrelated"));
+        await cancelAddRepo.AddAsync(original);
+        await cancelAddRepo.UpdateAsync(replacement);
+        await cancelAddRepo.DeleteAsync(replacement);
+        await cancelAddRepo.AddAsync(other);
+        await cancelAddRepo.DeleteAsync(original);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => cancelAddRepo.SaveChangesAsync());
+        (await cancelAddRepo.ListAsync()).Should().ContainSingle().Which.Should().BeSameAs(kept);
+
+        // Reuse: query source implements ICollection<T> / IList<T> via ReadOnlyCollection<T> (matching v12.0.0).
+        var collectionRepo = new InMemoryRepository<City>([NewCity(1, "Oslo"), NewCity(2, "Bergen")]);
+        var sawCollection = false;
+        var inspectSourceSpec = Specification.For<City>(q => q.PostProcessingAction(items =>
+        {
+            sawCollection = items is ICollection<City> { IsReadOnly: true } && items is IList<City>;
+            return items;
+        }));
+        (await collectionRepo.ListAsync(inspectSourceSpec)).Should().HaveCount(2);
+        sawCollection.Should().BeTrue();
+    }
+
+    private static bool CancelAndMatch(CancellationTokenSource cts, City _)
+    {
+        cts.Cancel();
+        return true;
+    }
+
+    private sealed class GuardedDeleteRangeRepository(IEnumerable<City> seed) : InMemoryRepository<City>(seed)
+    {
+        public int RangeCalls { get; private set; }
+
+        public override Task<int> DeleteRangeAsync(IEnumerable<City> entities, CancellationToken cancellationToken = default)
+        {
+            RangeCalls++;
+            return base.DeleteRangeAsync(entities.Where(c => c.Name != "keep").ToList(), cancellationToken);
+        }
+    }
+
+    private sealed class DetachedCopyEvaluator : InMemorySpecificationEvaluator
+    {
+        public override IEnumerable<T> Evaluate<T>(IEnumerable<T> source, ISpecification<T> specification)
+            => base.Evaluate(source, specification).Select(item => item is City c
+                ? (T)(object)new City { Id = c.Id, Name = c.Name, Country = c.Country }
+                : item);
+    }
+
     public sealed class GenericBox<T>
     {
         public int GenericBoxId { get; set; }
