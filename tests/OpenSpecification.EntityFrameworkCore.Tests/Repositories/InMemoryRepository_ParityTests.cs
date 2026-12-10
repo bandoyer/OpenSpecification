@@ -149,4 +149,213 @@ public class InMemoryRepository_ParityTests(TestFactory factory) : IntegrationTe
         (await memory.ListAsync(distinctProducts)).Should().Equal(await ef.ListAsync(distinctProducts));
         (await memory.CountAsync(distinctProducts)).Should().Be(await ef.CountAsync(distinctProducts));
     }
+
+    private sealed class DeferredCountryRepository(TestDbContext context) : RepositoryBase<Country>(context)
+    {
+        protected override bool AutoSaveChanges => false;
+    }
+
+    private async Task<(DeferredCountryRepository EfDeferred, Repository<Country> EfAuto, InMemoryRepository<Country> MemDeferred, InMemoryRepository<Country> MemAuto)>
+        FreshStagingPairAsync()
+    {
+        await DbContext.Countries.IgnoreQueryFilters().ExecuteDeleteAsync();
+        await SeedRangeAsync([
+            new Country { Name = "oslo", No = 1 },
+            new Country { Name = "bergen", No = 2 },
+            new Country { Name = "tirana", No = 3 },
+        ]);
+        DbContext.ChangeTracker.Clear();
+        var memRows1 = await DbContext.Countries.AsNoTracking().OrderBy(c => c.Id).ToListAsync();
+        var memRows2 = memRows1.Select(c => new Country { Id = c.Id, Name = c.Name, No = c.No }).ToList();
+        return (
+            new DeferredCountryRepository(DbContext),
+            new Repository<Country>(DbContext),
+            new InMemoryRepository<Country>(memRows1) { AutoSaveChanges = false },
+            new InMemoryRepository<Country>(memRows2));
+    }
+
+    [Fact]
+    public async Task StagedWriteSequences_MatchEfCoreRepositoryBase()
+    {
+        // Add + Update = 1
+        var (ef, _, mem, _) = await FreshStagingPairAsync();
+        var efNew = new Country { Name = "bodo", No = 10 };
+        var memNew = new Country { Id = 1000, Name = "bodo", No = 10 };
+        await ef.AddAsync(efNew);
+        efNew.Name = "bodo2";
+        await ef.UpdateAsync(efNew);
+        await mem.AddAsync(memNew);
+        memNew.Name = "bodo2";
+        await mem.UpdateAsync(memNew);
+        (await mem.SaveChangesAsync()).Should().Be(await ef.SaveChangesAsync()).And.Be(1);
+        (await mem.ListAsync()).Select(c => c.Name).OrderBy(n => n)
+            .Should().Equal((await DbContext.Countries.AsNoTracking().Select(c => c.Name).ToListAsync()).OrderBy(n => n));
+
+        // Add + Delete = 0
+        (ef, _, mem, _) = await FreshStagingPairAsync();
+        efNew = new Country { Name = "alta", No = 11 };
+        memNew = new Country { Id = 1001, Name = "alta", No = 11 };
+        await ef.AddAsync(efNew);
+        await ef.DeleteAsync(efNew);
+        await mem.AddAsync(memNew);
+        await mem.DeleteAsync(memNew);
+        (await mem.SaveChangesAsync()).Should().Be(await ef.SaveChangesAsync()).And.Be(0);
+
+        // Add + Update + Delete = 0
+        (ef, _, mem, _) = await FreshStagingPairAsync();
+        efNew = new Country { Name = "moss", No = 12 };
+        memNew = new Country { Id = 1002, Name = "moss", No = 12 };
+        await ef.AddAsync(efNew);
+        efNew.Name = "moss2";
+        await ef.UpdateAsync(efNew);
+        await ef.DeleteAsync(efNew);
+        await mem.AddAsync(memNew);
+        memNew.Name = "moss2";
+        await mem.UpdateAsync(memNew);
+        await mem.DeleteAsync(memNew);
+        (await mem.SaveChangesAsync()).Should().Be(await ef.SaveChangesAsync()).And.Be(0);
+
+        // Add + Add (same instance) = 1
+        (ef, _, mem, _) = await FreshStagingPairAsync();
+        efNew = new Country { Name = "narvik", No = 13 };
+        memNew = new Country { Id = 1003, Name = "narvik", No = 13 };
+        await ef.AddAsync(efNew);
+        await ef.AddAsync(efNew);
+        await mem.AddAsync(memNew);
+        await mem.AddAsync(memNew);
+        (await mem.SaveChangesAsync()).Should().Be(await ef.SaveChangesAsync()).And.Be(1);
+
+        // Delete + Delete = 1
+        (ef, _, mem, _) = await FreshStagingPairAsync();
+        var efFirst = (await ef.FirstOrDefaultAsync(Entities(q => q.Where(c => c.Name == "oslo"))))!;
+        var memFirst = (await mem.FirstOrDefaultAsync(Entities(q => q.Where(c => c.Name == "oslo"))))!;
+        await ef.DeleteAsync(efFirst);
+        await ef.DeleteAsync(efFirst);
+        await mem.DeleteAsync(memFirst);
+        await mem.DeleteAsync(memFirst);
+        (await mem.SaveChangesAsync()).Should().Be(await ef.SaveChangesAsync()).And.Be(1);
+
+        // DeleteRangeAsync([e, e]) with AutoSaveChanges = true -> 1
+        var (_, efAuto, _, memAuto) = await FreshStagingPairAsync();
+        efFirst = (await efAuto.FirstOrDefaultAsync(Entities(q => q.Where(c => c.Name == "oslo"))))!;
+        memFirst = (await memAuto.FirstOrDefaultAsync(Entities(q => q.Where(c => c.Name == "oslo"))))!;
+        (await memAuto.DeleteRangeAsync([memFirst, memFirst]))
+            .Should().Be(await efAuto.DeleteRangeAsync([efFirst, efFirst])).And.Be(1);
+
+        // Delete + overlapping DeleteRangeAsync(spec) = 2
+        (ef, _, mem, _) = await FreshStagingPairAsync();
+        efFirst = (await ef.FirstOrDefaultAsync(Entities(q => q.Where(c => c.Name == "oslo"))))!;
+        memFirst = (await mem.FirstOrDefaultAsync(Entities(q => q.Where(c => c.Name == "oslo"))))!;
+        var overlapSpec = Entities(q => q.Where(c => c.No <= 2));
+        await ef.DeleteAsync(efFirst);
+        await ef.DeleteRangeAsync(overlapSpec);
+        await mem.DeleteAsync(memFirst);
+        await mem.DeleteRangeAsync(overlapSpec);
+        (await mem.SaveChangesAsync()).Should().Be(await ef.SaveChangesAsync()).And.Be(2);
+
+        // Update + Update = 1
+        (ef, _, mem, _) = await FreshStagingPairAsync();
+        efFirst = (await ef.FirstOrDefaultAsync(Entities(q => q.Where(c => c.Name == "oslo"))))!;
+        memFirst = (await mem.FirstOrDefaultAsync(Entities(q => q.Where(c => c.Name == "oslo"))))!;
+        efFirst.Name = "oslo-1";
+        await ef.UpdateAsync(efFirst);
+        efFirst.Name = "oslo-2";
+        await ef.UpdateAsync(efFirst);
+        memFirst.Name = "oslo-1";
+        await mem.UpdateAsync(memFirst);
+        memFirst.Name = "oslo-2";
+        await mem.UpdateAsync(memFirst);
+        (await mem.SaveChangesAsync()).Should().Be(await ef.SaveChangesAsync()).And.Be(1);
+
+        // Update + Delete = 1 (deleted)
+        (ef, _, mem, _) = await FreshStagingPairAsync();
+        efFirst = (await ef.FirstOrDefaultAsync(Entities(q => q.Where(c => c.Name == "oslo"))))!;
+        memFirst = (await mem.FirstOrDefaultAsync(Entities(q => q.Where(c => c.Name == "oslo"))))!;
+        efFirst.Name = "oslo-u";
+        await ef.UpdateAsync(efFirst);
+        await ef.DeleteAsync(efFirst);
+        memFirst.Name = "oslo-u";
+        await mem.UpdateAsync(memFirst);
+        await mem.DeleteAsync(memFirst);
+        (await mem.SaveChangesAsync()).Should().Be(await ef.SaveChangesAsync()).And.Be(1);
+        (await mem.CountAsync()).Should().Be(await ef.CountAsync()).And.Be(2);
+
+        // Delete + Update = 1 (stays deleted)
+        (ef, _, mem, _) = await FreshStagingPairAsync();
+        efFirst = (await ef.FirstOrDefaultAsync(Entities(q => q.Where(c => c.Name == "oslo"))))!;
+        memFirst = (await mem.FirstOrDefaultAsync(Entities(q => q.Where(c => c.Name == "oslo"))))!;
+        await ef.DeleteAsync(efFirst);
+        efFirst.Name = "oslo-after-del";
+        await ef.UpdateAsync(efFirst);
+        await mem.DeleteAsync(memFirst);
+        memFirst.Name = "oslo-after-del";
+        await mem.UpdateAsync(memFirst);
+        (await mem.SaveChangesAsync()).Should().Be(await ef.SaveChangesAsync()).And.Be(1);
+        (await mem.CountAsync()).Should().Be(await ef.CountAsync()).And.Be(2);
+    }
+
+    [Fact]
+    public async Task AsAsyncEnumerableCancellation_And_TaskContract_MatchEfCoreRepositoryBase()
+    {
+        var (ef, memory) = await CountriesAsync();
+        var entitySpec = Entities(q => q.OrderBy(c => c.Name));
+        var projSpec = Projection(q => q.Select(c => c.Name!).OrderBy(n => n));
+        var canceled = new System.Threading.CancellationToken(true);
+
+        // Pre-canceled AsAsyncEnumerable throws OperationCanceledException in both
+        await FluentActions.Awaiting(async () =>
+        {
+            await foreach (var _ in ef.AsAsyncEnumerable(entitySpec).WithCancellation(canceled)) { }
+        }).Should().ThrowAsync<OperationCanceledException>();
+        await FluentActions.Awaiting(async () =>
+        {
+            await foreach (var _ in memory.AsAsyncEnumerable(entitySpec).WithCancellation(canceled)) { }
+        }).Should().ThrowAsync<OperationCanceledException>();
+
+        await FluentActions.Awaiting(async () =>
+        {
+            await foreach (var _ in ef.AsAsyncEnumerable(projSpec).WithCancellation(canceled)) { }
+        }).Should().ThrowAsync<OperationCanceledException>();
+        await FluentActions.Awaiting(async () =>
+        {
+            await foreach (var _ in memory.AsAsyncEnumerable(projSpec).WithCancellation(canceled)) { }
+        }).Should().ThrowAsync<OperationCanceledException>();
+
+        // Mid-stream cancellation throws after 1 item in both
+        using var efCts = new System.Threading.CancellationTokenSource();
+        var efSeen = 0;
+        await FluentActions.Awaiting(async () =>
+        {
+            await foreach (var _ in ef.AsAsyncEnumerable(entitySpec).WithCancellation(efCts.Token))
+            {
+                efSeen++;
+                efCts.Cancel();
+            }
+        }).Should().ThrowAsync<OperationCanceledException>();
+
+        using var memCts = new System.Threading.CancellationTokenSource();
+        var memSeen = 0;
+        await FluentActions.Awaiting(async () =>
+        {
+            await foreach (var _ in memory.AsAsyncEnumerable(entitySpec).WithCancellation(memCts.Token))
+            {
+                memSeen++;
+                memCts.Cancel();
+            }
+        }).Should().ThrowAsync<OperationCanceledException>();
+        memSeen.Should().Be(efSeen).And.Be(1);
+
+        // Both return canceled/faulted Tasks without synchronous throws
+        var efCanceledTask = ef.ListAsync(canceled);
+        var memCanceledTask = memory.ListAsync(canceled);
+        memCanceledTask.IsCanceled.Should().Be(efCanceledTask.IsCanceled).And.BeTrue();
+        await FluentActions.Awaiting(() => efCanceledTask).Should().ThrowAsync<OperationCanceledException>();
+        await FluentActions.Awaiting(() => memCanceledTask).Should().ThrowAsync<OperationCanceledException>();
+
+        var efFaultTask = ef.ListAsync((ISpecification<Country>)null!);
+        var memFaultTask = memory.ListAsync((ISpecification<Country>)null!);
+        memFaultTask.IsFaulted.Should().Be(efFaultTask.IsFaulted).And.BeTrue();
+        await FluentActions.Awaiting(() => efFaultTask).Should().ThrowAsync<ArgumentNullException>();
+        await FluentActions.Awaiting(() => memFaultTask).Should().ThrowAsync<ArgumentNullException>();
+    }
 }

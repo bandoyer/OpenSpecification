@@ -1,10 +1,10 @@
-// Self-checking verification driver for #134 (InMemoryRepository<T>):
+// Self-checking verification driver for #134 & #217 (InMemoryRepository<T>):
 // - parity-*: the same specifications through EF Core's RepositoryBase<T> on SQL Server and through
 //   InMemoryRepository<T> seeded with the rows the database holds, printed side by side as `ef=` and `mem=`.
 // - uow-*: AutoSaveChanges = false stages writes until SaveChangesAsync; the default saves at once; ExecuteDeleteAsync
-//   deletes at once either way.
-// - key-*: GetByIdAsync by an Id property, a <TypeName>Id property, a keySelector, and a type with no key.
-// - failure-*: the calls InMemoryRepository<T> refuses, each followed by the unchanged row count.
+//   deletes at once either way; EF Core SQL Server vs InMemoryRepository<T> staging/deduplication/count parity (#217).
+// - key-*: GetByIdAsync by an Id property, a <TypeName>Id property (including generic entities), null keys, a keySelector, and a type with no key.
+// - failure-*: the calls InMemoryRepository<T> refuses, async Task fault/cancel contracts, AsAsyncEnumerable cancellation, and seed ParamName (#217).
 // Names are lower case, so SQL Server's case-insensitive collation and in-memory ordinal comparison order them alike.
 using Microsoft.EntityFrameworkCore;
 using OpenSpecification;
@@ -35,6 +35,8 @@ try
     await SeedAsync();
     await VerifyParityAsync();
     await VerifyUnitOfWorkAsync();
+    await VerifyStagingParityAsync();
+    await VerifyAsyncEnumerableCancellationAndTaskContractsAsync();
     await VerifyKeysAsync();
     await VerifyFailuresAsync();
 }
@@ -205,6 +207,416 @@ async Task VerifyUnitOfWorkAsync()
     Check("uow-execute-delete-at-once", $"deleted {await bulk.ExecuteDeleteAsync(europe)}, count {await bulk.CountAsync()}", "deleted 3, count 4");
 }
 
+async Task VerifyStagingParityAsync()
+{
+    async Task RunStagingCase(
+        string label,
+        Func<DeferredStagingItemRepository, AutoStagingItemRepository, Task<string>> efRun,
+        Func<InMemoryRepository<StagingItem>, InMemoryRepository<StagingItem>, Task<string>> memRun)
+    {
+        await using (var reset = new AtlasContext(options))
+        {
+            await reset.StagingItems.ExecuteDeleteAsync();
+            reset.StagingItems.AddRange(
+                new StagingItem { Id = 1, Name = "one" },
+                new StagingItem { Id = 2, Name = "two" },
+                new StagingItem { Id = 3, Name = "three" });
+            await reset.SaveChangesAsync();
+        }
+
+        string efResult;
+        await using (var db = new AtlasContext(options))
+        {
+            var efDeferred = new DeferredStagingItemRepository(db);
+            var efAuto = new AutoStagingItemRepository(db);
+            var outcome = await efRun(efDeferred, efAuto);
+            await using var verifyDb = new AtlasContext(options);
+            var rows = string.Join(",", await verifyDb.StagingItems.OrderBy(x => x.Id).Select(x => $"{x.Id}:{x.Name}").ToListAsync());
+            efResult = $"{outcome}|[{rows}]";
+        }
+
+        List<StagingItem> memSeed =
+        [
+            new() { Id = 1, Name = "one" },
+            new() { Id = 2, Name = "two" },
+            new() { Id = 3, Name = "three" },
+        ];
+        var memDeferred = new InMemoryRepository<StagingItem>(memSeed) { AutoSaveChanges = false };
+        var memAuto = new InMemoryRepository<StagingItem>(memSeed.Select(x => new StagingItem { Id = x.Id, Name = x.Name }).ToList());
+        var memOutcome = await memRun(memDeferred, memAuto);
+        var activeMem = label.Contains("autosave") ? memAuto : memDeferred;
+        var memRows = string.Join(",", (await activeMem.ListAsync()).OrderBy(x => x.Id).Select(x => $"{x.Id}:{x.Name}"));
+        var memResult = $"{memOutcome}|[{memRows}]";
+
+        Parity(label, efResult, memResult);
+    }
+
+    await RunStagingCase(
+        "parity-uow-add-update",
+        async (deferred, _) =>
+        {
+            var e = new StagingItem { Id = 10, Name = "ten" };
+            await deferred.AddAsync(e);
+            e.Name = "ten-v2";
+            var u = await deferred.UpdateAsync(e);
+            var s = await deferred.SaveChangesAsync();
+            return $"u={u},save={s}";
+        },
+        async (deferred, _) =>
+        {
+            var e = new StagingItem { Id = 10, Name = "ten" };
+            await deferred.AddAsync(e);
+            e.Name = "ten-v2";
+            var u = await deferred.UpdateAsync(e);
+            var s = await deferred.SaveChangesAsync();
+            return $"u={u},save={s}";
+        });
+
+    await RunStagingCase(
+        "parity-uow-add-delete",
+        async (deferred, _) =>
+        {
+            var e = new StagingItem { Id = 10, Name = "ten" };
+            await deferred.AddAsync(e);
+            var d = await deferred.DeleteAsync(e);
+            var s = await deferred.SaveChangesAsync();
+            return $"d={d},save={s}";
+        },
+        async (deferred, _) =>
+        {
+            var e = new StagingItem { Id = 10, Name = "ten" };
+            await deferred.AddAsync(e);
+            var d = await deferred.DeleteAsync(e);
+            var s = await deferred.SaveChangesAsync();
+            return $"d={d},save={s}";
+        });
+
+    await RunStagingCase(
+        "parity-uow-add-update-delete",
+        async (deferred, _) =>
+        {
+            var e = new StagingItem { Id = 10, Name = "ten" };
+            await deferred.AddAsync(e);
+            e.Name = "ten-v2";
+            await deferred.UpdateAsync(e);
+            await deferred.DeleteAsync(e);
+            var s = await deferred.SaveChangesAsync();
+            return $"save={s}";
+        },
+        async (deferred, _) =>
+        {
+            var e = new StagingItem { Id = 10, Name = "ten" };
+            await deferred.AddAsync(e);
+            e.Name = "ten-v2";
+            await deferred.UpdateAsync(e);
+            await deferred.DeleteAsync(e);
+            var s = await deferred.SaveChangesAsync();
+            return $"save={s}";
+        });
+
+    await RunStagingCase(
+        "parity-uow-add-add-same-ref",
+        async (deferred, _) =>
+        {
+            var e = new StagingItem { Id = 10, Name = "ten" };
+            await deferred.AddAsync(e);
+            await deferred.AddAsync(e);
+            var s = await deferred.SaveChangesAsync();
+            return $"save={s}";
+        },
+        async (deferred, _) =>
+        {
+            var e = new StagingItem { Id = 10, Name = "ten" };
+            await deferred.AddAsync(e);
+            await deferred.AddAsync(e);
+            var s = await deferred.SaveChangesAsync();
+            return $"save={s}";
+        });
+
+    await RunStagingCase(
+        "parity-uow-delete-twice",
+        async (deferred, _) =>
+        {
+            var e = (await deferred.GetByIdAsync(1))!;
+            await deferred.DeleteAsync(e);
+            await deferred.DeleteAsync(e);
+            var s = await deferred.SaveChangesAsync();
+            return $"save={s}";
+        },
+        async (deferred, _) =>
+        {
+            var e = (await deferred.GetByIdAsync(1))!;
+            await deferred.DeleteAsync(e);
+            await deferred.DeleteAsync(e);
+            var s = await deferred.SaveChangesAsync();
+            return $"save={s}";
+        });
+
+    await RunStagingCase(
+        "parity-uow-delete-range-dup-autosave",
+        async (_, auto) =>
+        {
+            var e = (await auto.GetByIdAsync(1))!;
+            var s = await auto.DeleteRangeAsync([e, e]);
+            return $"ret={s}";
+        },
+        async (_, auto) =>
+        {
+            var e = (await auto.GetByIdAsync(1))!;
+            var s = await auto.DeleteRangeAsync([e, e]);
+            return $"ret={s}";
+        });
+
+    await RunStagingCase(
+        "parity-uow-delete-overlap-spec",
+        async (deferred, _) =>
+        {
+            var e = (await deferred.GetByIdAsync(1))!;
+            await deferred.DeleteAsync(e);
+            await deferred.DeleteRangeAsync(Specification.For<StagingItem>(q => q.Where(x => x.Id <= 2)));
+            var s = await deferred.SaveChangesAsync();
+            return $"save={s}";
+        },
+        async (deferred, _) =>
+        {
+            var e = (await deferred.GetByIdAsync(1))!;
+            await deferred.DeleteAsync(e);
+            await deferred.DeleteRangeAsync(Specification.For<StagingItem>(q => q.Where(x => x.Id <= 2)));
+            var s = await deferred.SaveChangesAsync();
+            return $"save={s}";
+        });
+
+    await RunStagingCase(
+        "parity-uow-update-twice",
+        async (deferred, _) =>
+        {
+            var e = (await deferred.GetByIdAsync(1))!;
+            e.Name = "one-a";
+            await deferred.UpdateAsync(e);
+            e.Name = "one-b";
+            await deferred.UpdateAsync(e);
+            var s = await deferred.SaveChangesAsync();
+            return $"save={s}";
+        },
+        async (deferred, _) =>
+        {
+            var e = (await deferred.GetByIdAsync(1))!;
+            e.Name = "one-a";
+            await deferred.UpdateAsync(e);
+            e.Name = "one-b";
+            await deferred.UpdateAsync(e);
+            var s = await deferred.SaveChangesAsync();
+            return $"save={s}";
+        });
+
+    await RunStagingCase(
+        "parity-uow-update-delete",
+        async (deferred, _) =>
+        {
+            var e = (await deferred.GetByIdAsync(1))!;
+            e.Name = "one-upd";
+            await deferred.UpdateAsync(e);
+            await deferred.DeleteAsync(e);
+            var s = await deferred.SaveChangesAsync();
+            return $"save={s}";
+        },
+        async (deferred, _) =>
+        {
+            var e = (await deferred.GetByIdAsync(1))!;
+            e.Name = "one-upd";
+            await deferred.UpdateAsync(e);
+            await deferred.DeleteAsync(e);
+            var s = await deferred.SaveChangesAsync();
+            return $"save={s}";
+        });
+
+    await RunStagingCase(
+        "parity-uow-delete-update",
+        async (deferred, _) =>
+        {
+            var e = (await deferred.GetByIdAsync(1))!;
+            await deferred.DeleteAsync(e);
+            e.Name = "one-after-del";
+            await deferred.UpdateAsync(e);
+            var s = await deferred.SaveChangesAsync();
+            return $"save={s}";
+        },
+        async (deferred, _) =>
+        {
+            var e = (await deferred.GetByIdAsync(1))!;
+            await deferred.DeleteAsync(e);
+            e.Name = "one-after-del";
+            await deferred.UpdateAsync(e);
+            var s = await deferred.SaveChangesAsync();
+            return $"save={s}";
+        });
+
+    await RunStagingCase(
+        "parity-uow-add-delete-delete-throws",
+        async (deferred, _) =>
+        {
+            var e = new StagingItem { Id = 10, Name = "ten" };
+            await deferred.AddAsync(e);
+            await deferred.DeleteAsync(e);
+            await deferred.DeleteAsync(e);
+            try { await deferred.SaveChangesAsync(); return "no-throw"; }
+            catch (DbUpdateConcurrencyException) { return "threw"; }
+        },
+        async (deferred, _) =>
+        {
+            var e = new StagingItem { Id = 10, Name = "ten" };
+            await deferred.AddAsync(e);
+            await deferred.DeleteAsync(e);
+            await deferred.DeleteAsync(e);
+            try { await deferred.SaveChangesAsync(); return "no-throw"; }
+            catch (InvalidOperationException) { return "threw"; }
+        });
+
+    await RunStagingCase(
+        "parity-uow-delete-executed-delete-throws",
+        async (deferred, _) =>
+        {
+            var e = (await deferred.GetByIdAsync(1))!;
+            await deferred.DeleteAsync(e);
+            var exDel = await deferred.ExecuteDeleteAsync(Specification.For<StagingItem>(q => q.Where(x => x.Id == 1)));
+            try { await deferred.SaveChangesAsync(); return $"exDel={exDel},no-throw"; }
+            catch (DbUpdateConcurrencyException) { return $"exDel={exDel},threw"; }
+        },
+        async (deferred, _) =>
+        {
+            var e = (await deferred.GetByIdAsync(1))!;
+            await deferred.DeleteAsync(e);
+            var exDel = await deferred.ExecuteDeleteAsync(Specification.For<StagingItem>(q => q.Where(x => x.Id == 1)));
+            try { await deferred.SaveChangesAsync(); return $"exDel={exDel},no-throw"; }
+            catch (InvalidOperationException) { return $"exDel={exDel},threw"; }
+        });
+
+    // Distinct default-Id==0 instances stay distinct in InMemoryRepository<T>.
+    var zeroIdRepo = new InMemoryRepository<StagingItem>() { AutoSaveChanges = false };
+    await zeroIdRepo.AddAsync(new StagingItem { Name = "z1" });
+    await zeroIdRepo.AddAsync(new StagingItem { Name = "z2" });
+    var zeroSaved = await zeroIdRepo.SaveChangesAsync();
+    Check("uow-distinct-default-id-adds", $"save={zeroSaved},count={await zeroIdRepo.CountAsync()}", "save=2,count=2");
+}
+
+async Task VerifyAsyncEnumerableCancellationAndTaskContractsAsync()
+{
+    var (ef, mem, db) = await RepositoriesAsync();
+    await using var _ = db;
+
+    var europe = Specification.For<Country>(q => q.Where(c => c.Continent == "europe").OrderBy(c => c.Name));
+    var names = Specification.For<Country, string>(q => q.Where(c => c.Population > 10).Select(c => c.Name).OrderBy(n => n));
+    var canceled = new CancellationToken(true);
+
+    static async Task<string> StreamOutcome<TItem>(IAsyncEnumerable<TItem> stream, CancellationToken ct, bool cancelAfterFirst)
+    {
+        using var cts = cancelAfterFirst ? new CancellationTokenSource() : null;
+        var token = cancelAfterFirst ? cts!.Token : ct;
+        var count = 0;
+        try
+        {
+            await foreach (var _ in stream.WithCancellation(token))
+            {
+                count++;
+                if (cancelAfterFirst) cts!.Cancel();
+            }
+            return $"completed:{count}";
+        }
+        catch (OperationCanceledException)
+        {
+            return $"canceled:{count}";
+        }
+    }
+
+    Parity("parity-async-enum-entity-precanceled", await StreamOutcome(ef.AsAsyncEnumerable(europe), canceled, false), await StreamOutcome(mem.AsAsyncEnumerable(europe), canceled, false));
+    Parity("parity-async-enum-projected-precanceled", await StreamOutcome(ef.AsAsyncEnumerable(names), canceled, false), await StreamOutcome(mem.AsAsyncEnumerable(names), canceled, false));
+    Parity("parity-async-enum-entity-midstream", await StreamOutcome(ef.AsAsyncEnumerable(europe), default, true), await StreamOutcome(mem.AsAsyncEnumerable(europe), default, true));
+    Parity("parity-async-enum-projected-midstream", await StreamOutcome(ef.AsAsyncEnumerable(names), default, true), await StreamOutcome(mem.AsAsyncEnumerable(names), default, true));
+
+    // Verify 0 predicate evaluations on pre-canceled AsAsyncEnumerable + call-time snapshot isolation.
+    var evals = 0;
+    Func<bool> mark = () => { evals++; return true; };
+    var countingSpec = Specification.For<Country>(q => q.Where(c => mark() && c.Continent == "europe"));
+    var preCanceledRes = await StreamOutcome(mem.AsAsyncEnumerable(countingSpec), canceled, false);
+    Check("async-enum-precanceled-zero-evals", $"{preCanceledRes},evals={evals}", "canceled:0,evals=0");
+
+    var snapshotRepo = new InMemoryRepository<Country>(await mem.ListAsync());
+    var snapshotStream = snapshotRepo.AsAsyncEnumerable(europe);
+    await snapshotRepo.AddAsync(new Country { Id = 999, Name = "late", Continent = "europe", Population = 1 });
+    var snapshotCount = 0;
+    await foreach (var item in snapshotStream) snapshotCount++;
+    Check("async-enum-call-time-snapshot", snapshotCount.ToString(), "3");
+
+    // Verify all 25 Task-returning methods return canceled/faulted Tasks without synchronous throws.
+    static async Task<bool> IsCanceledTaskWithoutSyncThrow(Func<Task> call)
+    {
+        Task t;
+        try { t = call(); }
+        catch { return false; }
+        if (!t.IsCanceled || t.IsFaulted) return false;
+        try { await t; return false; }
+        catch (OperationCanceledException) { return true; }
+    }
+
+    static async Task<bool> IsFaultedTaskWithoutSyncThrow<TEx>(Func<Task> call) where TEx : Exception
+    {
+        Task t;
+        try { t = call(); }
+        catch { return false; }
+        if (!t.IsFaulted) return false;
+        try { await t; return false; }
+        catch (TEx) { return true; }
+        catch { return false; }
+    }
+
+    var filter = new PagingFilter { Page = 1, PageSize = 5 };
+    var first = (await snapshotRepo.ListAsync())[0];
+    var taskRepo = new InMemoryRepository<Country>(await mem.ListAsync());
+    var cancelCalls = new Func<Task>[]
+    {
+        () => taskRepo.GetByIdAsync(first.Id, canceled),
+        () => taskRepo.FirstOrDefaultAsync(europe, canceled),
+        () => taskRepo.FirstOrDefaultAsync(names, canceled),
+        () => taskRepo.SingleOrDefaultAsync(europe, canceled),
+        () => taskRepo.SingleOrDefaultAsync(names, canceled),
+        () => taskRepo.ListAsync(canceled),
+        () => taskRepo.ListAsync(europe, canceled),
+        () => taskRepo.ListAsync(names, canceled),
+        () => taskRepo.CountAsync(canceled),
+        () => taskRepo.CountAsync(europe, canceled),
+        () => taskRepo.CountAsync(names, canceled),
+        () => taskRepo.AnyAsync(canceled),
+        () => taskRepo.AnyAsync(europe, canceled),
+        () => taskRepo.AnyAsync(names, canceled),
+        () => taskRepo.PagedListAsync(europe, filter, canceled),
+        () => taskRepo.PagedListAsync(names, filter, canceled),
+        () => taskRepo.AddAsync(new Country { Id = 500, Name = "x", Continent = "europe" }, canceled),
+        () => taskRepo.AddRangeAsync([new Country { Id = 501, Name = "y", Continent = "europe" }], canceled),
+        () => taskRepo.UpdateAsync(first, canceled),
+        () => taskRepo.UpdateRangeAsync([first], canceled),
+        () => taskRepo.DeleteAsync(first, canceled),
+        () => taskRepo.DeleteRangeAsync([first], canceled),
+        () => taskRepo.DeleteRangeAsync(europe, canceled),
+        () => taskRepo.ExecuteDeleteAsync(europe, canceled),
+        () => taskRepo.SaveChangesAsync(canceled),
+    };
+    var cancelOk = 0;
+    foreach (var call in cancelCalls) if (await IsCanceledTaskWithoutSyncThrow(call)) cancelOk++;
+    Check("task-contract-all-25-canceled", $"{cancelOk}/{cancelCalls.Length}", "25/25");
+
+    var missing = new Country { Id = 9999, Name = "none", Continent = "none" };
+    var faultOk = await IsFaultedTaskWithoutSyncThrow<ArgumentNullException>(() => taskRepo.UpdateAsync(null!))
+        && await IsFaultedTaskWithoutSyncThrow<InvalidOperationException>(() => taskRepo.UpdateAsync(missing))
+        && await IsFaultedTaskWithoutSyncThrow<ArgumentNullException>(() => taskRepo.ListAsync((ISpecification<Country>)null!))
+        && await IsFaultedTaskWithoutSyncThrow<NotSupportedException>(() => taskRepo.ExecuteDeleteAsync(names));
+    Check("task-contract-faulted-no-sync-throw", faultOk.ToString(), "True");
+
+    var whenAllTask = Task.WhenAll(taskRepo.ListAsync(canceled), taskRepo.UpdateAsync(missing));
+    var whenAllCaught = false;
+    try { await whenAllTask; } catch { whenAllCaught = whenAllTask.IsFaulted; }
+    Check("task-contract-whenall", whenAllCaught.ToString(), "True");
+}
+
 async Task VerifyKeysAsync()
 {
     var byId = new InMemoryRepository<Country>([new Country { Id = 7, Name = "peru" }]);
@@ -219,6 +631,40 @@ async Task VerifyKeysAsync()
     var noKeyOutcome = await Outcome(() => noKey.GetByIdAsync("a1"));
     Console.WriteLine($"key-none: {noKeyOutcome}");
     Check("key-none-names-keyselector", noKeyOutcome.StartsWith("InvalidOperationException") && noKeyOutcome.Contains("keySelector") ? $"yes, count {await noKey.CountAsync()}" : noKeyOutcome, "yes, count 1");
+
+    // #217: null-key GetByIdAsync parity with EF Core FindAsync, and generic entity <TypeName>Id lookup.
+    await using (var keyDb = new AtlasContext(options))
+    {
+        await keyDb.StringKeyItems.ExecuteDeleteAsync();
+        await keyDb.Boxes.ExecuteDeleteAsync();
+        keyDb.StringKeyItems.Add(new StringKeyItem { Id = "k1", Name = "real" });
+        keyDb.Boxes.Add(new Box<string> { BoxId = 42, Value = "boxed" });
+        await keyDb.SaveChangesAsync();
+    }
+
+    await using (var keyDb = new AtlasContext(options))
+    {
+        var efStr = new StringKeyItemRepository(keyDb);
+        var memStr = new InMemoryRepository<StringKeyItem>([
+            new StringKeyItem { Id = null!, Name = "null-id" },
+            new StringKeyItem { Id = "k1", Name = "real" },
+        ]);
+        Parity("parity-getbyid-null-key",
+            (await efStr.GetByIdAsync<string>(null!))?.Name ?? "<null>",
+            (await memStr.GetByIdAsync<string>(null!))?.Name ?? "<null>");
+
+        var efBox = new BoxRepository(keyDb);
+        var memBox = new InMemoryRepository<Box<string>>([new Box<string> { BoxId = 42, Value = "boxed" }]);
+        Parity("parity-getbyid-generic-typename-id",
+            (await efBox.GetByIdAsync(42))?.Value ?? "<null>",
+            (await memBox.GetByIdAsync(42))?.Value ?? "<null>");
+    }
+
+    var pairRepo = new InMemoryRepository<Pair<int, string>>([new Pair<int, string> { PairId = "p1", Left = 1, Right = "ok" }]);
+    Check("key-generic-multi-arity", (await pairRepo.GetByIdAsync("p1"))?.Right ?? "<null>", "ok");
+    var keylessGeneric = new InMemoryRepository<KeylessBox<string>>([new KeylessBox<string> { Label = "x" }]);
+    var keylessGenericOutcome = await Outcome(() => keylessGeneric.GetByIdAsync(1));
+    Check("key-generic-keyless-message", (keylessGenericOutcome.Contains("'KeylessBoxId'") && !keylessGenericOutcome.Contains("KeylessBox`1Id")).ToString(), "True");
 }
 
 async Task VerifyFailuresAsync()
@@ -271,6 +717,15 @@ async Task VerifyFailuresAsync()
         var namesSpec = label.Contains("postprocessing") && !label.Contains("projected") ? outcome.Contains(nameof(PostProcessedCountries)) : true;
         Check(label, $"{outcome.Split(':')[0]}, names spec {namesSpec}, count {count}", $"{expected}, names spec True, count 7");
     }
+
+    // #217: null seed element reports ParamName == "seed", while range methods keep "entities".
+    string? seedParamName = null;
+    try { _ = new InMemoryRepository<Country>([rows[0], null!]); }
+    catch (ArgumentNullException ex) { seedParamName = ex.ParamName; }
+    string? rangeParamName = null;
+    try { await repo.AddRangeAsync([rows[0], null!]); }
+    catch (ArgumentNullException ex) { rangeParamName = ex.ParamName; }
+    Check("failure-seed-null-element-paramname", $"seed={seedParamName},range={rangeParamName}", "seed=seed,range=entities");
 }
 
 public sealed class Country
@@ -306,10 +761,54 @@ public sealed class PostProcessedCountries : Specification<Country>
     public PostProcessedCountries() => Query.PostProcessingAction(countries => countries);
 }
 
+public sealed class StagingItem
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = "";
+}
+
+public sealed class StringKeyItem
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+}
+
+public sealed class Box<T>
+{
+    public int BoxId { get; set; }
+    public T? Value { get; set; }
+}
+
+public sealed class Pair<TLeft, TRight>
+{
+    public required string PairId { get; set; }
+    public TLeft? Left { get; set; }
+    public TRight? Right { get; set; }
+}
+
+public sealed class KeylessBox<T>
+{
+    public required string Label { get; set; }
+}
+
 public sealed class AtlasContext(DbContextOptions<AtlasContext> options) : DbContext(options)
 {
     public DbSet<Country> Countries => Set<Country>();
     public DbSet<City> Cities => Set<City>();
+    public DbSet<StagingItem> StagingItems => Set<StagingItem>();
+    public DbSet<StringKeyItem> StringKeyItems => Set<StringKeyItem>();
+    public DbSet<Box<string>> Boxes => Set<Box<string>>();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<StagingItem>().Property(x => x.Id).ValueGeneratedNever();
+        modelBuilder.Entity<StringKeyItem>().HasKey(x => x.Id);
+        modelBuilder.Entity<Box<string>>().Property(x => x.BoxId).ValueGeneratedNever();
+    }
 }
 
 public sealed class CountryRepository(AtlasContext context) : RepositoryBase<Country>(context);
+public sealed class DeferredStagingItemRepository(AtlasContext context) : RepositoryBase<StagingItem>(context) { protected override bool AutoSaveChanges => false; }
+public sealed class AutoStagingItemRepository(AtlasContext context) : RepositoryBase<StagingItem>(context);
+public sealed class StringKeyItemRepository(AtlasContext context) : RepositoryBase<StringKeyItem>(context);
+public sealed class BoxRepository(AtlasContext context) : RepositoryBase<Box<string>>(context);

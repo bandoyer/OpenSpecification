@@ -442,6 +442,568 @@ public class InMemoryRepositoryWriteTests
             .WithParameterName("entities");
     }
 
+    [Fact]
+    public async Task AllWriteAndUnitOfWorkMethods_ReturnCanceledTask_WithoutSyncThrow_AndChangeNothing()
+    {
+        var canceled = new CancellationToken(true);
+        var repository = new InMemoryRepository<City>(Cities());
+        var staged = new InMemoryRepository<City>(Cities()) { AutoSaveChanges = false };
+        var oslo = (await repository.GetByIdAsync(1))!;
+        await staged.DeleteAsync((await staged.GetByIdAsync(1))!);
+        var spec = Named("Oslo");
+
+        var calls = new Func<Task>[]
+        {
+            () => repository.AddAsync(NewCity(6, "Bodo"), canceled),
+            () => repository.AddRangeAsync([NewCity(7, "Alta")], canceled),
+            () => repository.UpdateAsync(oslo, canceled),
+            () => repository.UpdateRangeAsync([oslo], canceled),
+            () => repository.DeleteAsync(oslo, canceled),
+            () => repository.DeleteRangeAsync([oslo], canceled),
+            () => repository.DeleteRangeAsync(spec, canceled),
+            () => repository.ExecuteDeleteAsync(spec, canceled),
+            () => staged.SaveChangesAsync(canceled),
+        };
+
+        foreach (var call in calls)
+        {
+            var task = call();
+            task.IsCanceled.Should().BeTrue();
+            task.IsFaulted.Should().BeFalse();
+            await FluentActions.Awaiting(() => task).Should().ThrowAsync<OperationCanceledException>();
+        }
+
+        (await repository.CountAsync()).Should().Be(5);
+        (await staged.CountAsync()).Should().Be(5);
+    }
+
+    [Fact]
+    public async Task AllWriteAndUnitOfWorkMethods_ReturnFaultedTask_WithoutSyncThrow_OnInvalidInputsAndMissingEntities()
+    {
+        var repository = new InMemoryRepository<City>(Cities());
+        var staged = new InMemoryRepository<City>(Cities()) { AutoSaveChanges = false };
+        var missing = NewCity(99, "Nowhere");
+        await staged.DeleteAsync(missing);
+        var projSpec = new CitySelectSpec();
+
+        var cases = new (Func<Task> Call, Type ExpectedException)[]
+        {
+            (() => repository.AddAsync(null!), typeof(ArgumentNullException)),
+            (() => repository.AddRangeAsync(null!), typeof(ArgumentNullException)),
+            (() => repository.AddRangeAsync([NewCity(6, "Bodo"), null!]), typeof(ArgumentNullException)),
+            (() => repository.UpdateAsync(null!), typeof(ArgumentNullException)),
+            (() => repository.UpdateAsync(missing), typeof(InvalidOperationException)),
+            (() => repository.UpdateRangeAsync(null!), typeof(ArgumentNullException)),
+            (() => repository.UpdateRangeAsync([missing, null!]), typeof(ArgumentNullException)),
+            (() => repository.UpdateRangeAsync([missing]), typeof(InvalidOperationException)),
+            (() => repository.DeleteAsync(null!), typeof(ArgumentNullException)),
+            (() => repository.DeleteAsync(missing), typeof(InvalidOperationException)),
+            (() => repository.DeleteRangeAsync((IEnumerable<City>)null!), typeof(ArgumentNullException)),
+            (() => repository.DeleteRangeAsync([missing, null!]), typeof(ArgumentNullException)),
+            (() => repository.DeleteRangeAsync([missing]), typeof(InvalidOperationException)),
+            (() => repository.DeleteRangeAsync((ISpecification<City>)null!), typeof(ArgumentNullException)),
+            (() => repository.DeleteRangeAsync(projSpec), typeof(NotSupportedException)),
+            (() => repository.ExecuteDeleteAsync(null!), typeof(ArgumentNullException)),
+            (() => repository.ExecuteDeleteAsync(projSpec), typeof(NotSupportedException)),
+            (() => staged.SaveChangesAsync(), typeof(InvalidOperationException)),
+        };
+
+        foreach (var (call, expectedException) in cases)
+        {
+            var task = call();
+            task.IsFaulted.Should().BeTrue();
+            task.Exception!.InnerException.Should().BeOfType(expectedException);
+            await FluentActions.Awaiting(() => task).Should().ThrowAsync<Exception>();
+        }
+
+        (await repository.CountAsync()).Should().Be(5);
+        (await staged.CountAsync()).Should().Be(5);
+    }
+
+    [Fact]
+    public async Task DeleteRangeAsync_DeduplicatesSameInstanceAndSameKey_WhenAutoSaveChangesIsTrue()
+    {
+        var repo1 = new InMemoryRepository<City>(Cities());
+        var oslo = (await repo1.GetByIdAsync(1))!;
+        (await repo1.DeleteRangeAsync([oslo, oslo])).Should().Be(1);
+        (await repo1.CountAsync()).Should().Be(4);
+        (await repo1.GetByIdAsync(1)).Should().BeNull();
+
+        // A second separate DeleteAsync after AutoSaveChanges committed still throws (matching EF Core).
+        await FluentActions.Awaiting(() => repo1.DeleteAsync(oslo)).Should().ThrowAsync<InvalidOperationException>();
+
+        var repo2 = new InMemoryRepository<City>(Cities());
+        var oslo2 = (await repo2.GetByIdAsync(1))!;
+        (await repo2.DeleteRangeAsync([oslo2, new City { Id = 1, Name = "Oslo", Country = "Norway" }])).Should().Be(1);
+        (await repo2.CountAsync()).Should().Be(4);
+    }
+
+    [Fact]
+    public async Task DeleteAsync_IsIdempotentWithinDeferredBatch_WhenCalledTwiceOrOverlappingSpec()
+    {
+        var repoTwice = new InMemoryRepository<City>(Cities()) { AutoSaveChanges = false };
+        var oslo = (await repoTwice.GetByIdAsync(1))!;
+        (await repoTwice.DeleteAsync(oslo)).Should().Be(0);
+        (await repoTwice.DeleteAsync(oslo)).Should().Be(0);
+        (await repoTwice.SaveChangesAsync()).Should().Be(1);
+        (await repoTwice.CountAsync()).Should().Be(4);
+
+        var repoOverlapRef = new InMemoryRepository<City>(Cities()) { AutoSaveChanges = false };
+        var osloRef = (await repoOverlapRef.GetByIdAsync(1))!;
+        var norwaySpec = Specification.For<City>(q => q.Where(c => c.Country == "Norway"));
+        await repoOverlapRef.DeleteAsync(osloRef);
+        await repoOverlapRef.DeleteRangeAsync(norwaySpec);
+        (await repoOverlapRef.SaveChangesAsync()).Should().Be(3);
+        (await repoOverlapRef.CountAsync()).Should().Be(2);
+
+        var repoOverlapDetached = new InMemoryRepository<City>(Cities()) { AutoSaveChanges = false };
+        await repoOverlapDetached.DeleteAsync(new City { Id = 1, Name = "Oslo", Country = "Norway" });
+        await repoOverlapDetached.DeleteRangeAsync(norwaySpec);
+        (await repoOverlapDetached.SaveChangesAsync()).Should().Be(3);
+        (await repoOverlapDetached.CountAsync()).Should().Be(2);
+
+        // Duplicate seeded instances ([tag, tag]) delete both matching slots cleanly when spec matches both, then dedupe extra deletes.
+        var tag = new Tag { Code = "a1" };
+        var dupRepo = new InMemoryRepository<Tag>([tag, tag]) { AutoSaveChanges = false };
+        await dupRepo.DeleteAsync(tag);
+        await dupRepo.DeleteRangeAsync(new Specification<Tag>());
+        (await dupRepo.SaveChangesAsync()).Should().Be(2);
+        (await dupRepo.CountAsync()).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task SaveChangesAsync_CountsDistinctAffectedEntities_ForAddUpdateDeleteCombinations()
+    {
+        // Add + Update = 1
+        var addUpdate = new InMemoryRepository<City>(Cities()) { AutoSaveChanges = false };
+        var bodo = NewCity(6, "Bodo");
+        await addUpdate.AddAsync(bodo);
+        bodo.Name = "Bodo-v2";
+        await addUpdate.UpdateAsync(bodo);
+        (await addUpdate.SaveChangesAsync()).Should().Be(1);
+        (await addUpdate.GetByIdAsync(6))!.Name.Should().Be("Bodo-v2");
+
+        // Add + Delete = 0 (uncommitted add cancelled)
+        var addDelete = new InMemoryRepository<City>(Cities()) { AutoSaveChanges = false };
+        var alta = NewCity(7, "Alta");
+        await addDelete.AddAsync(alta);
+        await addDelete.DeleteAsync(alta);
+        (await addDelete.SaveChangesAsync()).Should().Be(0);
+        (await addDelete.GetByIdAsync(7)).Should().BeNull();
+        (await addDelete.CountAsync()).Should().Be(5);
+
+        // Add + Update + Delete = 0
+        var addUpdDel = new InMemoryRepository<City>(Cities()) { AutoSaveChanges = false };
+        var moss = NewCity(8, "Moss");
+        await addUpdDel.AddAsync(moss);
+        moss.Name = "Moss-v2";
+        await addUpdDel.UpdateAsync(moss);
+        await addUpdDel.DeleteAsync(moss);
+        (await addUpdDel.SaveChangesAsync()).Should().Be(0);
+        (await addUpdDel.CountAsync()).Should().Be(5);
+
+        // Add + Delete + Add = 1
+        var addDelAdd = new InMemoryRepository<City>(Cities()) { AutoSaveChanges = false };
+        var narvik = NewCity(9, "Narvik");
+        await addDelAdd.AddAsync(narvik);
+        await addDelAdd.DeleteAsync(narvik);
+        await addDelAdd.AddAsync(narvik);
+        (await addDelAdd.SaveChangesAsync()).Should().Be(1);
+        (await addDelAdd.GetByIdAsync(9)).Should().BeSameAs(narvik);
+
+        // Add + Delete + Delete faults (never stored) and leaves store unchanged
+        var addDelDel = new InMemoryRepository<City>(Cities()) { AutoSaveChanges = false };
+        var tromso = NewCity(10, "Tromso");
+        await addDelDel.AddAsync(tromso);
+        await addDelDel.DeleteAsync(tromso);
+        await addDelDel.DeleteAsync(tromso);
+        await FluentActions.Awaiting(() => addDelDel.SaveChangesAsync()).Should().ThrowAsync<InvalidOperationException>();
+        (await addDelDel.CountAsync()).Should().Be(5);
+
+        // Add + Delete + Update faults (never stored)
+        var addDelUpd = new InMemoryRepository<City>(Cities()) { AutoSaveChanges = false };
+        var drammen = NewCity(11, "Drammen");
+        await addDelUpd.AddAsync(drammen);
+        await addDelUpd.DeleteAsync(drammen);
+        await addDelUpd.UpdateAsync(drammen);
+        await FluentActions.Awaiting(() => addDelUpd.SaveChangesAsync()).Should().ThrowAsync<InvalidOperationException>();
+        (await addDelUpd.CountAsync()).Should().Be(5);
+
+        // Add + Add same instance deduplicates to 1; distinct default-Id==0 instances keep count 2
+        var addAddSame = new InMemoryRepository<City>(Cities()) { AutoSaveChanges = false };
+        var stavanger = NewCity(12, "Stavanger");
+        await addAddSame.AddAsync(stavanger);
+        await addAddSame.AddAsync(stavanger);
+        (await addAddSame.SaveChangesAsync()).Should().Be(1);
+        (await addAddSame.CountAsync()).Should().Be(6);
+
+        var distinctZeros = new InMemoryRepository<City>() { AutoSaveChanges = false };
+        await distinctZeros.AddAsync(new City { Name = "Zero1", Country = "Norway" });
+        await distinctZeros.AddAsync(new City { Name = "Zero2", Country = "Norway" });
+        (await distinctZeros.SaveChangesAsync()).Should().Be(2);
+        (await distinctZeros.CountAsync()).Should().Be(2);
+
+        // Staged Delete followed by ExecuteDeleteAsync causes SaveChangesAsync to fail (matching EF Core concurrency error)
+        var delThenExecDel = new InMemoryRepository<City>(Cities()) { AutoSaveChanges = false };
+        var oslo = (await delThenExecDel.GetByIdAsync(1))!;
+        await delThenExecDel.DeleteAsync(oslo);
+        (await delThenExecDel.ExecuteDeleteAsync(Named("Oslo"))).Should().Be(1);
+        await FluentActions.Awaiting(() => delThenExecDel.SaveChangesAsync()).Should().ThrowAsync<InvalidOperationException>();
+        (await delThenExecDel.CountAsync()).Should().Be(4);
+    }
+
+    [Fact]
+    public async Task UpdateAndDeleteCombinations_MatchEfCoreParity_WithinCommitBatch()
+    {
+        // Update + Update (deferred) = 1
+        var updTwice = new InMemoryRepository<City>(Cities()) { AutoSaveChanges = false };
+        var oslo = (await updTwice.GetByIdAsync(1))!;
+        await updTwice.UpdateAsync(oslo);
+        await updTwice.UpdateAsync(oslo);
+        (await updTwice.SaveChangesAsync()).Should().Be(1);
+
+        // UpdateRangeAsync([c1, c1]) (AutoSaveChanges = true) = 1
+        var updRangeAuto = new InMemoryRepository<City>(Cities());
+        var osloAuto = (await updRangeAuto.GetByIdAsync(1))!;
+        (await updRangeAuto.UpdateRangeAsync([osloAuto, osloAuto])).Should().Be(1);
+
+        // UpdateRangeAsync([detached1, detached2SameKey]) = 1 with latest instance stored
+        var updDetached = new InMemoryRepository<City>(Cities());
+        var v1 = new City { Id = 1, Name = "Oslo-v1", Country = "Norway" };
+        var v2 = new City { Id = 1, Name = "Oslo-v2", Country = "Norway" };
+        (await updDetached.UpdateRangeAsync([v1, v2])).Should().Be(1);
+        (await updDetached.GetByIdAsync(1)).Should().BeSameAs(v2);
+
+        // Update + Delete = 1 (removed)
+        var updDel = new InMemoryRepository<City>(Cities()) { AutoSaveChanges = false };
+        var bergen = (await updDel.GetByIdAsync(2))!;
+        await updDel.UpdateAsync(bergen);
+        await updDel.DeleteAsync(bergen);
+        (await updDel.SaveChangesAsync()).Should().Be(1);
+        (await updDel.GetByIdAsync(2)).Should().BeNull();
+        (await updDel.CountAsync()).Should().Be(4);
+
+        // Delete + Update = 1 (stays deleted, matching EF Core RepositoryBase<T>)
+        var delUpd = new InMemoryRepository<City>(Cities()) { AutoSaveChanges = false };
+        var tirana = (await delUpd.GetByIdAsync(3))!;
+        await delUpd.DeleteAsync(tirana);
+        await delUpd.UpdateAsync(tirana);
+        (await delUpd.SaveChangesAsync()).Should().Be(1);
+        (await delUpd.GetByIdAsync(3)).Should().BeNull();
+        (await delUpd.CountAsync()).Should().Be(4);
+    }
+
+    [Fact]
+    public async Task Constructor_ThrowsArgumentNullExceptionWithSeedParamName_WhenSeedContainsNull()
+    {
+        var oslo = NewCity(1, "Oslo");
+
+        FluentActions.Invoking(() => new InMemoryRepository<City>([oslo, null!]))
+            .Should().Throw<ArgumentNullException>()
+            .WithParameterName("seed");
+
+        var repository = new InMemoryRepository<City>(Cities());
+        (await FluentActions.Awaiting(() => repository.AddRangeAsync([NewCity(6, "Bodo"), null!]))
+            .Should().ThrowAsync<ArgumentNullException>())
+            .WithParameterName("entities");
+        (await FluentActions.Awaiting(() => repository.UpdateRangeAsync([oslo, null!]))
+            .Should().ThrowAsync<ArgumentNullException>())
+            .WithParameterName("entities");
+        (await FluentActions.Awaiting(() => repository.DeleteRangeAsync([oslo, null!]))
+            .Should().ThrowAsync<ArgumentNullException>())
+            .WithParameterName("entities");
+    }
+
+    [Fact]
+    public async Task ConventionKey_StripsGenericArity_ForGenericEntities_AndErrorMessages()
+    {
+        var boxRepo = new InMemoryRepository<GenericBox<string>>([new GenericBox<string> { GenericBoxId = 42, Value = "hi" }]);
+        (await boxRepo.GetByIdAsync(42))!.Value.Should().Be("hi");
+        (await boxRepo.UpdateAsync(new GenericBox<string> { GenericBoxId = 42, Value = "bye" })).Should().Be(1);
+        (await boxRepo.GetByIdAsync(42))!.Value.Should().Be("bye");
+        (await boxRepo.DeleteAsync(new GenericBox<string> { GenericBoxId = 42, Value = "x" })).Should().Be(1);
+        (await boxRepo.CountAsync()).Should().Be(0);
+
+        var pairRepo = new InMemoryRepository<GenericPair<int, string>>([new GenericPair<int, string> { GenericPairId = "p1", Left = 1, Right = "a" }]);
+        (await pairRepo.GetByIdAsync("p1"))!.Right.Should().Be("a");
+
+        var ciRepo = new InMemoryRepository<CaseInsensitiveGenericBox<int>>([new CaseInsensitiveGenericBox<int> { CaseInsensitiveGenericBoxID = 7 }]);
+        (await ciRepo.GetByIdAsync(7)).Should().NotBeNull();
+
+        var nestedRepo = new InMemoryRepository<OuterGeneric<int>.NestedGeneric<string>>([
+            new OuterGeneric<int>.NestedGeneric<string> { NestedGenericId = "n1" },
+        ]);
+        (await nestedRepo.GetByIdAsync("n1")).Should().NotBeNull();
+
+        var keylessGeneric = new InMemoryRepository<KeylessGenericBox<string>>([new KeylessGenericBox<string> { Label = "x" }]);
+        var ex = (await FluentActions.Awaiting(() => keylessGeneric.GetByIdAsync(1))
+            .Should().ThrowAsync<InvalidOperationException>()).Which;
+        ex.Message.Should().Contain("'KeylessGenericBoxId'").And.NotContain("KeylessGenericBox`1Id");
+    }
+
+    [Fact]
+    public async Task StagedDelete_DoesNotFallBackToDifferentEntityWithDefaultKey_AndDeduplicatesRepeatedLimitedDeletes()
+    {
+        // Path 1: [a, b] both Id == 0; stage Delete(a), ExecuteDelete(a), then SaveChangesAsync must fault and keep b.
+        var a1 = new City { Name = "a", Country = "Norway" };
+        var b1 = new City { Name = "b", Country = "Norway" };
+        var bulkOverlapRepo = new InMemoryRepository<City>([a1, b1]) { AutoSaveChanges = false };
+        await bulkOverlapRepo.DeleteAsync(a1);
+        (await bulkOverlapRepo.ExecuteDeleteAsync(Named("a"))).Should().Be(1);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => bulkOverlapRepo.SaveChangesAsync());
+        (await bulkOverlapRepo.ListAsync()).Should().ContainSingle().Which.Should().BeSameAs(b1);
+
+        // Path 2: [b] with Id == 0; stage Add(a), Delete(a), Delete(a), then SaveChangesAsync must fault and keep b.
+        var a2 = new City { Name = "a", Country = "Norway" };
+        var b2 = new City { Name = "b", Country = "Norway" };
+        var canceledAddRepo = new InMemoryRepository<City>([b2]) { AutoSaveChanges = false };
+        await canceledAddRepo.AddAsync(a2);
+        await canceledAddRepo.DeleteAsync(a2);
+        await canceledAddRepo.DeleteAsync(a2);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => canceledAddRepo.SaveChangesAsync());
+        (await canceledAddRepo.ListAsync()).Should().ContainSingle().Which.Should().BeSameAs(b2);
+
+        // Path 3: [oslo] updated by detached key copy then deleted by original stored reference still resolves via OriginalEntity.
+        var oslo = NewCity(1, "Oslo");
+        var replaceThenDelete = new InMemoryRepository<City>([oslo]) { AutoSaveChanges = false };
+        await replaceThenDelete.UpdateAsync(NewCity(1, "Oslo-v2"));
+        await replaceThenDelete.DeleteAsync(oslo);
+        (await replaceThenDelete.SaveChangesAsync()).Should().Be(1);
+        (await replaceThenDelete.CountAsync()).Should().Be(0);
+
+        // Path 4: [tag, tag] with repeated staged DeleteRangeAsync(Take(1)) targets the same first occurrence once.
+        var tag = new Tag { Code = "a1" };
+        var dupRepo = new InMemoryRepository<Tag>([tag, tag]) { AutoSaveChanges = false };
+        var firstOnly = Specification.For<Tag>(q => q.Take(1));
+        await dupRepo.DeleteRangeAsync(firstOnly);
+        await dupRepo.DeleteRangeAsync(firstOnly);
+        (await dupRepo.SaveChangesAsync()).Should().Be(1);
+        (await dupRepo.ListAsync()).Should().ContainSingle().Which.Should().BeSameAs(tag);
+    }
+
+    [Fact]
+    public async Task RowEntryIdentity_HandlesDisjointDuplicatePages_BulkOverlap_ReAddedDelete_ReplacedOriginal_AndReusedStub()
+    {
+        var a = new Tag { Code = "a" };
+        var b = new Tag { Code = "b" };
+        var first = Specification.For<Tag>(q => q.Take(1));
+        var third = Specification.For<Tag>(q => q.Skip(2).Take(1));
+
+        // GPT R2 #2: disjoint staged pages on [a, b, a] delete both distinct occurrences (save=2, rows=[b]).
+        var disjointRepo = new InMemoryRepository<Tag>([a, b, a]) { AutoSaveChanges = false };
+        await disjointRepo.DeleteRangeAsync(first);
+        await disjointRepo.DeleteRangeAsync(third);
+        (await disjointRepo.SaveChangesAsync()).Should().Be(2);
+        (await disjointRepo.ListAsync()).Should().ContainSingle().Which.Should().BeSameAs(b);
+
+        // Ordered duplicate pages on [a, b, a]: OrderBy(Code) orders [a(E0), a(E2), b(E1)], so Skip(1).Take(1) targets E2 and leaves E0 & E1.
+        var orderedDupRepo = new InMemoryRepository<Tag>([a, b, a]) { AutoSaveChanges = false };
+        var orderedFirst = Specification.For<Tag>(q => q.OrderBy(t => t.Code).Take(1));
+        var orderedSecond = Specification.For<Tag>(q => q.OrderBy(t => t.Code).Skip(1).Take(1));
+        await orderedDupRepo.DeleteRangeAsync(orderedFirst);
+        await orderedDupRepo.DeleteRangeAsync(orderedSecond);
+        (await orderedDupRepo.SaveChangesAsync()).Should().Be(2);
+        (await orderedDupRepo.ListAsync()).Should().ContainSingle().Which.Should().BeSameAs(b);
+
+        // GPT R2 #1: staged DeleteRangeAsync(Take(1)) + ExecuteDeleteAsync(Take(1)) on [a, b, a] faults and preserves [b, a].
+        var bulkSameOccRepo = new InMemoryRepository<Tag>([a, b, a]) { AutoSaveChanges = false };
+        await bulkSameOccRepo.DeleteRangeAsync(first);
+        (await bulkSameOccRepo.ExecuteDeleteAsync(first)).Should().Be(1);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => bulkSameOccRepo.SaveChangesAsync());
+        (await bulkSameOccRepo.ListAsync()).Select(t => t.Code).Should().Equal("b", "a");
+
+        // GPT R2 #3: staged Delete(a) + Add(a) + Delete(a) on [a] cancels the re-add (save=1, rows=[]).
+        var readdRepo = new InMemoryRepository<Tag>([a]) { AutoSaveChanges = false };
+        await readdRepo.DeleteAsync(a);
+        await readdRepo.AddAsync(a);
+        await readdRepo.DeleteAsync(a);
+        (await readdRepo.SaveChangesAsync()).Should().Be(1);
+        (await readdRepo.CountAsync()).Should().Be(0);
+
+        // Claude R2 #1: live Entity match takes precedence over BoundEntry when old was replaced by key and also exists live.
+        var old1 = NewCity(1, "old");
+        var new1 = NewCity(1, "new");
+        var replaceAddDelete = new InMemoryRepository<City>([old1]) { AutoSaveChanges = false };
+        await replaceAddDelete.UpdateAsync(new1);
+        await replaceAddDelete.AddAsync(old1);
+        await replaceAddDelete.DeleteAsync(old1);
+        (await replaceAddDelete.SaveChangesAsync()).Should().Be(1);
+        (await replaceAddDelete.ListAsync()).Should().ContainSingle().Which.Should().BeSameAs(new1);
+
+        var replaceAddUpdate = new InMemoryRepository<City>([old1]) { AutoSaveChanges = false };
+        await replaceAddUpdate.UpdateAsync(new1);
+        await replaceAddUpdate.AddAsync(old1);
+        await replaceAddUpdate.UpdateAsync(old1);
+        (await replaceAddUpdate.SaveChangesAsync()).Should().Be(2);
+        (await replaceAddUpdate.ListAsync()).Select(c => c.Name).Should().Equal("new", "old");
+
+        var replaceDupDelete = new InMemoryRepository<City>([old1, old1]) { AutoSaveChanges = false };
+        await replaceDupDelete.UpdateAsync(new1);
+        await replaceDupDelete.DeleteAsync(old1);
+        (await replaceDupDelete.SaveChangesAsync()).Should().Be(2);
+        (await replaceDupDelete.ListAsync()).Should().ContainSingle().Which.Should().BeSameAs(new1);
+
+        // Claude R2 #2: detached stub cancelling an Added entity by key stays reusable for subsequent key matches in the same commit.
+        var stub = NewCity(1, "stub");
+        var reusedStubDel = new InMemoryRepository<City>() { AutoSaveChanges = false };
+        await reusedStubDel.AddAsync(NewCity(1, "a1"));
+        await reusedStubDel.DeleteAsync(stub);
+        await reusedStubDel.AddAsync(NewCity(1, "a2"));
+        await reusedStubDel.DeleteAsync(stub);
+        (await reusedStubDel.SaveChangesAsync()).Should().Be(0);
+        (await reusedStubDel.CountAsync()).Should().Be(0);
+
+        var reusedStubUpd = new InMemoryRepository<City>() { AutoSaveChanges = false };
+        await reusedStubUpd.AddAsync(NewCity(1, "a1"));
+        await reusedStubUpd.DeleteAsync(stub);
+        await reusedStubUpd.AddAsync(NewCity(1, "a2"));
+        await reusedStubUpd.UpdateAsync(stub);
+        (await reusedStubUpd.SaveChangesAsync()).Should().Be(1);
+        (await reusedStubUpd.ListAsync()).Should().ContainSingle().Which.Should().BeSameAs(stub);
+
+        // Large AddRangeAsync batch stays linear without quadratic blowup.
+        var largeRepo = new InMemoryRepository<City>();
+        var largeBatch = Enumerable.Range(1, 10_000).Select(i => NewCity(i, $"c{i}")).ToArray();
+        await largeRepo.AddRangeAsync(largeBatch);
+        (await largeRepo.CountAsync()).Should().Be(10_000);
+    }
+
+    [Fact]
+    public async Task SpecDelete_PreservesVirtualDispatch_MidEvalCancellation_DetachedEvaluatorKeyMatch_ReplacedCancelledAdd_AndReadOnlyCollectionSource()
+    {
+        // R3-1: DeleteRangeAsync(ISpecification<T>) dispatches through virtual DeleteRangeAsync(IEnumerable<T>).
+        foreach (var autoSave in new[] { true, false })
+        {
+            var guarded = new GuardedDeleteRangeRepository([NewCity(1, "keep"), NewCity(2, "Oslo"), NewCity(3, "Bergen")])
+            {
+                AutoSaveChanges = autoSave,
+            };
+            var returned = await guarded.DeleteRangeAsync(new Specification<City>());
+            guarded.RangeCalls.Should().Be(1);
+            if (autoSave)
+            {
+                returned.Should().Be(2);
+            }
+            else
+            {
+                returned.Should().Be(0);
+                (await guarded.SaveChangesAsync()).Should().Be(2);
+            }
+
+            (await guarded.ListAsync()).Select(c => c.Name).Should().Equal("keep");
+        }
+
+        // R3-2: Cancellation triggered during predicate evaluation cancels DeleteRangeAsync(spec) and ExecuteDeleteAsync(spec) without mutating.
+        foreach (var autoSave in new[] { true, false })
+        {
+            using var cts = new CancellationTokenSource();
+            var cancelSpec = Specification.For<City>(q => q.Where(c => CancelAndMatch(cts, c)));
+            var repo = new InMemoryRepository<City>([NewCity(1, "Oslo"), NewCity(2, "Bergen")]) { AutoSaveChanges = autoSave };
+            var task = repo.DeleteRangeAsync(cancelSpec, cts.Token);
+            task.Status.Should().Be(TaskStatus.Canceled);
+            await Assert.ThrowsAsync<OperationCanceledException>(() => task);
+            (await repo.SaveChangesAsync()).Should().Be(0);
+            (await repo.ListAsync()).Select(c => c.Name).Should().Equal("Oslo", "Bergen");
+        }
+
+        {
+            using var cts = new CancellationTokenSource();
+            var cancelSpec = Specification.For<City>(q => q.Where(c => CancelAndMatch(cts, c)));
+            var repo = new InMemoryRepository<City>([NewCity(1, "Oslo"), NewCity(2, "Bergen")]);
+            var task = repo.ExecuteDeleteAsync(cancelSpec, cts.Token);
+            task.Status.Should().Be(TaskStatus.Canceled);
+            await Assert.ThrowsAsync<OperationCanceledException>(() => task);
+            (await repo.ListAsync()).Select(c => c.Name).Should().Equal("Oslo", "Bergen");
+        }
+
+        // R3-3: Custom evaluator returning a detached entity copy with matching key still deletes by key.
+        var byKeyRepo = new InMemoryRepository<City>([NewCity(1, "Oslo"), NewCity(2, "Bergen")], evaluator: new DetachedCopyEvaluator());
+        (await byKeyRepo.DeleteRangeAsync(Specification.For<City>(q => q.Take(1)))).Should().Be(1);
+        (await byKeyRepo.ListAsync()).Select(c => c.Name).Should().Equal("Bergen");
+
+        // R3-4: Deleting the original of a key-replaced then cancelled Added entity (Id == 0) faults atomically instead of matching another pending Add.
+        var kept = NewCity(1, "kept");
+        var original = new City { Id = 0, Name = "a", Country = "Norway" };
+        var replacement = new City { Id = 0, Name = "replacement", Country = "Norway" };
+        var other = new City { Id = 0, Name = "b", Country = "Norway" };
+        var cancelAddRepo = new InMemoryRepository<City>([kept]) { AutoSaveChanges = false };
+        await cancelAddRepo.AddAsync(NewCity(2, "unrelated"));
+        await cancelAddRepo.AddAsync(original);
+        await cancelAddRepo.UpdateAsync(replacement);
+        await cancelAddRepo.DeleteAsync(replacement);
+        await cancelAddRepo.AddAsync(other);
+        await cancelAddRepo.DeleteAsync(original);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => cancelAddRepo.SaveChangesAsync());
+        (await cancelAddRepo.ListAsync()).Should().ContainSingle().Which.Should().BeSameAs(kept);
+
+        // Reuse: query source implements ICollection<T> / IList<T> via ReadOnlyCollection<T> (matching v12.0.0).
+        var collectionRepo = new InMemoryRepository<City>([NewCity(1, "Oslo"), NewCity(2, "Bergen")]);
+        var sawCollection = false;
+        var inspectSourceSpec = Specification.For<City>(q => q.PostProcessingAction(items =>
+        {
+            sawCollection = items is ICollection<City> { IsReadOnly: true } && items is IList<City>;
+            return items;
+        }));
+        (await collectionRepo.ListAsync(inspectSourceSpec)).Should().HaveCount(2);
+        sawCollection.Should().BeTrue();
+    }
+
+    private static bool CancelAndMatch(CancellationTokenSource cts, City _)
+    {
+        cts.Cancel();
+        return true;
+    }
+
+    private sealed class GuardedDeleteRangeRepository(IEnumerable<City> seed) : InMemoryRepository<City>(seed)
+    {
+        public int RangeCalls { get; private set; }
+
+        public override Task<int> DeleteRangeAsync(IEnumerable<City> entities, CancellationToken cancellationToken = default)
+        {
+            RangeCalls++;
+            return base.DeleteRangeAsync(entities.Where(c => c.Name != "keep").ToList(), cancellationToken);
+        }
+    }
+
+    private sealed class DetachedCopyEvaluator : InMemorySpecificationEvaluator
+    {
+        public override IEnumerable<T> Evaluate<T>(IEnumerable<T> source, ISpecification<T> specification)
+            => base.Evaluate(source, specification).Select(item => item is City c
+                ? (T)(object)new City { Id = c.Id, Name = c.Name, Country = c.Country }
+                : item);
+    }
+
+    public sealed class GenericBox<T>
+    {
+        public int GenericBoxId { get; set; }
+        public T? Value { get; set; }
+    }
+
+    public sealed class GenericPair<TLeft, TRight>
+    {
+        public required string GenericPairId { get; set; }
+        public TLeft? Left { get; set; }
+        public TRight? Right { get; set; }
+    }
+
+    public sealed class CaseInsensitiveGenericBox<T>
+    {
+        public int CaseInsensitiveGenericBoxID { get; set; }
+    }
+
+    public sealed class OuterGeneric<TOuter>
+    {
+        public sealed class NestedGeneric<TInner>
+        {
+            public required string NestedGenericId { get; set; }
+        }
+    }
+
+    public sealed class KeylessGenericBox<T>
+    {
+        public required string Label { get; set; }
+    }
+
     public sealed class Country
     {
         public required string CountryId { get; set; }
