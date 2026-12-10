@@ -4,3 +4,8 @@
 dotnet_analyzer_diagnostic.category-Trimming.severity = error
 dotnet_analyzer_diagnostic.category-AOT.severity = error
 dotnet_analyzer_diagnostic.category-SingleFile.severity = error
+
+[OpenSpecification.EntityFrameworkCore/**.cs]
+# Require ConfigureAwait(false) on awaited tasks and bare await foreach streams in OpenSpecification.EntityFrameworkCore
+# (/**.cs matches both top-level and nested files; await using and WithCancellation-wrapped await foreach remain covered by tests).
+dotnet_diagnostic.CA2007.severity = error
