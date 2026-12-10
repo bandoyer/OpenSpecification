@@ -51,3 +51,4 @@ core-api-polish-and-guards-efcore	replace	core-api-polish-and-guards/efcore	-	HE
 efcore-repo-hardening-efcore	replace	efcore-repo-hardening/efcore	-	HEAD
 named-subclass-fastpath-aot-efcore	replace	named-subclass-fastpath-aot/efcore	-	HEAD
 efcore-configureawait-net10-fallback-efcore	replace	efcore-configureawait-net10-fallback/efcore	-	HEAD
+core-guards-evaluator-hardening-efcore	replace	core-guards-evaluator-hardening/efcore	-	HEAD
