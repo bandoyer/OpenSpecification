@@ -245,10 +245,21 @@ cmd_efcore_consumer() {
 # A consumer's SQL Server provider takes that version, so it matches the EF Core its provider builds with.
 sqlserver_version() {
     awk -v fw="$2" '
+        /<PropertyGroup/ { in_props = 1 }
+        /<\/PropertyGroup>/ { in_props = 0 }
+        in_props && $0 ~ /<[A-Za-z0-9_]+>[^<$]+<\/[A-Za-z0-9_]+>/ {
+            line = $0; sub(/^[ \t]*</, "", line); name = line; sub(/>.*/, "", name)
+            val = line; sub(/^[^>]*>/, "", val); sub(/<\/.*/, "", val)
+            if (index($0, "</" name ">") > 0 && !(name in props)) props[name] = val
+        }
         /<ItemGroup/ { cond = index($0, "== '\''" fw "'\''") > 0 }
         /<\/ItemGroup>/ { cond = 0 }
         match($0, /Include="Microsoft\.EntityFrameworkCore(\.SqlServer)?" Version="[^"]+"/) {
             v = substr($0, RSTART, RLENGTH); sub(/.*Version="/, "", v); sub(/"$/, "", v)
+            if (v ~ /^\$\([A-Za-z0-9_]+\)$/) {
+                key = substr(v, 3, length(v) - 3)
+                if (key in props) v = props[key]
+            }
             if (cond && $0 ~ /Include="Microsoft\.EntityFrameworkCore"/ && efcore == "") efcore = v
             if ($0 ~ /\.SqlServer"/ && sqlserver == "") sqlserver = v
         }

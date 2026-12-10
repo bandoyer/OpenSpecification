@@ -3,6 +3,9 @@
   <PropertyGroup>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
     <_IsSrcProject>$([MSBuild]::MakeRelative($(MSBuildThisFileDirectory), $(MSBuildProjectDirectory)).StartsWith('src'))</_IsSrcProject>
+    <EfCoreNet10Floor>10.0.1</EfCoreNet10Floor>
+    <EfCoreNet10TestVersion>10.0.14</EfCoreNet10TestVersion>
+    <EfCoreNet10TestVersion Condition=" '$(EfCoreAtFloor)' == 'true' ">$(EfCoreNet10Floor)</EfCoreNet10TestVersion>
     <CentralPackageTransitivePinningEnabled>false</CentralPackageTransitivePinningEnabled>
     <!-- Outside src/, every PackageVersion in this file also pins that package where it arrives transitively, so a new
          PackageVersion can change a test, benchmark or sample graph. Transitive Updates lists the packages here only for
@@ -11,16 +14,15 @@
   </PropertyGroup>
 
   <ItemGroup Label="Package dependencies NET 10 (src floor)" Condition=" '$(TargetFramework)' == 'net10.0' AND '$(_IsSrcProject)' == 'True' ">
-    <!-- Keep src/ at the lowest NU190x-free EF Core 10 patch that passes the full provider suite (10.0.0 hits duplicate @p SqlException on grouped paging). -->
-    <PackageVersion Include="Microsoft.EntityFrameworkCore" Version="10.0.1" />
-    <PackageVersion Include="Microsoft.EntityFrameworkCore.Relational" Version="10.0.1" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore" Version="$(EfCoreNet10Floor)" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.Relational" Version="$(EfCoreNet10Floor)" />
   </ItemGroup>
 
   <ItemGroup Label="Package dependencies NET 10 (non-src)" Condition=" '$(TargetFramework)' == 'net10.0' AND '$(_IsSrcProject)' != 'True' ">
-    <PackageVersion Include="Microsoft.EntityFrameworkCore" Version="10.0.14" />
-    <PackageVersion Include="Microsoft.EntityFrameworkCore.InMemory" Version="10.0.14" />
-    <PackageVersion Include="Microsoft.EntityFrameworkCore.Relational" Version="10.0.14" />
-    <PackageVersion Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.14" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore" Version="$(EfCoreNet10TestVersion)" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.InMemory" Version="$(EfCoreNet10TestVersion)" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.Relational" Version="$(EfCoreNet10TestVersion)" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.SqlServer" Version="$(EfCoreNet10TestVersion)" />
   </ItemGroup>
 
   <ItemGroup Label="Package dependencies NET 11" Condition=" '$(TargetFramework)' == 'net11.0' ">
