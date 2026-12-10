@@ -110,6 +110,9 @@ if [[ -z $PROVIDER_VERSION && -f $TREE/src/Directory.Build.props ]]; then
 fi
 NET10_EFCORE=$(sed -n "/== 'net10.0'/,/<\/ItemGroup>/p" "$TREE/Directory.Packages.props" \
     | sed -nE 's/.*Include="Microsoft\.EntityFrameworkCore" Version="([^"]+)".*/\1/p' | head -1)
+if [[ $NET10_EFCORE =~ ^\$\(([A-Za-z0-9_]+)\)$ ]]; then
+    NET10_EFCORE=$(sed -nE "s|.*<${BASH_REMATCH[1]}>([^<]+)</${BASH_REMATCH[1]}>.*|\1|p" "$TREE/Directory.Packages.props" | head -1)
+fi
 OPTIONS=$("$V" efcore-consumer --package --framework net10.0 "$TREE" guards-options)
 if [[ -n $OPTIONS && -n $PROVIDER_VERSION && -n $NET10_EFCORE ]] \
     && grep -qF "<TargetFramework>net10.0</TargetFramework>" "$OPTIONS/Consumer.csproj" \

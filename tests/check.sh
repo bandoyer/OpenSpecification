@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Runs the local verification suite (Release build across all target frameworks, net10.0 and net11.0 tests under the
-# shared spec-sql lock, package-contents and v12.* internals-compat checks, llms-full drift and regression checks,
-# and skill helper tests). Pass
+# Runs the local verification suite (Release build across all target frameworks, net10.0 and net11.0 tests plus
+# net10.0 EF Core floor tests under the shared spec-sql lock, package-contents and v12.* internals-compat checks,
+# llms-full drift and regression checks, and skill helper tests). Pass
 # --filter <expr> [--framework <tfm>] [target ...] to run filtered tests on uncommitted work without re-typing the
 # connection string or lock command.
 set -euo pipefail
@@ -90,6 +90,18 @@ for tfm in net10.0 net11.0; do
   echo "=== dotnet test ci.slnf --framework $tfm"
   flock --close "$lock" dotnet test "$root/ci.slnf" --configuration Release --no-build --framework "$tfm"
 done
+
+echo "=== dotnet test OpenSpecification.EntityFrameworkCore.Tests --framework net10.0 (EfCoreAtFloor=true)"
+floor_tmp=$(mktemp -d "${TMPDIR:-/tmp}/efcore-floor.XXXXXX")
+trap 'rm -rf -- "$floor_tmp"' EXIT
+dotnet build "$root/tests/OpenSpecification.EntityFrameworkCore.Tests/OpenSpecification.EntityFrameworkCore.Tests.csproj" \
+  --configuration Release --framework net10.0 --disable-build-servers -p:UseSharedCompilation=false \
+  -p:EfCoreAtFloor=true -p:UseArtifactsOutput=true -p:ArtifactsPath="$floor_tmp"
+flock --close "$lock" dotnet test "$root/tests/OpenSpecification.EntityFrameworkCore.Tests/OpenSpecification.EntityFrameworkCore.Tests.csproj" \
+  --configuration Release --no-build --framework net10.0 \
+  -p:EfCoreAtFloor=true -p:UseArtifactsOutput=true -p:ArtifactsPath="$floor_tmp"
+rm -rf -- "$floor_tmp"
+trap - EXIT
 
 echo "=== tests/package-contents.sh"
 "$root/tests/package-contents.sh"
