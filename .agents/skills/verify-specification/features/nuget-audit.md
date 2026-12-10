@@ -1,10 +1,11 @@
 # NuGet audit
 
-A contributor who builds the solution sees the NuGet audit's warnings, NU1901 to NU1904, one for each package a project resolves with a known advisory. The .NET 10 and 11 SDKs audit transitive packages, so a test, benchmark or sample project also gets the advisories of packages it never names, such as SSH.NET through Testcontainers.MsSql. Since #61 the solution reports only AutoMapper 14.0.0's NU1903 advisories in the three sample apps, whose `[14.0.0]` pin is deliberate. The library packages report none.
+A contributor who builds the solution sees the NuGet audit's warnings, NU1901 to NU1904, one for each package a project resolves with a known advisory, and any NU1109 transitive downgrade errors. The .NET 10 and 11 SDKs audit transitive packages, so a test, benchmark or sample project also gets the advisories of packages it never names. Since #220 removed AutoMapper from the sample apps and scoped `Analyzer dependencies` in `Directory.Packages.props` to the analyzer and analyzer-test projects (dropping the `Benchmarks/Directory.Build.targets` workaround so transitive pinning stays active outside `src/`), the full `OpenSpecification.sln` solution — library, test, benchmark, and sample projects — builds with 0 `NU1109` errors and 0 `NU190x` warnings.
 
 ## Sub-features
 
 - `project-audit`: the audit warnings one project builds with, for every framework it targets.
+- `full-solution-restore`: `dotnet build OpenSpecification.sln --configuration Release --no-incremental` restores and builds every project (including benchmarks and samples) with 0 `NU1109` errors and 0 `NU190x` warnings.
 
 ## How to get to it (user POV)
 
@@ -25,7 +26,15 @@ Preconditions:
   done
   ```
 
-  Each project ends `build: exit 0`. Only the three `Sample.App` projects print `NU190x` lines (AutoMapper 14.0.0's NU1903 advisories). The packages' own dependencies are the [target frameworks](./target-frameworks.md) feature's framework builds recipe, which reads each nuspec's dependency groups.
+  Each project ends `build: exit 0` with 0 `NU190x` lines and 0 `NU1109` errors (including `OpenSpecification.Benchmarks` and all three `Sample.App` projects). The packages' own dependencies are the [target frameworks](./target-frameworks.md) feature's framework builds recipe, which reads each nuspec's dependency groups.
+
+- **Full-solution Release build.** Build `OpenSpecification.sln` cleanly with no incremental cache:
+
+  ```bash
+  dotnet build "$T/OpenSpecification.sln" --configuration Release --no-incremental --disable-build-servers -p:UseSharedCompilation=false -nologo -tl:off
+  ```
+
+  Exits `0` with 0 `NU1109` errors and 0 `NU190x` warnings, no `AutoMapper` reference in `Directory.Packages.props` or `samples/`, and no `tests/OpenSpecification.Benchmarks/Directory.Build.targets` workaround.
 
 ## Gotchas
 
