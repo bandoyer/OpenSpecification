@@ -781,6 +781,93 @@ public class InMemoryRepositoryWriteTests
         (await dupRepo.ListAsync()).Should().ContainSingle().Which.Should().BeSameAs(tag);
     }
 
+    [Fact]
+    public async Task RowEntryIdentity_HandlesDisjointDuplicatePages_BulkOverlap_ReAddedDelete_ReplacedOriginal_AndReusedStub()
+    {
+        var a = new Tag { Code = "a" };
+        var b = new Tag { Code = "b" };
+        var first = Specification.For<Tag>(q => q.Take(1));
+        var third = Specification.For<Tag>(q => q.Skip(2).Take(1));
+
+        // GPT R2 #2: disjoint staged pages on [a, b, a] delete both distinct occurrences (save=2, rows=[b]).
+        var disjointRepo = new InMemoryRepository<Tag>([a, b, a]) { AutoSaveChanges = false };
+        await disjointRepo.DeleteRangeAsync(first);
+        await disjointRepo.DeleteRangeAsync(third);
+        (await disjointRepo.SaveChangesAsync()).Should().Be(2);
+        (await disjointRepo.ListAsync()).Should().ContainSingle().Which.Should().BeSameAs(b);
+
+        // Ordered duplicate pages on [a, b, a]: OrderBy(Code) orders [a(E0), a(E2), b(E1)], so Skip(1).Take(1) targets E2 and leaves E0 & E1.
+        var orderedDupRepo = new InMemoryRepository<Tag>([a, b, a]) { AutoSaveChanges = false };
+        var orderedFirst = Specification.For<Tag>(q => q.OrderBy(t => t.Code).Take(1));
+        var orderedSecond = Specification.For<Tag>(q => q.OrderBy(t => t.Code).Skip(1).Take(1));
+        await orderedDupRepo.DeleteRangeAsync(orderedFirst);
+        await orderedDupRepo.DeleteRangeAsync(orderedSecond);
+        (await orderedDupRepo.SaveChangesAsync()).Should().Be(2);
+        (await orderedDupRepo.ListAsync()).Should().ContainSingle().Which.Should().BeSameAs(b);
+
+        // GPT R2 #1: staged DeleteRangeAsync(Take(1)) + ExecuteDeleteAsync(Take(1)) on [a, b, a] faults and preserves [b, a].
+        var bulkSameOccRepo = new InMemoryRepository<Tag>([a, b, a]) { AutoSaveChanges = false };
+        await bulkSameOccRepo.DeleteRangeAsync(first);
+        (await bulkSameOccRepo.ExecuteDeleteAsync(first)).Should().Be(1);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => bulkSameOccRepo.SaveChangesAsync());
+        (await bulkSameOccRepo.ListAsync()).Select(t => t.Code).Should().Equal("b", "a");
+
+        // GPT R2 #3: staged Delete(a) + Add(a) + Delete(a) on [a] cancels the re-add (save=1, rows=[]).
+        var readdRepo = new InMemoryRepository<Tag>([a]) { AutoSaveChanges = false };
+        await readdRepo.DeleteAsync(a);
+        await readdRepo.AddAsync(a);
+        await readdRepo.DeleteAsync(a);
+        (await readdRepo.SaveChangesAsync()).Should().Be(1);
+        (await readdRepo.CountAsync()).Should().Be(0);
+
+        // Claude R2 #1: live Entity match takes precedence over BoundEntry when old was replaced by key and also exists live.
+        var old1 = NewCity(1, "old");
+        var new1 = NewCity(1, "new");
+        var replaceAddDelete = new InMemoryRepository<City>([old1]) { AutoSaveChanges = false };
+        await replaceAddDelete.UpdateAsync(new1);
+        await replaceAddDelete.AddAsync(old1);
+        await replaceAddDelete.DeleteAsync(old1);
+        (await replaceAddDelete.SaveChangesAsync()).Should().Be(1);
+        (await replaceAddDelete.ListAsync()).Should().ContainSingle().Which.Should().BeSameAs(new1);
+
+        var replaceAddUpdate = new InMemoryRepository<City>([old1]) { AutoSaveChanges = false };
+        await replaceAddUpdate.UpdateAsync(new1);
+        await replaceAddUpdate.AddAsync(old1);
+        await replaceAddUpdate.UpdateAsync(old1);
+        (await replaceAddUpdate.SaveChangesAsync()).Should().Be(2);
+        (await replaceAddUpdate.ListAsync()).Select(c => c.Name).Should().Equal("new", "old");
+
+        var replaceDupDelete = new InMemoryRepository<City>([old1, old1]) { AutoSaveChanges = false };
+        await replaceDupDelete.UpdateAsync(new1);
+        await replaceDupDelete.DeleteAsync(old1);
+        (await replaceDupDelete.SaveChangesAsync()).Should().Be(2);
+        (await replaceDupDelete.ListAsync()).Should().ContainSingle().Which.Should().BeSameAs(new1);
+
+        // Claude R2 #2: detached stub cancelling an Added entity by key stays reusable for subsequent key matches in the same commit.
+        var stub = NewCity(1, "stub");
+        var reusedStubDel = new InMemoryRepository<City>() { AutoSaveChanges = false };
+        await reusedStubDel.AddAsync(NewCity(1, "a1"));
+        await reusedStubDel.DeleteAsync(stub);
+        await reusedStubDel.AddAsync(NewCity(1, "a2"));
+        await reusedStubDel.DeleteAsync(stub);
+        (await reusedStubDel.SaveChangesAsync()).Should().Be(0);
+        (await reusedStubDel.CountAsync()).Should().Be(0);
+
+        var reusedStubUpd = new InMemoryRepository<City>() { AutoSaveChanges = false };
+        await reusedStubUpd.AddAsync(NewCity(1, "a1"));
+        await reusedStubUpd.DeleteAsync(stub);
+        await reusedStubUpd.AddAsync(NewCity(1, "a2"));
+        await reusedStubUpd.UpdateAsync(stub);
+        (await reusedStubUpd.SaveChangesAsync()).Should().Be(1);
+        (await reusedStubUpd.ListAsync()).Should().ContainSingle().Which.Should().BeSameAs(stub);
+
+        // Large AddRangeAsync batch stays linear without quadratic blowup.
+        var largeRepo = new InMemoryRepository<City>();
+        var largeBatch = Enumerable.Range(1, 10_000).Select(i => NewCity(i, $"c{i}")).ToArray();
+        await largeRepo.AddRangeAsync(largeBatch);
+        (await largeRepo.CountAsync()).Should().Be(10_000);
+    }
+
     public sealed class GenericBox<T>
     {
         public int GenericBoxId { get; set; }

@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -26,12 +27,14 @@ public class InMemoryRepository<[DynamicallyAccessedMembers(DynamicallyAccessedM
     private readonly Func<T, object?>? _keySelector;
     private readonly List<PendingWrite> _pendingWrites = [];
 
-    // Saved entities. A commit writes a new list and swaps it in, so a query that is still enumerating never sees a
-    // write, and a write that fails leaves the saved entities as they were.
-    private List<T> _entities;
+    // Committed rows, each wrapped in an immutable RowEntry so duplicate references and staged spec deletes retain
+    // distinct slot identity. A commit writes a new list and swaps it in, so an active enumeration never sees a write
+    // and a failed write leaves the committed rows unchanged.
+    private List<RowEntry> _rows;
+    private RowListView _saved;
 
     // What queries read: a read-only view, so a PostProcessingAction that changes the list it's given can't change the store.
-    private IReadOnlyList<T> Saved => _entities.AsReadOnly();
+    private IReadOnlyList<T> Saved => _saved;
 
     /// <summary>
     /// Initializes a repository holding <paramref name="seed"/>.
@@ -46,7 +49,14 @@ public class InMemoryRepository<[DynamicallyAccessedMembers(DynamicallyAccessedM
     /// <param name="evaluator">The evaluator that runs specifications. Defaults to <see cref="InMemorySpecificationEvaluator.Default"/>.</param>
     public InMemoryRepository(IEnumerable<T>? seed = null, Func<T, object?>? keySelector = null, InMemorySpecificationEvaluator? evaluator = null)
     {
-        _entities = seed is null ? [] : ToListOrThrow(seed, nameof(seed));
+        var initial = seed is null ? [] : ToListOrThrow(seed, nameof(seed));
+        _rows = new List<RowEntry>(initial.Count);
+        for (var i = 0; i < initial.Count; i++)
+        {
+            _rows.Add(new RowEntry(initial[i]));
+        }
+
+        _saved = new RowListView(_rows);
         _keySelector = keySelector ?? ConventionKeySelector;
         _evaluator = evaluator ?? InMemorySpecificationEvaluator.Default;
     }
@@ -163,7 +173,31 @@ public class InMemoryRepository<[DynamicallyAccessedMembers(DynamicallyAccessedM
             PostProcessingGuard.EnsureNotSet(specification, nameof(DeleteRangeAsync));
             BulkSpecificationGuard.EnsureEntitySpecification(specification);
             cancellationToken.ThrowIfCancellationRequested();
-            return DeleteRangeAsync(_evaluator.Evaluate(Saved, specification).ToList(), cancellationToken);
+
+            var matched = EvaluateMatchingRows(specification);
+            if (matched.Count == 0)
+            {
+                return Task.FromResult(0);
+            }
+
+            if (!AutoSaveChanges)
+            {
+                for (var i = 0; i < matched.Count; i++)
+                {
+                    var entry = matched[i];
+                    _pendingWrites.Add(new PendingWrite(PendingWriteKind.Delete, entry.Entity, ExactTarget: entry, BoundEntry: null));
+                }
+                return Task.FromResult(0);
+            }
+
+            var batch = new List<PendingWrite>(matched.Count);
+            for (var i = 0; i < matched.Count; i++)
+            {
+                var entry = matched[i];
+                batch.Add(new PendingWrite(PendingWriteKind.Delete, entry.Entity, ExactTarget: entry, BoundEntry: null));
+            }
+
+            return Task.FromResult(Commit(batch));
         }
         catch (Exception ex)
         {
@@ -181,19 +215,23 @@ public class InMemoryRepository<[DynamicallyAccessedMembers(DynamicallyAccessedM
             BulkSpecificationGuard.EnsureEntitySpecification(specification);
             cancellationToken.ThrowIfCancellationRequested();
 
-            // One removal per evaluated entity, so Take(n) removes n entries even when an instance is stored twice.
-            var deleted = _evaluator.Evaluate(Saved, specification).ToList();
+            var deleted = EvaluateMatchingRows(specification);
             if (deleted.Count > 0)
             {
-                var saved = new List<T>(_entities);
-                foreach (var entity in deleted)
+                var toRemove = new HashSet<RowEntry>(deleted, ReferenceEqualityComparer.Instance);
+                var nextRows = new List<RowEntry>(_rows.Count - toRemove.Count);
+                for (var i = 0; i < _rows.Count; i++)
                 {
-                    saved.RemoveAt(saved.FindIndex(stored => ReferenceEquals(stored, entity)));
+                    if (!toRemove.Contains(_rows[i]))
+                    {
+                        nextRows.Add(_rows[i]);
+                    }
                 }
-                _entities = saved;
+                SwapRows(nextRows);
+                return Task.FromResult(toRemove.Count);
             }
 
-            return Task.FromResult(deleted.Count);
+            return Task.FromResult(0);
         }
         catch (Exception ex)
         {
@@ -239,7 +277,16 @@ public class InMemoryRepository<[DynamicallyAccessedMembers(DynamicallyAccessedM
                 return Task.FromResult<T?>(null);
             }
 
-            return Task.FromResult(_entities.FirstOrDefault(entity => Equals(keySelector(entity), id)));
+            for (var i = 0; i < _rows.Count; i++)
+            {
+                var entity = _rows[i].Entity;
+                if (Equals(keySelector(entity), id))
+                {
+                    return Task.FromResult<T?>(entity);
+                }
+            }
+
+            return Task.FromResult<T?>(null);
         }
         catch (Exception ex)
         {
@@ -315,7 +362,12 @@ public class InMemoryRepository<[DynamicallyAccessedMembers(DynamicallyAccessedM
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
-            return Task.FromResult(_entities.ToList());
+            var list = new List<T>(_rows.Count);
+            for (var i = 0; i < _rows.Count; i++)
+            {
+                list.Add(_rows[i].Entity);
+            }
+            return Task.FromResult(list);
         }
         catch (Exception ex)
         {
@@ -374,7 +426,7 @@ public class InMemoryRepository<[DynamicallyAccessedMembers(DynamicallyAccessedM
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
-            return Task.FromResult(_entities.Count);
+            return Task.FromResult(_rows.Count);
         }
         catch (Exception ex)
         {
@@ -418,7 +470,7 @@ public class InMemoryRepository<[DynamicallyAccessedMembers(DynamicallyAccessedM
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
-            return Task.FromResult(_entities.Count > 0);
+            return Task.FromResult(_rows.Count > 0);
         }
         catch (Exception ex)
         {
@@ -493,12 +545,18 @@ public class InMemoryRepository<[DynamicallyAccessedMembers(DynamicallyAccessedM
         return new CancellableAsyncEnumerable<TResult>(_evaluator.Evaluate(Saved, specification));
     }
 
+    private void SwapRows(List<RowEntry> nextRows)
+    {
+        _rows = nextRows;
+        _saved = new RowListView(nextRows);
+    }
+
     private int Write(PendingWriteKind kind, T entity, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        var bound = !AutoSaveChanges && kind != PendingWriteKind.Add && ContainsReference(_entities, entity);
-        var write = new PendingWrite(kind, entity, bound, 0);
+        var boundEntry = !AutoSaveChanges && kind != PendingWriteKind.Add ? FindFirstStoredEntry(entity) : null;
+        var write = new PendingWrite(kind, entity, ExactTarget: null, BoundEntry: boundEntry);
 
         if (!AutoSaveChanges)
         {
@@ -518,27 +576,35 @@ public class InMemoryRepository<[DynamicallyAccessedMembers(DynamicallyAccessedM
             return 0;
         }
 
-        HashSet<T>? storedRefs = null;
-        if (!AutoSaveChanges && kind != PendingWriteKind.Add && entities.Count > 1 && _entities.Count > 0)
-        {
-            storedRefs = new HashSet<T>(_entities, ReferenceEqualityComparer.Instance);
-        }
-
-        Dictionary<T, int>? deleteOccurrences = null;
-        if (kind == PendingWriteKind.Delete && entities.Count > 1)
-        {
-            deleteOccurrences = new Dictionary<T, int>(entities.Count, ReferenceEqualityComparer.Instance);
-        }
-
         if (!AutoSaveChanges)
         {
+            Dictionary<T, RowEntry>? firstStoredByEntity = null;
+            if (kind != PendingWriteKind.Add && entities.Count > 1 && _rows.Count > 0)
+            {
+                firstStoredByEntity = new Dictionary<T, RowEntry>(_rows.Count, ReferenceEqualityComparer.Instance);
+                for (var i = 0; i < _rows.Count; i++)
+                {
+                    firstStoredByEntity.TryAdd(_rows[i].Entity, _rows[i]);
+                }
+            }
+
             for (var i = 0; i < entities.Count; i++)
             {
                 var entity = entities[i];
-                var bound = kind != PendingWriteKind.Add
-                    && (storedRefs is not null ? storedRefs.Contains(entity) : ContainsReference(_entities, entity));
-                var occurrence = NextOccurrence(deleteOccurrences, entity);
-                _pendingWrites.Add(new PendingWrite(kind, entity, bound, occurrence));
+                RowEntry? boundEntry = null;
+                if (kind != PendingWriteKind.Add)
+                {
+                    if (firstStoredByEntity is not null)
+                    {
+                        firstStoredByEntity.TryGetValue(entity, out boundEntry);
+                    }
+                    else
+                    {
+                        boundEntry = FindFirstStoredEntry(entity);
+                    }
+                }
+
+                _pendingWrites.Add(new PendingWrite(kind, entity, ExactTarget: null, BoundEntry: boundEntry));
             }
             return 0;
         }
@@ -546,42 +612,152 @@ public class InMemoryRepository<[DynamicallyAccessedMembers(DynamicallyAccessedM
         var batch = new List<PendingWrite>(entities.Count);
         for (var i = 0; i < entities.Count; i++)
         {
-            var entity = entities[i];
-            var occurrence = NextOccurrence(deleteOccurrences, entity);
-            batch.Add(new PendingWrite(kind, entity, false, occurrence));
+            batch.Add(new PendingWrite(kind, entities[i], ExactTarget: null, BoundEntry: null));
         }
 
         return Commit(batch);
     }
 
-    private static int NextOccurrence(Dictionary<T, int>? occurrences, T entity)
+    private RowEntry? FindFirstStoredEntry(T entity)
     {
-        if (occurrences is null)
+        for (var i = 0; i < _rows.Count; i++)
         {
-            return 0;
-        }
-
-        if (occurrences.TryGetValue(entity, out var count))
-        {
-            occurrences[entity] = count + 1;
-            return count;
-        }
-
-        occurrences[entity] = 1;
-        return 0;
-    }
-
-    private static bool ContainsReference(List<T> entities, T entity)
-    {
-        for (var i = 0; i < entities.Count; i++)
-        {
-            if (ReferenceEquals(entities[i], entity))
+            if (ReferenceEquals(_rows[i].Entity, entity))
             {
-                return true;
+                return _rows[i];
             }
         }
 
-        return false;
+        return null;
+    }
+
+    private List<RowEntry> EvaluateMatchingRows(ISpecification<T> specification)
+    {
+        if (_rows.Count == 0)
+        {
+            var matchedWhenEmpty = _evaluator.Evaluate(Saved, specification).ToList();
+            if (matchedWhenEmpty.Count > 0)
+            {
+                throw MissingEntityException("delete");
+            }
+            return [];
+        }
+
+        var entryByEntity = new Dictionary<T, RowEntry>(_rows.Count, ReferenceEqualityComparer.Instance);
+        var hasDuplicateReferences = false;
+        for (var i = 0; i < _rows.Count; i++)
+        {
+            if (!entryByEntity.TryAdd(_rows[i].Entity, _rows[i]))
+            {
+                hasDuplicateReferences = true;
+                break;
+            }
+        }
+
+        if (!hasDuplicateReferences)
+        {
+            var matchedEntities = _evaluator.Evaluate(Saved, specification).ToList();
+            var result = new List<RowEntry>(matchedEntities.Count);
+            for (var i = 0; i < matchedEntities.Count; i++)
+            {
+                if (entryByEntity.TryGetValue(matchedEntities[i], out var entry))
+                {
+                    result.Add(entry);
+                }
+                else
+                {
+                    throw MissingEntityException("delete");
+                }
+            }
+            return result;
+        }
+
+        if (_evaluator.UsesDefaultEvaluators)
+        {
+            return EvaluateMatchingRowsWithDuplicateReferences(_rows, specification);
+        }
+
+        var queues = new Dictionary<T, Queue<RowEntry>>(ReferenceEqualityComparer.Instance);
+        var lastByEntity = new Dictionary<T, RowEntry>(ReferenceEqualityComparer.Instance);
+        for (var i = 0; i < _rows.Count; i++)
+        {
+            var row = _rows[i];
+            if (!queues.TryGetValue(row.Entity, out var queue))
+            {
+                queue = new Queue<RowEntry>();
+                queues[row.Entity] = queue;
+            }
+            queue.Enqueue(row);
+            lastByEntity[row.Entity] = row;
+        }
+
+        var customMatched = _evaluator.Evaluate(Saved, specification).ToList();
+        var customResult = new List<RowEntry>(customMatched.Count);
+        for (var i = 0; i < customMatched.Count; i++)
+        {
+            var entity = customMatched[i];
+            if (queues.TryGetValue(entity, out var queue))
+            {
+                customResult.Add(queue.Count > 0 ? queue.Dequeue() : lastByEntity[entity]);
+            }
+            else
+            {
+                throw MissingEntityException("delete");
+            }
+        }
+
+        return customResult;
+    }
+
+    private static List<RowEntry> EvaluateMatchingRowsWithDuplicateReferences(List<RowEntry> rows, ISpecification<T> specification)
+    {
+        var tracker = new TrackingRowSource(rows);
+        IEnumerable<T> filtered = WhereEvaluator.Instance.Evaluate(tracker, specification);
+        filtered = SearchMemoryEvaluator.Instance.Evaluate(filtered, specification);
+        filtered = DistinctEvaluator.Instance.Evaluate(filtered, specification);
+
+        var capture = new CapturingRowSource(filtered, tracker);
+        var ordered = OrderEvaluator.Instance.Evaluate(capture, specification);
+
+        var result = new List<RowEntry>();
+        if (ReferenceEquals(ordered, capture))
+        {
+            foreach (var _ in PaginationEvaluator.Instance.Evaluate(ordered, specification))
+            {
+                result.Add(tracker.CurrentRow!);
+            }
+
+            return result;
+        }
+
+        if (specification.Take == 0)
+        {
+            return result;
+        }
+
+        var queues = capture.EnableQueuing();
+        var skip = specification.Skip > 0 ? specification.Skip : 0;
+        var take = specification.Take;
+        var skipped = 0;
+        var taken = 0;
+
+        foreach (var item in ordered)
+        {
+            var row = queues[item].Dequeue();
+            if (skipped < skip)
+            {
+                skipped++;
+                continue;
+            }
+
+            result.Add(row);
+            if (take >= 0 && ++taken >= take)
+            {
+                break;
+            }
+        }
+
+        return result;
     }
 
     private int Commit(IReadOnlyList<PendingWrite> writes)
@@ -591,14 +767,15 @@ public class InMemoryRepository<[DynamicallyAccessedMembers(DynamicallyAccessedM
             return 0;
         }
 
-        var slots = new List<CommitSlot>(_entities.Count + writes.Count);
-        for (var i = 0; i < _entities.Count; i++)
+        var slots = new List<CommitSlot>(_rows.Count + writes.Count);
+        for (var i = 0; i < _rows.Count; i++)
         {
-            slots.Add(new CommitSlot(_entities[i], SlotState.Unchanged));
+            var entry = _rows[i];
+            slots.Add(new CommitSlot(entry, entry.Entity, SlotState.Unchanged));
         }
 
         HashSet<T>? addedRefs = null;
-        HashSet<T>? cancelledAdds = null;
+        HashSet<T>? cancelledAddedEntities = null;
 
         for (var i = 0; i < writes.Count; i++)
         {
@@ -609,16 +786,14 @@ public class InMemoryRepository<[DynamicallyAccessedMembers(DynamicallyAccessedM
                     addedRefs ??= new HashSet<T>(ReferenceEqualityComparer.Instance);
                     if (addedRefs.Add(write.Entity))
                     {
-                        cancelledAdds?.Remove(write.Entity);
-                        slots.Add(new CommitSlot(write.Entity, SlotState.Added));
+                        cancelledAddedEntities?.Remove(write.Entity);
+                        slots.Add(new CommitSlot(new RowEntry(write.Entity), write.Entity, SlotState.Added));
                     }
                     break;
 
                 case PendingWriteKind.Update:
                 {
-                    var allowKeyFallback = !write.BoundToStoredInstance
-                        && (cancelledAdds is null || !cancelledAdds.Contains(write.Entity));
-                    var index = FindSlotIndexForUpdate(slots, write.Entity, allowKeyFallback);
+                    var index = FindSlotIndex(slots, write, "update", cancelledAddedEntities);
                     var slot = slots[index];
                     if (slot.State != SlotState.Deleted)
                     {
@@ -640,17 +815,13 @@ public class InMemoryRepository<[DynamicallyAccessedMembers(DynamicallyAccessedM
 
                 case PendingWriteKind.Delete:
                 {
-                    var allowKeyFallback = !write.BoundToStoredInstance
-                        && (cancelledAdds is null || !cancelledAdds.Contains(write.Entity));
-                    var index = FindSlotIndexForDelete(slots, write.Entity, write.Occurrence, allowKeyFallback);
+                    var index = FindSlotIndex(slots, write, "delete", cancelledAddedEntities);
                     var slot = slots[index];
                     if (slot.State == SlotState.Added)
                     {
                         addedRefs?.Remove(slot.Entity);
-                        cancelledAdds ??= new HashSet<T>(ReferenceEqualityComparer.Instance);
-                        cancelledAdds.Add(slot.Entity);
-                        cancelledAdds.Add(slot.OriginalEntity);
-                        cancelledAdds.Add(write.Entity);
+                        cancelledAddedEntities ??= new HashSet<T>(ReferenceEqualityComparer.Instance);
+                        cancelledAddedEntities.Add(slot.Entity);
                         slots.RemoveAt(index);
                     }
                     else if (slot.State != SlotState.Deleted)
@@ -663,7 +834,7 @@ public class InMemoryRepository<[DynamicallyAccessedMembers(DynamicallyAccessedM
             }
         }
 
-        var saved = new List<T>(slots.Count);
+        var nextRows = new List<RowEntry>(slots.Count);
         var affected = 0;
         for (var i = 0; i < slots.Count; i++)
         {
@@ -675,23 +846,39 @@ public class InMemoryRepository<[DynamicallyAccessedMembers(DynamicallyAccessedM
 
             if (slot.State != SlotState.Deleted)
             {
-                saved.Add(slot.Entity);
+                nextRows.Add(ReferenceEquals(slot.Entry.Entity, slot.Entity) ? slot.Entry : new RowEntry(slot.Entity));
             }
         }
 
-        _entities = saved;
+        SwapRows(nextRows);
         return affected;
     }
 
-    private int FindSlotIndexForUpdate(List<CommitSlot> slots, T entity, bool allowKeyFallback)
+    private int FindSlotIndex(List<CommitSlot> slots, PendingWrite write, string operation, HashSet<T>? cancelledAddedEntities)
     {
-        var index = FindByReference(slots, entity, deleted: false);
+        if (write.ExactTarget is { } exactTarget)
+        {
+            var targetIndex = FindByEntry(slots, exactTarget);
+            return targetIndex >= 0 ? targetIndex : throw MissingEntityException(operation);
+        }
+
+        // Strict priority: Live Entity -> Deleted Entity -> BoundEntry -> Key (when unbound and not a cancelled Added entity).
+        var index = FindByEntityReference(slots, write.Entity, deleted: false);
         if (index < 0)
         {
-            index = FindByReference(slots, entity, deleted: true);
+            index = FindByEntityReference(slots, write.Entity, deleted: true);
         }
 
-        if (index < 0 && allowKeyFallback && _keySelector is { } keySelector && keySelector(entity) is { } key)
+        if (index < 0 && write.BoundEntry is { } boundEntry)
+        {
+            index = FindByEntry(slots, boundEntry);
+            return index >= 0 ? index : throw MissingEntityException(operation);
+        }
+
+        if (index < 0
+            && (cancelledAddedEntities is null || !cancelledAddedEntities.Contains(write.Entity))
+            && _keySelector is { } keySelector
+            && keySelector(write.Entity) is { } key)
         {
             index = FindByKey(slots, keySelector, key, deleted: false);
             if (index < 0)
@@ -700,40 +887,18 @@ public class InMemoryRepository<[DynamicallyAccessedMembers(DynamicallyAccessedM
             }
         }
 
-        return index >= 0
-            ? index
-            : throw MissingEntityException("update");
-    }
-
-    private int FindSlotIndexForDelete(List<CommitSlot> slots, T entity, int occurrence, bool allowKeyFallback)
-    {
-        var index = FindByReferenceOccurrence(slots, entity, occurrence);
-
-        if (index < 0 && allowKeyFallback && _keySelector is { } keySelector && keySelector(entity) is { } key)
-        {
-            index = FindByKey(slots, keySelector, key, deleted: false);
-            if (index < 0)
-            {
-                index = FindByKey(slots, keySelector, key, deleted: true);
-            }
-        }
-
-        return index >= 0
-            ? index
-            : throw MissingEntityException("delete");
+        return index >= 0 ? index : throw MissingEntityException(operation);
     }
 
     private static InvalidOperationException MissingEntityException(string operation) => new(
         $"Can't {operation} the {typeof(T).Name}: the InMemoryRepository holds neither that instance nor one with its key. " +
         "Add it first, or seed the repository with it.");
 
-    private static int FindByReference(List<CommitSlot> slots, T entity, bool deleted)
+    private static int FindByEntry(List<CommitSlot> slots, RowEntry entry)
     {
         for (var i = 0; i < slots.Count; i++)
         {
-            var slot = slots[i];
-            if ((slot.State == SlotState.Deleted) == deleted
-                && (ReferenceEquals(slot.Entity, entity) || ReferenceEquals(slot.OriginalEntity, entity)))
+            if (ReferenceEquals(slots[i].Entry, entry))
             {
                 return i;
             }
@@ -742,30 +907,17 @@ public class InMemoryRepository<[DynamicallyAccessedMembers(DynamicallyAccessedM
         return -1;
     }
 
-    private static int FindByReferenceOccurrence(List<CommitSlot> slots, T entity, int occurrence)
+    private static int FindByEntityReference(List<CommitSlot> slots, T entity, bool deleted)
     {
-        var seen = 0;
-        var lastDeleted = -1;
         for (var i = 0; i < slots.Count; i++)
         {
-            var slot = slots[i];
-            if (ReferenceEquals(slot.Entity, entity) || ReferenceEquals(slot.OriginalEntity, entity))
+            if ((slots[i].State == SlotState.Deleted) == deleted && ReferenceEquals(slots[i].Entity, entity))
             {
-                if (seen == occurrence)
-                {
-                    return i;
-                }
-
-                if (slot.State == SlotState.Deleted)
-                {
-                    lastDeleted = i;
-                }
-
-                seen++;
+                return i;
             }
         }
 
-        return lastDeleted;
+        return -1;
     }
 
     private static int FindByKey(List<CommitSlot> slots, Func<T, object?> keySelector, object key, bool deleted)
@@ -834,6 +986,75 @@ public class InMemoryRepository<[DynamicallyAccessedMembers(DynamicallyAccessedM
         }
     }
 
+    private sealed class RowEntry(T entity)
+    {
+        public T Entity { get; } = entity;
+    }
+
+    private sealed class RowListView(List<RowEntry> rows) : IReadOnlyList<T>
+    {
+        public T this[int index] => rows[index].Entity;
+        public int Count => rows.Count;
+
+        public IEnumerator<T> GetEnumerator()
+        {
+            for (var i = 0; i < rows.Count; i++)
+            {
+                yield return rows[i].Entity;
+            }
+        }
+
+        IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
+    private sealed class TrackingRowSource(List<RowEntry> rows) : IEnumerable<T>
+    {
+        public RowEntry? CurrentRow { get; private set; }
+
+        public IEnumerator<T> GetEnumerator()
+        {
+            for (var i = 0; i < rows.Count; i++)
+            {
+                var row = rows[i];
+                CurrentRow = row;
+                yield return row.Entity;
+            }
+        }
+
+        IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
+    private sealed class CapturingRowSource(IEnumerable<T> source, TrackingRowSource tracker) : IEnumerable<T>
+    {
+        private Dictionary<T, Queue<RowEntry>>? _queues;
+
+        public Dictionary<T, Queue<RowEntry>> EnableQueuing()
+        {
+            _queues = new Dictionary<T, Queue<RowEntry>>(ReferenceEqualityComparer.Instance);
+            return _queues;
+        }
+
+        public IEnumerator<T> GetEnumerator()
+        {
+            foreach (var item in source)
+            {
+                if (_queues is not null)
+                {
+                    if (!_queues.TryGetValue(item, out var queue))
+                    {
+                        queue = new Queue<RowEntry>();
+                        _queues[item] = queue;
+                    }
+                    queue.Enqueue(tracker.CurrentRow!);
+                }
+
+                yield return item;
+            }
+        }
+
+        IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
     private enum PendingWriteKind : byte
     {
         Add,
@@ -841,7 +1062,11 @@ public class InMemoryRepository<[DynamicallyAccessedMembers(DynamicallyAccessedM
         Delete,
     }
 
-    private readonly record struct PendingWrite(PendingWriteKind Kind, T Entity, bool BoundToStoredInstance, int Occurrence);
+    private readonly record struct PendingWrite(
+        PendingWriteKind Kind,
+        T Entity,
+        RowEntry? ExactTarget,
+        RowEntry? BoundEntry);
 
     private enum SlotState : byte
     {
@@ -851,9 +1076,9 @@ public class InMemoryRepository<[DynamicallyAccessedMembers(DynamicallyAccessedM
         Deleted,
     }
 
-    private struct CommitSlot(T entity, SlotState state)
+    private struct CommitSlot(RowEntry entry, T entity, SlotState state)
     {
-        public T OriginalEntity = entity;
+        public RowEntry Entry = entry;
         public T Entity = entity;
         public SlotState State = state;
     }
