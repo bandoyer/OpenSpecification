@@ -9,10 +9,10 @@ grand_parent: Features
 
 # AsNoTrackingWithIdentityResolution
 
-The `AsNoTrackingWithIdentityResolution` feature applies this method to the query executed by [EF Core](https://docs.microsoft.com/en-us/ef/core/change-tracking/identity-resolution#identity-resolution-and-queries).
+The `AsNoTrackingWithIdentityResolution` feature applies this method to the query executed by [EF Core](https://learn.microsoft.com/en-us/ef/core/change-tracking/identity-resolution#identity-resolution-and-queries).
 
 Compatible with the following providers:
-- [EF Core](https://docs.microsoft.com/en-us/ef/core/change-tracking/identity-resolution#identity-resolution-and-queries)
+- [EF Core](https://learn.microsoft.com/en-us/ef/core/change-tracking/identity-resolution#identity-resolution-and-queries)
 
 No-tracking queries can be forced to perform identity resolution by using `AsNoTrackingWithIdentityResolution`. The query will then keep track of returned instances (without tracking them in the normal way) and ensure no duplicates are created in the query results.
 

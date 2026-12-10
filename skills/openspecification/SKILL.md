@@ -76,7 +76,7 @@ public class CustomersPerCitySpec : Specification<Customer, CityCount>
 }
 ```
 
-- Entity `OrderBy` before `Select` orders entities; it can't be combined with a projected `Distinct()` or with an `OrderBy` after `Select`. Order after the projection instead. (On an entity specification, `OrderBy` with `Distinct()` is fine.)
+- Entity `OrderBy` or entity `Skip`/`Take` before `Select` can't be combined with a projected `Distinct()`, post-projection `OrderBy`, mixed cross-stage `Skip`/`Take`, or `GroupBy`; order or slice after the projection instead. (On an entity specification, `OrderBy` with `Distinct()` is fine.)
 - EF Core can't translate an `OrderBy` on a positional record's member after `Select`, such as `Select(c => new CustomerDto(c.Id, c.Name)).OrderBy(d => d.Name)`. Order the entities before a plain `Select`, or project to a scalar or a member-initialized DTO.
 - `GroupBy(key, result)` is a shorthand when you need no `Having` or group ordering.
 
@@ -138,7 +138,7 @@ Out-of-range pages and sizes are clamped (defaults 10 per page, at most 100; ove
 
 - `AddAsync`, `UpdateAsync`, `DeleteAsync` and their `Range` forms save immediately unless `AutoSaveChanges` is `false`.
 - `UpdateAsync` on a tracked entity saves only changed properties. On a detached entity it marks only the root `Modified`; navigations and `OwnsOne` entries are left alone. Load the aggregate tracked, change it, then save.
-- Bulk: `ExecuteDeleteAsync(spec)` and `ExecuteUpdateAsync(spec, setters)` run one SQL statement, skip the change tracker and `AutoSaveChanges`, and accept entity specifications only.
+- Bulk: `DeleteRangeAsync(spec)`, `ExecuteDeleteAsync(spec)`, and `ExecuteUpdateAsync(spec, setters)` accept entity specifications only (projection specs throw `NotSupportedException`, OSPEC007). `ExecuteDeleteAsync` and `ExecuteUpdateAsync` run one SQL statement and skip the change tracker and `AutoSaveChanges`.
 
 ```csharp
 using OpenSpecification.EntityFrameworkCore;
@@ -187,14 +187,15 @@ public static class DeactivateCityHandlerTest
 
 ## Pitfalls
 
-Each line: what fails, what it throws, the build warning the bundled analyzer shows, and the fix. The analyzer checks only unconditional calls in a specification's constructor or `Specification.For` lambda.
+Each line: what fails, what it throws, the build warning the bundled analyzer (`OSPEC001`–`OSPEC007`) shows, and the fix. `OSPEC001`–`OSPEC006` check unconditional calls in constructors, `Specification.For` lambdas, and (`OSPEC003`/`OSPEC004`) `WithProjectionOf` compositions; `OSPEC007` checks `ISpecification<T, TResult>` types at bulk call sites.
 
 1. `Query.PostProcessingAction(...)` on a spec passed to `FirstOrDefaultAsync` (or any path outside the list above): `NotSupportedException`, OSPEC004. Use `ListAsync`, or move the logic into `Where`.
 2. `Query.OrderBy(c => c.Name).Take(10)` on a spec passed to `PagedListAsync`: `ArgumentException`, OSPEC003. Drop `Skip`/`Take`; the `IPagingFilter` sets the page.
-3. `Query.OrderBy(c => c.Name); Query.Select(c => c.City).Distinct();`: `NotSupportedException`, OSPEC002. Write `Query.Select(c => c.City).Distinct().OrderBy(city => city)`.
+3. `Query.OrderBy(c => c.Name); Query.Select(c => c.City).Distinct();` (also entity `Skip`/`Take` — including `Skip(0)` — with `Distinct()`, post-projection `OrderBy`, or mixed cross-stage `Skip`/`Take`, and entity/group ordering or paging conflicts with `GroupBy`): `NotSupportedException`, OSPEC002. Order or slice after the projection (`Query.Select(c => c.City).Distinct().OrderBy(city => city)`) or on the grouped builder.
 4. A `Specification<Customer, string>` that never calls `Select`, `SelectMany`, `GroupBy(...).Select(...)`, or `GroupBy(key, result)` (calling 1-arg `GroupBy` alone has no selector): `SelectorNotFoundException`, OSPEC001. Add the selector.
 5. `Query.OrderBy(c => c.Name); Query.OrderBy(c => c.City);`: `DuplicateOrderChainException`, OSPEC005 (also a second `Skip`, `Take` or `GroupBy`). Use `ThenBy`.
-6. `Query.Select(...)` and `Query.SelectMany(...)` in one spec: `ConcurrentSelectorsException`, OSPEC006. Keep one selector.
+6. Combining any two of `Query.Select(...)`, `Query.SelectMany(...)`, and `Query.GroupBy(...)` in one spec: `ConcurrentSelectorsException`, OSPEC006. Keep one selector.
+7. Passing a projection spec (`ISpecification<Customer, string>`) to `DeleteRangeAsync(spec)`, `ExecuteDeleteAsync(spec)`, or `ExecuteUpdateAsync(spec, ...)`: `NotSupportedException`, OSPEC007. Pass an entity specification (`ISpecification<Customer>`).
 
 From Ardalis.Specification (each fails to compile, or names a removed API):
 

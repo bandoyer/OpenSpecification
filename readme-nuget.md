@@ -1,6 +1,6 @@
 A .NET library for building query specifications: reusable, testable query objects for EF Core and in-memory collections. OpenSpecification continues Ardalis.Specification under the MIT license.
 
-- `OpenSpecification`: specifications, the `Query` builder, repository interfaces, in-memory evaluation, `InMemoryRepository<T>` for tests, and build-time analyzers (OSPEC001 to OSPEC006). Trim- and NativeAOT-compatible (`IsTrimmable`, `IsAotCompatible`).
+- `OpenSpecification`: specifications, the `Query` builder, repository interfaces, in-memory evaluation, `InMemoryRepository<T>` for tests, and build-time analyzers (OSPEC001 to OSPEC007). Trim- and NativeAOT-compatible (`IsTrimmable`, `IsAotCompatible`).
 - `OpenSpecification.EntityFrameworkCore`: `RepositoryBase<T>`, `ContextFactoryRepositoryBase<TEntity, TContext>` and `DbSet` extensions. Trim-compatible (`IsTrimmable`).
 - Targets `net10.0` (EF Core 10) and `net11.0` (EF Core 11). EF6 and older frameworks stay on 10.x.
 - Install with `dotnet add package OpenSpecification.EntityFrameworkCore` (it brings `OpenSpecification`). Namespaces: `OpenSpecification`, `OpenSpecification.EntityFrameworkCore`, `OpenSpecification.Paging`, `OpenSpecification.Testing`.
@@ -85,11 +85,12 @@ var found = await repo.ListAsync(new ActiveCustomersSpec("Oslo"));
 
 ## Rules that throw
 
-The bundled analyzer reports most of these at build time as warnings OSPEC001 to OSPEC006 ([rules](https://bandoyer.github.io/OpenSpecification/usage/analyzers.html)).
+The bundled analyzer reports most of these at build time as warnings OSPEC001 to OSPEC007 ([rules](https://bandoyer.github.io/OpenSpecification/usage/analyzers.html)).
 
 
-- `PostProcessingAction` runs only in `ListAsync`, `DbSet` `ToListAsync`/`ToEnumerableAsync` and `Evaluate`; every other execution method throws `NotSupportedException` for a specification that has one (OSPEC004). `WithSpecification(spec)` and `SpecificationEvaluator.GetQuery` ignore it, so a query composed from them returns unprocessed rows even once materialized.
-- On a projection, an entity `OrderBy` can't be combined with a projected `Distinct()` or an `OrderBy` after `Select` (OSPEC002); order after the projection. On an entity specification, `OrderBy` with `Distinct()` is fine.
-- `CountAsync`/`AnyAsync` on a projection specification count projected results (distinct values, groups, flattened rows), as `PagedListAsync` reports `TotalItems`.
+- `PostProcessingAction` runs only in `ListAsync`, `DbSet` `ToListAsync`/`ToEnumerableAsync` and `Evaluate`; every other execution method throws `NotSupportedException` for a specification that has one (OSPEC004; entity-level actions also throw on projected list methods and grouped `Evaluate`). `WithSpecification(spec)` and `SpecificationEvaluator.GetQuery` ignore it, so a query composed from them returns unprocessed rows even once materialized.
+- On a projection, entity `OrderBy` or entity `Skip`/`Take` (including `Skip(0)`) can't be combined with a projected `Distinct()`, post-projection `OrderBy`, or `GroupBy`, nor mixed across stages (entity `Skip` + projected `Take` or vice versa), nor group `OrderBy` with `Distinct()` or post-select `OrderBy` (OSPEC002); order or slice after the projection (on an entity specification, `OrderBy` with `Distinct()` is fine). Keep a single selector kind (`Select`, `SelectMany`, or `GroupBy`; combining any two throws `ConcurrentSelectorsException`, OSPEC006).
+- Bulk entity operations (`DeleteRangeAsync(ISpecification<T>)`, `ExecuteDeleteAsync`, `ExecuteUpdateAsync`) accept entity specifications only and throw `NotSupportedException` for projection specifications (`ISpecification<T, TResult>`, OSPEC007).
+- `CountAsync`/`AnyAsync` on a projection specification count/check projected results (distinct values, groups, flattened rows), as `PagedListAsync` reports `TotalItems`.
 - `UpdateAsync` on a detached entity marks only the root `Modified`.
 - Removed from Ardalis.Specification and 10.x: `GetBySpecAsync` (use `FirstOrDefaultAsync`), `SingleResultSpecification` (use `Specification<T>`), `OrderByResult` (use `Select(...).OrderBy(...)`), `EnableCache`/`WithCacheKey` (they never cached; cache in your own layer, e.g. `HybridCache`), `EFRepositoryFactory` (inject `IDbContextFactory<TContext>`).

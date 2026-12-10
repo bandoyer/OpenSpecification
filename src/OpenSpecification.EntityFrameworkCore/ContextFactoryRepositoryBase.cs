@@ -582,7 +582,7 @@ public abstract class ContextFactoryRepositoryBase<
     /// <param name="specification">The encapsulated query logic.</param>
     /// <param name="dbContext">The DbContext instance.</param>
     /// <param name="stage">The evaluation stage controlling which partial evaluators participate.</param>
-    /// <returns>The filtered entities as an <see cref="IQueryable{T}"/>.</returns>
+    /// <returns>The filtered entities as an <see cref="IQueryable{TEntity}">IQueryable&lt;TEntity&gt;</see>.</returns>
     /// <exception cref="ArgumentNullException">If <paramref name="specification"/> or <paramref name="dbContext"/> is <see langword="null"/>.</exception>
     protected virtual IQueryable<TEntity> ApplySpecification(ISpecification<TEntity> specification, TContext dbContext, SpecificationEvaluationStage stage = SpecificationEvaluationStage.Full)
     {
@@ -602,7 +602,7 @@ public abstract class ContextFactoryRepositoryBase<
     /// <typeparam name="TResult">The type of the value returned by the projection.</typeparam>
     /// <param name="specification">The encapsulated query logic.</param>
     /// <param name="dbContext">The DbContext instance.</param>
-    /// <returns>The filtered projected entities as an <see cref="IQueryable{T}"/>.</returns>
+    /// <returns>The filtered projected entities as an <see cref="IQueryable{TResult}">IQueryable&lt;TResult&gt;</see>.</returns>
     /// <exception cref="ArgumentNullException">If <paramref name="specification"/> or <paramref name="dbContext"/> is <see langword="null"/>.</exception>
     /// <remarks>
     /// Delegates directly to <see cref="ISpecificationEvaluator.GetQuery{T, TResult}(IQueryable{T}, ISpecification{T, TResult})"/>

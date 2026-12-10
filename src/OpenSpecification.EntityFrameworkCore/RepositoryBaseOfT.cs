@@ -463,7 +463,7 @@ public abstract class RepositoryBase<[DynamicallyAccessedMembers(EfCoreTrimAnnot
     /// </summary>
     /// <typeparam name="TResult">The type of the value returned by the projection.</typeparam>
     /// <param name="specification">The encapsulated query logic.</param>
-    /// <returns>The filtered projected entities as an <see cref="IQueryable{T}"/>.</returns>
+    /// <returns>The filtered projected entities as an <see cref="IQueryable{TResult}">IQueryable&lt;TResult&gt;</see>.</returns>
     /// <exception cref="ArgumentNullException">If <paramref name="specification"/> is <see langword="null"/>.</exception>
     /// <remarks>
     /// Delegates directly to <see cref="ISpecificationEvaluator.GetQuery{T, TResult}(IQueryable{T}, ISpecification{T, TResult})"/>

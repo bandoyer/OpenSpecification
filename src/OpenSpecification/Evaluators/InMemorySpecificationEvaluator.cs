@@ -140,11 +140,11 @@ public class InMemorySpecificationEvaluator : IInMemorySpecificationEvaluator
     /// <typeparam name="T">The type of the entity.</typeparam>
     /// <typeparam name="TResult">The type of the projected result.</typeparam>
     /// <param name="source">The enumerable source.</param>
-    /// <param name="specification">The specification to evaluate. It cannot define <c>Skip</c> (&gt; 0) or <c>Take</c> (&gt;= 0), including group-level <c>Skip</c> or <c>Take</c>, nor a <c>PostProcessingAction</c>.</param>
+    /// <param name="specification">The specification to evaluate. It cannot define <c>Skip</c> (&gt; 0) or <c>Take</c> (&gt;= 0), including post-projection <see cref="ISpecification{T, TResult}.ResultSkip"/>/<see cref="ISpecification{T, TResult}.ResultTake"/> or group-level <c>Skip</c> or <c>Take</c>, nor a <c>PostProcessingAction</c>.</param>
     /// <param name="filter">The page and page size requested.</param>
     /// <returns>The page's projected items and pagination details.</returns>
     /// <exception cref="ArgumentNullException">If <paramref name="source"/>, <paramref name="specification"/>, or <paramref name="filter"/> is null.</exception>
-    /// <exception cref="ArgumentException">If <paramref name="specification"/> defines <c>Skip</c> (&gt; 0) or <c>Take</c> (&gt;= 0), including group-level <c>Skip</c> or <c>Take</c>.</exception>
+    /// <exception cref="ArgumentException">If <paramref name="specification"/> defines <c>Skip</c> (&gt; 0) or <c>Take</c> (&gt;= 0), including post-projection <see cref="ISpecification{T, TResult}.ResultSkip"/>/<see cref="ISpecification{T, TResult}.ResultTake"/> or group-level <c>Skip</c> or <c>Take</c>.</exception>
     /// <exception cref="NotSupportedException">If <paramref name="specification"/> defines an entity-level or projection-level <c>PostProcessingAction</c>.</exception>
     /// <remarks>Uses <see cref="PaginationSettings.Default"/> for the default page size and limit.</remarks>
     public virtual PagedResult<TResult> EvaluatePaged<T, TResult>(IEnumerable<T> source, ISpecification<T, TResult> specification, IPagingFilter filter)
@@ -162,12 +162,12 @@ public class InMemorySpecificationEvaluator : IInMemorySpecificationEvaluator
     /// <typeparam name="T">The type of the entity.</typeparam>
     /// <typeparam name="TResult">The type of the projected result.</typeparam>
     /// <param name="source">The enumerable source.</param>
-    /// <param name="specification">The specification to evaluate. It cannot define <c>Skip</c> (&gt; 0) or <c>Take</c> (&gt;= 0), including group-level <c>Skip</c> or <c>Take</c>, nor a <c>PostProcessingAction</c>.</param>
+    /// <param name="specification">The specification to evaluate. It cannot define <c>Skip</c> (&gt; 0) or <c>Take</c> (&gt;= 0), including post-projection <see cref="ISpecification{T, TResult}.ResultSkip"/>/<see cref="ISpecification{T, TResult}.ResultTake"/> or group-level <c>Skip</c> or <c>Take</c>, nor a <c>PostProcessingAction</c>.</param>
     /// <param name="filter">The page and page size requested.</param>
     /// <param name="settings">The default page size and the page size limit.</param>
     /// <returns>The page's projected items and pagination details.</returns>
     /// <exception cref="ArgumentNullException">If <paramref name="source"/>, <paramref name="specification"/>, <paramref name="filter"/>, or <paramref name="settings"/> is null.</exception>
-    /// <exception cref="ArgumentException">If <paramref name="specification"/> defines <c>Skip</c> (&gt; 0) or <c>Take</c> (&gt;= 0), including group-level <c>Skip</c> or <c>Take</c>.</exception>
+    /// <exception cref="ArgumentException">If <paramref name="specification"/> defines <c>Skip</c> (&gt; 0) or <c>Take</c> (&gt;= 0), including post-projection <see cref="ISpecification{T, TResult}.ResultSkip"/>/<see cref="ISpecification{T, TResult}.ResultTake"/> or group-level <c>Skip</c> or <c>Take</c>.</exception>
     /// <exception cref="NotSupportedException">If <paramref name="specification"/> defines an entity-level or projection-level <c>PostProcessingAction</c>.</exception>
     public virtual PagedResult<TResult> EvaluatePaged<T, TResult>(IEnumerable<T> source, ISpecification<T, TResult> specification, IPagingFilter filter, PaginationSettings settings)
     {

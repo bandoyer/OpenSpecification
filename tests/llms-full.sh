@@ -55,6 +55,7 @@ Full single-file reference: [llms-full.txt](https://bandoyer.github.io/OpenSpeci
 
 ## Optional
 
+- [Changelog](https://github.com/bandoyer/OpenSpecification/blob/main/CHANGELOG.md): optional changelog.
 - [Related](https://bandoyer.github.io/OpenSpecification/related/info.html): optional page.
 - [External](https://example.com/external-repo): external link allowed in Optional.
 EOF
@@ -88,6 +89,12 @@ Before rule.
 ---
 
 After rule.
+EOF
+
+  cat > "$dir/CHANGELOG.md" <<'EOF'
+# Changelog
+
+OPTIONAL_CHANGELOG_SENTINEL
 EOF
 
   cat > "$dir/docs/related/info.md" <<'EOF'
@@ -151,6 +158,8 @@ assert text.endswith("\n"), "missing trailing newline"
 assert "Full single-file reference:" not in text, "preamble self-link should be omitted"
 assert "Generated from `docs/llms.txt`" in text, "missing generated note"
 assert "OPTIONAL_SENTINEL" not in text, "Optional page leaked"
+assert "OPTIONAL_CHANGELOG_SENTINEL" not in text, "Optional GitHub blob CHANGELOG leaked"
+assert "CHANGELOG.md" not in text, "Optional CHANGELOG URL leaked"
 assert "external-repo" not in text, "Optional external URL leaked"
 assert "layout: default" not in text, "YAML front matter leaked (layout)"
 assert "nav_order: 1" not in text, "YAML front matter leaked (nav_order)"

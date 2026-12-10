@@ -4,7 +4,7 @@ namespace OpenSpecification;
 
 /// <summary>
 /// <para>
-/// A <see cref="IRepositoryBase{T}" /> can be used to query instances of <typeparamref name="T" />.
+/// An <see cref="IReadRepositoryBase{T}" /> can be used to query instances of <typeparamref name="T" />.
 /// An <see cref="ISpecification{T}"/> (or derived) is used to encapsulate the LINQ queries against the database.
 /// </para>
 /// </summary>
@@ -173,7 +173,7 @@ public interface IReadRepositoryBase<T> where T : class
     /// A task that represents the asynchronous operation. The task result contains true if the 
     /// source sequence contains any elements; otherwise, false.
     /// </returns>
-    /// <remarks>It evaluates the criteria only (<c>Where</c>, <c>Search</c> and entity <c>Distinct()</c>), so <c>Skip</c>, <c>Take</c>, ordering and includes don't change it. A projection specification binds to the <c>AnyAsync{TResult}</c> overload, which counts projected results; cast it to <c>ISpecification&lt;T&gt;</c> to ask about its matching entities.</remarks>
+    /// <remarks>It evaluates the criteria only (<c>Where</c>, <c>Search</c> and entity <c>Distinct()</c>), so <c>Skip</c>, <c>Take</c>, ordering and includes don't change it. A projection specification binds to the <c>AnyAsync{TResult}</c> overload, which checks whether any projected result exists; cast it to <c>ISpecification&lt;T&gt;</c> to ask about its matching entities.</remarks>
     /// <exception cref="NotSupportedException">If <paramref name="specification"/> defines a <c>PostProcessingAction</c>, before any query runs: only <c>ListAsync</c>, the <c>DbSet</c> extensions <c>ToListAsync</c> and <c>ToEnumerableAsync</c>, and <c>Evaluate</c> apply one (analyzer rule OSPEC004). Express a filter in <c>Where</c>.</exception>
     Task<bool> AnyAsync(ISpecification<T> specification, CancellationToken cancellationToken = default);
 

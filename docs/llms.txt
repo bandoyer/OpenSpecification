@@ -2,7 +2,7 @@
 
 > OpenSpecification is a .NET library for query specifications: reusable, testable query objects (`Specification<T>`, `Specification<T, TResult>`) evaluated by EF Core or in memory. It continues Ardalis.Specification under the MIT license. v12 targets net10.0 (EF Core 10) and net11.0 (EF Core 11); `OpenSpecification` is trim- and NativeAOT-compatible (`IsTrimmable`/`IsAotCompatible`), `OpenSpecification.EntityFrameworkCore` is trim-compatible (`IsTrimmable`), and EF6/older frameworks stay on 10.x.
 
-Packages: `OpenSpecification` (specifications, `Query` builder, repository interfaces, in-memory evaluation, `InMemoryRepository<T>` in `OpenSpecification.Testing`, paging types in `OpenSpecification.Paging`, bundled OSPEC001-OSPEC006 analyzers) and `OpenSpecification.EntityFrameworkCore` (`RepositoryBase<T>`, `ContextFactoryRepositoryBase<TEntity, TContext>`, `DbSet` extensions). Code remembered from Ardalis.Specification 6-9 often fails here: `GetBySpecAsync` (use `FirstOrDefaultAsync`), `SingleResultSpecification` (use `Specification<T>`), `OrderByResult` (use `Select(...).OrderBy(...)`), `EnableCache` (never cached; cache in your own layer) and `EFRepositoryFactory` (inject `IDbContextFactory<TContext>`) are gone, `PostProcessingAction` runs only in list methods, and paged specifications set no `Skip`/`Take`.
+Packages: `OpenSpecification` (specifications, `Query` builder, repository interfaces, in-memory evaluation, `InMemoryRepository<T>` in `OpenSpecification.Testing`, paging types in `OpenSpecification.Paging`, bundled OSPEC001-OSPEC007 analyzers) and `OpenSpecification.EntityFrameworkCore` (`RepositoryBase<T>`, `ContextFactoryRepositoryBase<TEntity, TContext>`, `DbSet` extensions). Code remembered from Ardalis.Specification 6-9 often fails here: `GetBySpecAsync` (use `FirstOrDefaultAsync`), `SingleResultSpecification` (use `Specification<T>`), `OrderByResult` (use `Select(...).OrderBy(...)`), `EnableCache` (never cached; cache in your own layer) and `EFRepositoryFactory` (inject `IDbContextFactory<TContext>`) are gone, `PostProcessingAction` runs only in list methods, and paged specifications set no `Skip`/`Take`.
 
 Full single-file reference: [llms-full.txt](https://bandoyer.github.io/OpenSpecification/llms-full.txt) (every section below except `Optional`, inlined in order).
 
@@ -12,7 +12,6 @@ Full single-file reference: [llms-full.txt](https://bandoyer.github.io/OpenSpeci
 - [Package readme](https://github.com/bandoyer/OpenSpecification/blob/main/readme-nuget.md): the quick reference packed into every NuGet package.
 - [Quick Start Guide](https://bandoyer.github.io/OpenSpecification/getting-started/quick-start-guide.html): install, a first specification, and running it.
 - [FAQ](https://bandoyer.github.io/OpenSpecification/getting-started/faq.html): what replaced `SingleResultSpecification` (`Specification<T>` with `SingleOrDefaultAsync`) and `EnableCache` (caching in your own layer), and common questions.
-- [CHANGELOG](https://github.com/bandoyer/OpenSpecification/blob/main/CHANGELOG.md): every breaking change with its migration, including from Ardalis.Specification 9.x.
 
 ## Usage
 
@@ -24,7 +23,7 @@ Full single-file reference: [llms-full.txt](https://bandoyer.github.io/OpenSpeci
 - [Paged results](https://bandoyer.github.io/OpenSpecification/usage/use-paged-results.html): `PagedListAsync`, `ToPagedListAsync`, `EvaluatePaged`, `PagingFilter`, `PagedResult<T>`, what each shape counts.
 - [Test handlers with InMemoryRepository](https://bandoyer.github.io/OpenSpecification/usage/test-handlers-with-inmemoryrepository.html): `InMemoryRepository<T>` in place of repository mocks.
 - [Validation](https://bandoyer.github.io/OpenSpecification/usage/use-specification-validation.html): `IsSatisfiedBy` for single entities.
-- [Build warnings (OSPEC analyzers)](https://bandoyer.github.io/OpenSpecification/usage/analyzers.html): OSPEC001-OSPEC006, what each catches, and how to fix or silence it.
+- [Build warnings (OSPEC analyzers)](https://bandoyer.github.io/OpenSpecification/usage/analyzers.html): OSPEC001-OSPEC007, what each catches, and how to fix or silence it.
 
 ## Features
 
@@ -54,6 +53,7 @@ Full single-file reference: [llms-full.txt](https://bandoyer.github.io/OpenSpeci
 
 ## Optional
 
+- [CHANGELOG](https://github.com/bandoyer/OpenSpecification/blob/main/CHANGELOG.md): every breaking change with its migration, including from Ardalis.Specification 9.x.
 - [Overview](https://bandoyer.github.io/OpenSpecification/): the documentation home.
 - [Patterns used](https://bandoyer.github.io/OpenSpecification/related-resources/patterns-used.html): the patterns behind the library.
 - [Articles](https://bandoyer.github.io/OpenSpecification/related-resources/articles.html): articles on the Specification pattern.

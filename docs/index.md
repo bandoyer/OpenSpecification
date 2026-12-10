@@ -39,7 +39,7 @@ Read the [Getting Started section](getting-started/). You can also [review the s
 - [llms.txt](llms.txt): a link map of these pages, for an agent to read first.
 - [llms-full.txt](llms-full.txt): the full reference inlined into one file (every section of `llms.txt` except `Optional`, in order).
 - [The consumer agent skill](https://github.com/bandoyer/OpenSpecification/blob/main/skills/openspecification/SKILL.md): copy `skills/openspecification/` into your project's `.claude/skills/` or `.agents/skills/` folder, so your coding agent writes v12 code rather than remembered Ardalis.Specification APIs.
-- The packages carry a quick reference (`readme-nuget.md`) and XML docs that state each method's rules, and the build reports OSPEC001-OSPEC006 [analyzer warnings](usage/analyzers.md).
+- The packages carry a quick reference (`readme-nuget.md`) and XML docs that state each method's rules, and the build reports OSPEC001-OSPEC007 [analyzer warnings](usage/analyzers.md).
 
 ## Docs theme notes
 
