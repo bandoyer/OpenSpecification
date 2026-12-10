@@ -32,7 +32,8 @@ Preconditions:
 - **Workflow gates.** Parse `.github/workflows/{ci,build,release}.yml` as YAML and verify their triggers and commands on `$T`:
 
   ```bash
-  python3 -c 'import yaml, pathlib; [yaml.safe_load(pathlib.Path(p).read_text()) for p in ("'"$T"'/.github/workflows/ci.yml", "'"$T"'/.github/workflows/build.yml", "'"$T"'/.github/workflows/release.yml")]'
+  ruby -ryaml -e 'ARGV.each { |f| d = YAML.safe_load(File.read(f)); raise "bad #{f}" unless d.is_a?(Hash) && d["jobs"]; puts "ok #{f}" }' \
+    "$T/.github/workflows/ci.yml" "$T/.github/workflows/build.yml" "$T/.github/workflows/release.yml"
   (cd "$T" && python3 scripts/generate-llms-full.py --check && ./tests/llms-full.sh)
   ```
 
