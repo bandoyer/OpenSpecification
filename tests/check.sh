@@ -118,6 +118,9 @@ python3 "$root/scripts/generate-llms-full.py" --check
 echo "=== tests/llms-full.sh"
 "$root/tests/llms-full.sh"
 
+echo "=== .agents/skills/verify-specification/agent-docs/rule-ids.sh"
+"$root/.agents/skills/verify-specification/agent-docs/rule-ids.sh" --root "$root"
+
 for test in "$root"/.agents/skills/verify-specification/tests/*.sh; do
   echo "=== ${test#"$root"/}"
   "$test"
