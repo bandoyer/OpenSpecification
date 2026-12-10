@@ -149,6 +149,11 @@ public class SearchMemoryEvaluator : IInMemoryEvaluator
             switch (_state)
             {
                 case 1:
+                    var span = CollectionsMarshal.AsSpan(_searchExpressions);
+                    for (var i = 0; i < span.Length; i++)
+                    {
+                        span[i].EnsurePatternValidated();
+                    }
                     _enumerator = _source.GetEnumerator();
                     _state = 2;
                     goto case 2;
@@ -194,6 +199,7 @@ public class SearchMemoryEvaluator : IInMemoryEvaluator
             {
                 foreach (var item in group)
                 {
+                    item.EnsurePatternValidated();
                     if (item.SelectorFunc(sourceItem)?.LikeValidated(item.SearchTerm) ?? false)
                     {
                         return true;

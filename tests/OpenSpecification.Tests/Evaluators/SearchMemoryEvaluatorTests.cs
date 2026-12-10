@@ -208,6 +208,21 @@ public class SearchMemoryEvaluatorTests
         FluentActions.Invoking(() => _evaluator.Evaluate(nullLastName, shortCircuitAnd).ToList()).Should().Throw<InvalidSearchPatternException>();
     }
 
+    [Fact]
+    public void DeferredEvaluate_AppendedInvalidPatternBeforeEnumeration_ThrowsInvalidSearchPatternException()
+    {
+        var spec = new Specification<Customer>();
+        spec.Query.Search(x => x.FirstName, "%").Search(x => x.LastName, "unused");
+
+        var deferredNonEmpty = _evaluator.Evaluate([new Customer(1, "alpha", "x")], spec);
+        var deferredEmpty = _evaluator.Evaluate([], spec);
+
+        spec.Query.Search(x => x.FirstName, "z[", 2);
+
+        FluentActions.Invoking(() => deferredNonEmpty.ToList()).Should().Throw<InvalidSearchPatternException>();
+        FluentActions.Invoking(() => deferredEmpty.ToList()).Should().Throw<InvalidSearchPatternException>();
+    }
+
     private sealed class ReimplSearchEmptyBuilderSpec : Specification<Customer>, ISpecification<Customer>
     {
         IEnumerable<SearchExpressionInfo<Customer>> ISpecification<Customer>.SearchCriterias =>

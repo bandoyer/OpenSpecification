@@ -54,7 +54,7 @@ Preconditions:
   .agents/skills/formal-builder-chains/scripts/check regressions
   ```
 
-  Expect 0 warnings across `net10.0` and `net11.0`, `aot-publish.sh` exit `0` with 0 `IL2xxx`/`IL3xxx` warnings, and all `formal-builder-chains` regression checks passing.
+  Expect 0 library warnings across `net10.0` and `net11.0`, `aot-publish.sh` exit `0` with 0 `OpenSpecification*` `IL2xxx`/`IL3xxx` warnings, and all `formal-builder-chains` regression checks passing.
 
 ## Gotchas
 

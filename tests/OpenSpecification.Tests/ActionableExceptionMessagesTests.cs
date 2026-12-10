@@ -509,5 +509,16 @@ public class ActionableExceptionMessagesTests
             .Should().Throw<SelectorNotFoundException>().WithMessage(expected);
         FluentActions.Invoking(() => plan.Count(_customers, true, spec))
             .Should().Throw<SelectorNotFoundException>().WithMessage(expected);
+
+        // Legacy overloads kept for binary compatibility with OpenSpecification.EntityFrameworkCore 12.0.0.
+        FluentActions.Invoking(() => plan.ApplyGroupProjection(_customers.AsQueryable()))
+            .Should().Throw<SelectorNotFoundException>();
+        FluentActions.Invoking(() => plan.Count(_customers, true))
+            .Should().Throw<SelectorNotFoundException>();
+
+        var validGrouped = new Specification<Customer, string>();
+        validGrouped.Query.GroupBy(c => c.City).Select(g => g.Key);
+        validGrouped.GroupByPlan!.ApplyGroupProjection(_customers.AsQueryable()).ToList().Should().Equal("oslo", "lima");
+        validGrouped.GroupByPlan!.Count(_customers, true).Should().Be(2);
     }
 }

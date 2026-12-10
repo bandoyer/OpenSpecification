@@ -13,7 +13,10 @@ internal interface IGroupByPlan<T, TResult>
     IQueryable<TResult> Apply(IQueryable<T> criteriaSource, bool isDistinct, OneOrMany<OrderExpressionInfo<TResult>> resultOrderSteps, object specification);
     IEnumerable<TResult> Apply(IEnumerable<T> criteriaSource, bool isDistinct, OneOrMany<OrderExpressionInfo<TResult>> resultOrderSteps, object specification);
     IQueryable<int> ApplyCount(IQueryable<T> criteriaSource);
+    // Kept alongside the specification-aware overloads for binary compatibility with OpenSpecification.EntityFrameworkCore 12.0.0.
+    IQueryable<TResult> ApplyGroupProjection(IQueryable<T> criteriaSource);
     IQueryable<TResult> ApplyGroupProjection(IQueryable<T> criteriaSource, object specification);
+    int Count(IEnumerable<T> criteriaSource, bool isDistinct);
     int Count(IEnumerable<T> criteriaSource, bool isDistinct, object specification);
     bool Any(IEnumerable<T> criteriaSource);
     IGroupByPlan<T, TResult> Clone();
@@ -358,13 +361,27 @@ internal sealed class GroupingStagePlan<T, TKey, TResult> : IGroupByPlan<T, TRes
 
     public LambdaExpression? ResultSelectorExpression => _resultSelector;
 
+    IQueryable<TResult> IGroupByPlan<T, TResult>.ApplyGroupProjection(IQueryable<T> criteriaSource)
+        => ApplyGroupProjectionCore(criteriaSource, specification: null);
+
     public IQueryable<TResult> ApplyGroupProjection(IQueryable<T> criteriaSource, object specification)
+        => ApplyGroupProjectionCore(criteriaSource, specification);
+
+    private IQueryable<TResult> ApplyGroupProjectionCore(IQueryable<T> criteriaSource, object? specification)
     {
-        var resultSelector = _resultSelector ?? throw SpecificationErrors.SelectorNotFound(specification);
+        var resultSelector = _resultSelector ?? throw (specification is not null
+            ? SpecificationErrors.SelectorNotFound(specification)
+            : new SelectorNotFoundException());
         return ApplyGroupAndHaving(criteriaSource).Select(resultSelector);
     }
 
+    int IGroupByPlan<T, TResult>.Count(IEnumerable<T> criteriaSource, bool isDistinct)
+        => CountCore(criteriaSource, isDistinct, specification: null);
+
     public int Count(IEnumerable<T> criteriaSource, bool isDistinct, object specification)
+        => CountCore(criteriaSource, isDistinct, specification);
+
+    private int CountCore(IEnumerable<T> criteriaSource, bool isDistinct, object? specification)
     {
         var grouped = ApplyGroupAndHaving(criteriaSource);
         if (!isDistinct)
@@ -372,7 +389,9 @@ internal sealed class GroupingStagePlan<T, TKey, TResult> : IGroupByPlan<T, TRes
             return grouped.Count();
         }
 
-        var resultSelector = _resultSelector ?? throw SpecificationErrors.SelectorNotFound(specification);
+        var resultSelector = _resultSelector ?? throw (specification is not null
+            ? SpecificationErrors.SelectorNotFound(specification)
+            : new SelectorNotFoundException());
         var resultFunc = _compiledResultSelector ??= resultSelector.Compile();
         return grouped.Select(resultFunc).Distinct().Count();
     }

@@ -1337,7 +1337,7 @@ public class Specification<T> : ISpecification<T>
             target._queryMetadata = CloneQueryMetadata(source._queryMetadata);
             if (source._items is not null)
             {
-                target._items = new Dictionary<string, object>(source._items);
+                target._items = new Dictionary<string, object>(source._items, source._items.Comparer);
             }
             return;
         }
@@ -1470,7 +1470,7 @@ public class Specification<T> : ISpecification<T>
         var sourceItems = source.ReadItemsNonAllocating();
         if (sourceItems is not null)
         {
-            target._items = new Dictionary<string, object>(sourceItems);
+            target._items = new Dictionary<string, object>(sourceItems, sourceItems.Comparer);
         }
     }
 

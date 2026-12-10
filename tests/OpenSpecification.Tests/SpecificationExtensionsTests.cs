@@ -258,6 +258,26 @@ public class SpecificationExtensionsTests
         nullComposed.QueryTags.Should().BeEmpty();
         nullComposed.IgnoredQueryFilters.Should().BeEmpty();
         nullComposed.HasItems.Should().BeFalse();
+
+        // Explicit Items dictionary with a custom comparer preserves its comparer across single and chained compositions.
+        var caseInsensitiveSource = new ReimplementedCaseInsensitiveItemsSourceSpec();
+        var firstComposed = caseInsensitiveSource.WithProjectionOf(plainProj);
+        firstComposed.TryGetItem("tenant", out var tenantValue).Should().BeTrue();
+        tenantValue.Should().Be("eu");
+        firstComposed.Items.Comparer.Should().Be(StringComparer.OrdinalIgnoreCase);
+
+        var secondProj = new Specification<Person, int>();
+        secondProj.Query.Select(p => p.Id);
+        var secondComposed = firstComposed.WithProjectionOf(secondProj);
+        secondComposed.TryGetItem("tenant", out var chainedTenantValue).Should().BeTrue();
+        chainedTenantValue.Should().Be("eu");
+        secondComposed.Items.Comparer.Should().Be(StringComparer.OrdinalIgnoreCase);
+    }
+
+    private sealed class ReimplementedCaseInsensitiveItemsSourceSpec : Specification<Person>, ISpecification<Person>
+    {
+        Dictionary<string, object> ISpecification<Person>.Items { get; } =
+            new(StringComparer.OrdinalIgnoreCase) { ["Tenant"] = "eu" };
     }
 
     private sealed class ReimplementedFullSourceSpec : Specification<Person>, ISpecification<Person>

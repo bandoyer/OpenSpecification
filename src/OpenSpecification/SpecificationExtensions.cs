@@ -54,20 +54,7 @@ public static class SpecificationExtensions
         newSpec.PostProcessingAction = projInterface.PostProcessingAction;
         newSpec.IsDistinct = projInterface.IsDistinct;
         newSpec.GroupByPlan = projectionSpec.GroupByPlan?.Clone();
-        if (Specification<T, TResult>.TryGetOwnResultOrderExpressions(projectionSpec, out var ownResultOrders, out var fallbackResultOrders))
-        {
-            newSpec.SetResultOrderSteps(ownResultOrders.Clone());
-        }
-        else if (fallbackResultOrders is not null)
-        {
-            var steps = new OneOrMany<OrderExpressionInfo<TResult>>();
-            foreach (var step in fallbackResultOrders)
-            {
-                steps.Add(step);
-            }
-
-            newSpec.SetResultOrderSteps(steps);
-        }
+        newSpec.SetResultOrderSteps(ResultOrderHelper.GetSteps(projectionSpec).Clone());
 
         newSpec.CopyResultPagingFrom(projectionSpec);
         return newSpec;
