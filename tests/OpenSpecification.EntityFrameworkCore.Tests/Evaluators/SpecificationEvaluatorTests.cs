@@ -728,6 +728,73 @@ public class SpecificationEvaluatorTests(TestFactory factory) : IntegrationTest(
             SpecificationEvaluationStage.CriteriaOnly);
     }
 
+    [Fact]
+    public void NullCollectionProperties_DoNotThrow_AcrossAllEfCoreEvaluators()
+    {
+        var custom = new CustomNullCollectionsStoreSpec();
+        var reimpl = new ReimplNullCollectionsStoreSpec();
+
+        SearchEvaluator.Instance.GetQuery(DbContext.Stores, custom).ToQueryString().Should().NotBeNullOrWhiteSpace();
+        IncludeEvaluator.Instance.GetQuery(DbContext.Stores, custom).ToQueryString().Should().NotBeNullOrWhiteSpace();
+        IncludeStringEvaluator.Instance.GetQuery(DbContext.Stores, custom).ToQueryString().Should().NotBeNullOrWhiteSpace();
+        QueryTagEvaluator.Instance.GetQuery(DbContext.Stores, custom).ToQueryString().Should().NotBeNullOrWhiteSpace();
+        IgnoreQueryFiltersEvaluator.Instance.GetQuery(DbContext.Stores, custom).ToQueryString().Should().NotBeNullOrWhiteSpace();
+        _evaluator.GetQuery(DbContext.Stores, custom).ToQueryString().Should().NotBeNullOrWhiteSpace();
+
+        SearchEvaluator.Instance.GetQuery(DbContext.Stores, reimpl).ToQueryString().Should().NotBeNullOrWhiteSpace();
+        IncludeEvaluator.Instance.GetQuery(DbContext.Stores, reimpl).ToQueryString().Should().NotBeNullOrWhiteSpace();
+        IncludeStringEvaluator.Instance.GetQuery(DbContext.Stores, reimpl).ToQueryString().Should().NotBeNullOrWhiteSpace();
+        QueryTagEvaluator.Instance.GetQuery(DbContext.Stores, reimpl).ToQueryString().Should().NotBeNullOrWhiteSpace();
+        _evaluator.GetQuery(DbContext.Stores, reimpl).ToQueryString().Should().NotBeNullOrWhiteSpace();
+    }
+
+    private sealed class CustomNullCollectionsStoreSpec : ISpecification<Store, string?>
+    {
+        public System.Linq.Expressions.Expression<Func<Store, string?>>? Selector => s => s.Name;
+        public System.Linq.Expressions.Expression<Func<Store, IEnumerable<string?>>>? SelectorMany => null;
+        public Func<IEnumerable<string?>, IEnumerable<string?>>? PostProcessingAction => null;
+        Func<IEnumerable<Store>, IEnumerable<Store>>? ISpecification<Store>.PostProcessingAction => null;
+        public IEnumerable<OrderExpressionInfo<string?>> ResultOrderExpressions => null!;
+        public int ResultSkip => -1;
+        public int ResultTake => -1;
+        public bool IsGrouped => false;
+        public Dictionary<string, object> Items => null!;
+        public IEnumerable<WhereExpressionInfo<Store>> WhereExpressions => null!;
+        public IEnumerable<OrderExpressionInfo<Store>> OrderExpressions => null!;
+        public IEnumerable<IncludeExpressionInfo<Store>> IncludeExpressions => null!;
+        public IEnumerable<string> IncludeStrings => null!;
+        public IEnumerable<SearchExpressionInfo<Store>> SearchCriterias => null!;
+        public int Take => -1;
+        public int Skip => -1;
+        public IEnumerable<string> QueryTags => null!;
+        public bool AsTracking => false;
+        public bool AsNoTracking => false;
+        public bool AsSplitQuery => false;
+        public bool AsNoTrackingWithIdentityResolution => false;
+        public bool IgnoreQueryFilters => false;
+        public bool IgnoreAutoIncludes => false;
+        public IEnumerable<string> IgnoredQueryFilters => null!;
+        public bool IsDistinct => false;
+        public IEnumerable<string?> Evaluate(IEnumerable<Store> entities) => [];
+        IEnumerable<Store> ISpecification<Store>.Evaluate(IEnumerable<Store> entities) => entities;
+        public bool IsSatisfiedBy(Store entity) => true;
+        public OpenSpecification.Paging.PagedResult<string?> EvaluatePaged(IEnumerable<Store> entities, OpenSpecification.Paging.IPagingFilter filter) => throw new NotImplementedException();
+        public OpenSpecification.Paging.PagedResult<string?> EvaluatePaged(IEnumerable<Store> entities, OpenSpecification.Paging.IPagingFilter filter, OpenSpecification.Paging.PaginationSettings settings) => throw new NotImplementedException();
+        OpenSpecification.Paging.PagedResult<Store> ISpecification<Store>.EvaluatePaged(IEnumerable<Store> entities, OpenSpecification.Paging.IPagingFilter filter) => throw new NotImplementedException();
+        OpenSpecification.Paging.PagedResult<Store> ISpecification<Store>.EvaluatePaged(IEnumerable<Store> entities, OpenSpecification.Paging.IPagingFilter filter, OpenSpecification.Paging.PaginationSettings settings) => throw new NotImplementedException();
+    }
+
+    private sealed class ReimplNullCollectionsStoreSpec : Specification<Store>, ISpecification<Store>
+    {
+        IEnumerable<WhereExpressionInfo<Store>> ISpecification<Store>.WhereExpressions => null!;
+        IEnumerable<SearchExpressionInfo<Store>> ISpecification<Store>.SearchCriterias => null!;
+        IEnumerable<OrderExpressionInfo<Store>> ISpecification<Store>.OrderExpressions => null!;
+        IEnumerable<IncludeExpressionInfo<Store>> ISpecification<Store>.IncludeExpressions => null!;
+        IEnumerable<string> ISpecification<Store>.IncludeStrings => null!;
+        IEnumerable<string> ISpecification<Store>.QueryTags => null!;
+        IEnumerable<string> ISpecification<Store>.IgnoredQueryFilters => null!;
+    }
+
     private sealed class ReentrantStageEvaluator : SpecificationEvaluator
     {
         private bool _nestedInvoked;

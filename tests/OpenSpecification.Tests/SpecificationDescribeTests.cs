@@ -136,6 +136,37 @@ public class SpecificationDescribeTests
     }
 
     [Fact]
+    public void Describe_ShowsConcurrentSelectOrSelectManyOnGroupedSpec_AndExplicitIsGroupedTrue()
+    {
+        var groupedAndSelect = new Specification<Customer, string>();
+        groupedAndSelect.Query.Select(c => c.Name);
+        groupedAndSelect.Query.GroupBy(c => c.City).Select(g => g.Key);
+
+        var groupedAndSelectMany = new Specification<Customer, Order>();
+        groupedAndSelectMany.Query.SelectMany(c => c.Orders);
+        groupedAndSelectMany.Query.GroupBy(c => c.City).Select(g => g.First().Orders[0]);
+
+        var reimplGroupedAndSelect = new ReimplGroupedWithSelectSpec();
+        var reimplIsGroupedOnly = new ReimplIsGroupedOnlySpec();
+
+        groupedAndSelect.Describe().Should().Be("Specification<Customer, String>: GroupBy(Select), Select");
+        groupedAndSelectMany.Describe().Should().Be("Specification<Customer, Order>: GroupBy(Select), SelectMany");
+        reimplGroupedAndSelect.Describe().Should().Be("ReimplGroupedWithSelectSpec: GroupBy(Select), Select");
+        reimplIsGroupedOnly.Describe().Should().Be("ReimplIsGroupedOnlySpec: GroupBy");
+    }
+
+    private sealed class ReimplGroupedWithSelectSpec : Specification<Customer, string>, ISpecification<Customer, string>
+    {
+        public ReimplGroupedWithSelectSpec() => Query.GroupBy(c => c.City).Select(g => g.Key);
+        Expression<Func<Customer, string>>? ISpecification<Customer, string>.Selector => c => c.Name;
+    }
+
+    private sealed class ReimplIsGroupedOnlySpec : Specification<Customer, string>, ISpecification<Customer, string>
+    {
+        bool ISpecification<Customer, string>.IsGrouped => true;
+    }
+
+    [Fact]
     public void DebuggerDisplay_CallsDescribe_OnBothSpecificationClasses()
     {
         typeof(Specification<>).GetCustomAttribute<DebuggerDisplayAttribute>(inherit: false)!.Value.Should().Be("{Describe(),nq}");

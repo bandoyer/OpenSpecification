@@ -31,14 +31,27 @@ public class SpecificationValidator : ISpecificationValidator
     /// Initializes a new instance of the <see cref="SpecificationValidator"/> class with the specified partial validators.
     /// </summary>
     /// <param name="validators">The partial validators to run when validating an entity.</param>
+    /// <exception cref="ArgumentNullException">If <paramref name="validators"/> is <see langword="null"/> or contains a <see langword="null"/> element.</exception>
     public SpecificationValidator(IEnumerable<IValidator> validators)
     {
-        Validators = validators.ToList();
+        ArgumentNullException.ThrowIfNull(validators);
+        var list = validators.ToList();
+        for (var i = 0; i < list.Count; i++)
+        {
+            if (list[i] is null)
+            {
+                throw new ArgumentNullException(nameof(validators), "The validators collection cannot contain null elements.");
+            }
+        }
+
+        Validators = list;
     }
 
     /// <inheritdoc/>
     public virtual bool IsValid<T>(T entity, ISpecification<T> specification)
     {
+        ArgumentNullException.ThrowIfNull(specification);
+
         foreach (var partialValidator in Validators)
         {
             if (partialValidator.IsValid(entity, specification) == false) return false;

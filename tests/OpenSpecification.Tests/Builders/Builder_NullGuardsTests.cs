@@ -105,4 +105,24 @@ public class Builder_NullGuardsTests
         spec2.IncludeStrings.Should().BeEmpty();
         spec2.QueryTags.Should().BeEmpty();
     }
+
+    [Fact]
+    public void PostProcessingAction_AllFourOverloads_ThrowArgumentNullException_GivenNullFilter()
+    {
+        var entitySpec = new Specification<Customer>();
+        var projSpec = new Specification<Customer, string>();
+        var projectedSpec = new Specification<Customer, string>();
+        var projectedBuilder = projectedSpec.Query.Select(c => c.Name);
+        var groupedSpec = new Specification<Customer, string>();
+        var groupedBuilder = groupedSpec.Query.GroupBy(c => c.Name).Select(g => g.Key);
+
+        FluentActions.Invoking(() => entitySpec.Query.PostProcessingAction(null!))
+            .Should().Throw<ArgumentNullException>().WithParameterName("filter");
+        FluentActions.Invoking(() => projSpec.Query.PostProcessingAction(null!))
+            .Should().Throw<ArgumentNullException>().WithParameterName("filter");
+        FluentActions.Invoking(() => projectedBuilder.PostProcessingAction(null!))
+            .Should().Throw<ArgumentNullException>().WithParameterName("filter");
+        FluentActions.Invoking(() => groupedBuilder.PostProcessingAction(null!))
+            .Should().Throw<ArgumentNullException>().WithParameterName("filter");
+    }
 }

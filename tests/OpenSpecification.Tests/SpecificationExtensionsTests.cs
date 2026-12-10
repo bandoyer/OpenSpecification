@@ -206,4 +206,121 @@ public class SpecificationExtensionsTests
         FluentActions.Invoking(() => composed.Query.Select(x => x.Name).Skip(2)).Should().Throw<DuplicateSkipException>();
         FluentActions.Invoking(() => composed.Query.Select(x => x.Name).Take(2)).Should().Throw<DuplicateTakeException>();
     }
+
+    [Fact]
+    public void WithProjectionOf_HonorsExplicitISpecificationReimplementations_OnSourceAndProjectionSpec()
+    {
+        List<Person> people =
+        [
+            new(1, "Alice", ["a1"], new(1, "S1")),
+            new(2, "Bob", ["b1"], new(2, "S2")),
+            new(3, "Cara", ["c1"], new(3, "S3")),
+        ];
+
+        var source = new ReimplementedFullSourceSpec();
+        var projection = new ReimplementedFullProjectionSpec();
+        var composed = source.WithProjectionOf(projection);
+
+        composed.WhereExpressions.Should().ContainSingle();
+        composed.SearchCriterias.Should().ContainSingle();
+        composed.OrderExpressions.Should().BeEmpty();
+        composed.IncludeExpressions.Should().ContainSingle();
+        composed.IncludeStrings.Should().Equal("Address");
+        composed.QueryTags.Should().Equal("reimpl-tag");
+        composed.IgnoredQueryFilters.Should().Equal("SoftDelete");
+        composed.AsNoTracking.Should().BeTrue();
+        composed.AsSplitQuery.Should().BeTrue();
+        composed.IgnoreQueryFilters.Should().BeTrue();
+        composed.IgnoreAutoIncludes.Should().BeTrue();
+        composed.Items.Should().ContainKey("tenant").WhoseValue.Should().Be("eu");
+        composed.Items.Should().NotBeSameAs(((ISpecification<Person>)source).Items);
+        composed.IsDistinct.Should().BeTrue();
+        composed.ResultOrderExpressions.Should().ContainSingle();
+        composed.ResultSkip.Should().Be(0);
+        composed.ResultTake.Should().Be(1);
+        composed.Evaluate(people).Should().Equal("CAR!");
+
+        // Explicit Skip => -1 overriding base Query.Skip(5) must clear Skip and not emit Skip(-1) in Describe().
+        var clearedSource = new ReimplementedClearedSkipSourceSpec();
+        var plainProj = new Specification<Person, string>();
+        plainProj.Query.Select(p => p.Name);
+        var clearedComposed = clearedSource.WithProjectionOf(plainProj);
+        clearedComposed.Skip.Should().Be(-1);
+        clearedComposed.Describe().Should().Be("Specification<Person, String>: Select");
+        clearedComposed.Query.Skip(1);
+        clearedComposed.Skip.Should().Be(1);
+
+        // Explicit null collection re-implementations must not throw during WithProjectionOf.
+        var nullSource = new ReimplementedNullCollectionsSourceSpec();
+        var nullComposed = nullSource.WithProjectionOf(plainProj);
+        nullComposed.WhereExpressions.Should().BeEmpty();
+        nullComposed.SearchCriterias.Should().BeEmpty();
+        nullComposed.QueryTags.Should().BeEmpty();
+        nullComposed.IgnoredQueryFilters.Should().BeEmpty();
+        nullComposed.HasItems.Should().BeFalse();
+
+        // Explicit Items dictionary with a custom comparer preserves its comparer across single and chained compositions.
+        var caseInsensitiveSource = new ReimplementedCaseInsensitiveItemsSourceSpec();
+        var firstComposed = caseInsensitiveSource.WithProjectionOf(plainProj);
+        firstComposed.TryGetItem("tenant", out var tenantValue).Should().BeTrue();
+        tenantValue.Should().Be("eu");
+        firstComposed.Items.Comparer.Should().Be(StringComparer.OrdinalIgnoreCase);
+
+        var secondProj = new Specification<Person, int>();
+        secondProj.Query.Select(p => p.Id);
+        var secondComposed = firstComposed.WithProjectionOf(secondProj);
+        secondComposed.TryGetItem("tenant", out var chainedTenantValue).Should().BeTrue();
+        chainedTenantValue.Should().Be("eu");
+        secondComposed.Items.Comparer.Should().Be(StringComparer.OrdinalIgnoreCase);
+    }
+
+    private sealed class ReimplementedCaseInsensitiveItemsSourceSpec : Specification<Person>, ISpecification<Person>
+    {
+        Dictionary<string, object> ISpecification<Person>.Items { get; } =
+            new(StringComparer.OrdinalIgnoreCase) { ["Tenant"] = "eu" };
+    }
+
+    private sealed class ReimplementedFullSourceSpec : Specification<Person>, ISpecification<Person>
+    {
+        private readonly Dictionary<string, object> _items = new() { ["tenant"] = "eu" };
+        IEnumerable<WhereExpressionInfo<Person>> ISpecification<Person>.WhereExpressions => [new(p => p.Id >= 2)];
+        IEnumerable<SearchExpressionInfo<Person>> ISpecification<Person>.SearchCriterias => [new(p => p.Name, "%a%")];
+        IEnumerable<IncludeExpressionInfo<Person>> ISpecification<Person>.IncludeExpressions => [IncludeExpressionInfo<Person>.Include(p => p.Address)];
+        IEnumerable<string> ISpecification<Person>.IncludeStrings => ["Address"];
+        IEnumerable<string> ISpecification<Person>.QueryTags => ["reimpl-tag"];
+        IEnumerable<string> ISpecification<Person>.IgnoredQueryFilters => ["SoftDelete"];
+        bool ISpecification<Person>.AsNoTracking => true;
+        bool ISpecification<Person>.AsSplitQuery => true;
+        bool ISpecification<Person>.IgnoreQueryFilters => true;
+        bool ISpecification<Person>.IgnoreAutoIncludes => true;
+        Dictionary<string, object> ISpecification<Person>.Items => _items;
+    }
+
+    private sealed class ReimplementedFullProjectionSpec : Specification<Person, string>, ISpecification<Person, string>
+    {
+        Expression<Func<Person, string>>? ISpecification<Person, string>.Selector => p => p.Name.Substring(0, 3).ToUpperInvariant();
+        bool ISpecification<Person>.IsDistinct => true;
+        IEnumerable<OrderExpressionInfo<string>> ISpecification<Person, string>.ResultOrderExpressions => [OrderExpressionInfo<string>.Create(s => s, OrderTypeEnum.OrderByDescending)];
+        int ISpecification<Person, string>.ResultSkip => 0;
+        int ISpecification<Person, string>.ResultTake => 1;
+        Func<IEnumerable<string>, IEnumerable<string>>? ISpecification<Person, string>.PostProcessingAction => xs => xs.Select(x => x + "!");
+    }
+
+    private sealed class ReimplementedClearedSkipSourceSpec : Specification<Person>, ISpecification<Person>
+    {
+        public ReimplementedClearedSkipSourceSpec() => Query.Skip(5);
+        int ISpecification<Person>.Skip => -1;
+    }
+
+    private sealed class ReimplementedNullCollectionsSourceSpec : Specification<Person>, ISpecification<Person>
+    {
+        IEnumerable<WhereExpressionInfo<Person>> ISpecification<Person>.WhereExpressions => null!;
+        IEnumerable<SearchExpressionInfo<Person>> ISpecification<Person>.SearchCriterias => null!;
+        IEnumerable<OrderExpressionInfo<Person>> ISpecification<Person>.OrderExpressions => null!;
+        IEnumerable<IncludeExpressionInfo<Person>> ISpecification<Person>.IncludeExpressions => null!;
+        IEnumerable<string> ISpecification<Person>.IncludeStrings => null!;
+        IEnumerable<string> ISpecification<Person>.QueryTags => null!;
+        IEnumerable<string> ISpecification<Person>.IgnoredQueryFilters => null!;
+        Dictionary<string, object> ISpecification<Person>.Items => null!;
+    }
 }

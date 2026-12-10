@@ -100,4 +100,14 @@ public class WhereValidatorCustomSpecTests
 
         result.Should().BeFalse();
     }
+
+    [Fact]
+    public void ReturnsTrue_GivenNullWhereExpressions()
+    {
+        var customer = new Customer(1, "Customer1");
+        var spec = Substitute.For<ISpecification<Customer>>();
+        spec.WhereExpressions.Returns((IEnumerable<WhereExpressionInfo<Customer>>)null!);
+
+        _validator.IsValid(customer, spec).Should().BeTrue();
+    }
 }

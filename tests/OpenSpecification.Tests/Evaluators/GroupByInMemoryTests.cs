@@ -767,4 +767,43 @@ public class GroupByInMemoryTests
 
         discardSpec.Evaluate(orders).Select(x => x.Category).Should().Equal("Cat-B", "Cat-A", "Cat-C");
     }
+
+    [Fact]
+    public void GroupBy_WithResultSkipOrResultTake_ThrowsNotSupportedException_AcrossEvaluateAndCountAny()
+    {
+        var orders = new List<Order> { new(1, "North", "Cat-A", 10), new(2, "North", "Cat-B", 20) };
+        var takeZeroSpec = new GroupedWithResultPagingSpec(resultSkip: -1, resultTake: 0);
+        var takeOneSpec = new GroupedWithResultPagingSpec(resultSkip: -1, resultTake: 1);
+        var skipZeroSpec = new GroupedWithResultPagingSpec(resultSkip: 0, resultTake: -1);
+        var skipOneSpec = new GroupedWithResultPagingSpec(resultSkip: 1, resultTake: -1);
+
+        foreach (var spec in new[] { takeZeroSpec, takeOneSpec, skipZeroSpec, skipOneSpec })
+        {
+            FluentActions.Invoking(() => spec.Evaluate(orders).ToList())
+                .Should().Throw<NotSupportedException>()
+                .WithMessage("*GroupedWithResultPagingSpec*ResultSkip*ResultTake*GroupBy*");
+            FluentActions.Invoking(() => InMemorySpecificationEvaluator.Default.CountProjected(orders, spec))
+                .Should().Throw<NotSupportedException>()
+                .WithMessage("*GroupedWithResultPagingSpec*");
+            FluentActions.Invoking(() => InMemorySpecificationEvaluator.Default.AnyProjected(orders, spec))
+                .Should().Throw<NotSupportedException>()
+                .WithMessage("*GroupedWithResultPagingSpec*");
+        }
+    }
+
+    private sealed class GroupedWithResultPagingSpec : Specification<Order, string>, ISpecification<Order, string>
+    {
+        private readonly int _resultSkip;
+        private readonly int _resultTake;
+
+        public GroupedWithResultPagingSpec(int resultSkip, int resultTake)
+        {
+            _resultSkip = resultSkip;
+            _resultTake = resultTake;
+            Query.GroupBy(o => o.Category).Select(g => g.Key);
+        }
+
+        int ISpecification<Order, string>.ResultSkip => _resultSkip;
+        int ISpecification<Order, string>.ResultTake => _resultTake;
+    }
 }

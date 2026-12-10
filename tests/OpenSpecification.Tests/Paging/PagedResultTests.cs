@@ -16,6 +16,17 @@ public class PagedResultTests
         result.Pagination.Should().BeSameAs(pagination);
     }
 
+    [Fact]
+    public void Constructor_ThrowsArgumentNullException_GivenNullItemsOrPagination()
+    {
+        var pagination = new Pagination(1, 10, 0, 1, false, false);
+
+        FluentActions.Invoking(() => new PagedResult<string>(null!, pagination))
+            .Should().Throw<ArgumentNullException>().WithParameterName("items");
+        FluentActions.Invoking(() => new PagedResult<string>([], null!))
+            .Should().Throw<ArgumentNullException>().WithParameterName("pagination");
+    }
+
     private const string Json = """{"items":["k","l"],"pagination":{"page":2,"pageSize":10,"totalItems":25,"totalPages":3,"hasPrevious":true,"hasNext":true}}""";
 
     [Fact]

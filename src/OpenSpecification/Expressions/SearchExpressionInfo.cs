@@ -7,6 +7,7 @@
 public class SearchExpressionInfo<T>
 {
     private Func<T, string?>? _selectorFunc;
+    private bool _isPatternValidated;
 
     /// <summary>
     /// Creates instance of <see cref="SearchExpressionInfo{T}" />.
@@ -45,4 +46,15 @@ public class SearchExpressionInfo<T>
     /// Compiled <see cref="Selector" />.
     /// </summary>
     public Func<T, string?> SelectorFunc => _selectorFunc ??= Selector.Compile();
+
+    internal void EnsurePatternValidated()
+    {
+        if (_isPatternValidated)
+        {
+            return;
+        }
+
+        SearchExtension.EnsureValid(SearchTerm);
+        _isPatternValidated = true;
+    }
 }

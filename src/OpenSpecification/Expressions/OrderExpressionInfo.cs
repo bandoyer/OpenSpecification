@@ -20,6 +20,11 @@ public abstract class OrderExpressionInfo<T> : IOrderExpressionInfo
 
     private protected OrderExpressionInfo(OrderTypeEnum orderType)
     {
+        if (orderType is not (OrderTypeEnum.OrderBy or OrderTypeEnum.OrderByDescending or OrderTypeEnum.ThenBy or OrderTypeEnum.ThenByDescending))
+        {
+            throw new ArgumentOutOfRangeException(nameof(orderType), orderType, $"Unknown order type '{orderType}'.");
+        }
+
         OrderType = orderType;
     }
 
@@ -31,8 +36,12 @@ public abstract class OrderExpressionInfo<T> : IOrderExpressionInfo
     /// <param name="orderType">Whether to (subsequently) sort ascending or descending.</param>
     /// <returns>A strongly typed sort step.</returns>
     /// <exception cref="ArgumentNullException">If <paramref name="keySelector"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">If <paramref name="orderType"/> is not a defined <see cref="OrderTypeEnum"/> value.</exception>
     public static OrderExpressionInfo<T> Create<TKey>(Expression<Func<T, TKey>> keySelector, OrderTypeEnum orderType)
-        => new TypedOrderExpressionInfo<TKey>(keySelector, orderType);
+    {
+        ArgumentNullException.ThrowIfNull(keySelector);
+        return new TypedOrderExpressionInfo<TKey>(keySelector, orderType);
+    }
 
     internal bool IsPrimary => OrderType is OrderTypeEnum.OrderBy or OrderTypeEnum.OrderByDescending;
     internal bool IsSecondary => OrderType is OrderTypeEnum.ThenBy or OrderTypeEnum.ThenByDescending;

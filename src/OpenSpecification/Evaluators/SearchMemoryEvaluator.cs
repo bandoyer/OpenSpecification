@@ -27,21 +27,36 @@ public class SearchMemoryEvaluator : IInMemoryEvaluator
 
             if (ownSearch.SingleOrDefault is { } searchExpression)
             {
+                searchExpression.EnsurePatternValidated();
                 return new SpecSingleLikeIterator<T>(query, searchExpression);
             }
 
+            var list = ownSearch.List;
+            var span = CollectionsMarshal.AsSpan(list);
+            for (var i = 0; i < span.Length; i++)
+            {
+                span[i].EnsurePatternValidated();
+            }
+
             // The search expressions are already sorted by SearchGroup.
-            return new SpecLikeIterator<T>(query, ownSearch.List);
+            return new SpecLikeIterator<T>(query, list);
         }
 
+        if (fallbackSearch is null) return query;
+
         // Fallback for custom ISpecification<T> implementations or subclasses re-implementing SearchCriterias.
-        return Fallback(query, fallbackSearch!);
+        return Fallback(query, fallbackSearch);
 
         static IEnumerable<T> Fallback(IEnumerable<T> query, IEnumerable<SearchExpressionInfo<T>> searchCriterias)
         {
             foreach (var searchGroup in searchCriterias.GroupBy(x => x.SearchGroup))
             {
-                query = query.Where(x => searchGroup.Any(c => c.SelectorFunc(x)?.Like(c.SearchTerm) ?? false));
+                foreach (var criteria in searchGroup)
+                {
+                    criteria.EnsurePatternValidated();
+                }
+
+                query = query.Where(x => searchGroup.Any(c => c.SelectorFunc(x)?.LikeValidated(c.SearchTerm) ?? false));
             }
             return query;
         }
@@ -88,7 +103,7 @@ public class SearchMemoryEvaluator : IInMemoryEvaluator
                     while (_enumerator!.MoveNext())
                     {
                         TSource sourceItem = _enumerator.Current;
-                        if (searchExpression.SelectorFunc(sourceItem)?.Like(searchExpression.SearchTerm) ?? false)
+                        if (searchExpression.SelectorFunc(sourceItem)?.LikeValidated(searchExpression.SearchTerm) ?? false)
                         {
                             _current = sourceItem;
                             return true;
@@ -134,6 +149,11 @@ public class SearchMemoryEvaluator : IInMemoryEvaluator
             switch (_state)
             {
                 case 1:
+                    var span = CollectionsMarshal.AsSpan(_searchExpressions);
+                    for (var i = 0; i < span.Length; i++)
+                    {
+                        span[i].EnsurePatternValidated();
+                    }
                     _enumerator = _source.GetEnumerator();
                     _state = 2;
                     goto case 2;
@@ -179,7 +199,8 @@ public class SearchMemoryEvaluator : IInMemoryEvaluator
             {
                 foreach (var item in group)
                 {
-                    if (item.SelectorFunc(sourceItem)?.Like(item.SearchTerm) ?? false)
+                    item.EnsurePatternValidated();
+                    if (item.SelectorFunc(sourceItem)?.LikeValidated(item.SearchTerm) ?? false)
                     {
                         return true;
                     }

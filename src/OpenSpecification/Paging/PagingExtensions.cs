@@ -26,8 +26,9 @@ internal static class PagingExtensions
 
         if (GroupByHelper.GetPlan(specification) is { } plan)
         {
-            var willThrowGroupPaging = plan.Skip > 0 || plan.Take >= 0 || specification.ResultSkip > 0 || specification.ResultTake >= 0;
-            if (willThrowGroupPaging || specification.Skip >= 0 || specification.Take >= 0 || ResultOrderHelper.HasOwnOrdering(specification))
+            var hasResultPaging = ResultOrderHelper.HasResultPaging(specification);
+            var willThrowGroupPaging = plan.Skip > 0 || plan.Take >= 0;
+            if (willThrowGroupPaging || hasResultPaging || specification.Skip >= 0 || specification.Take >= 0 || ResultOrderHelper.HasOwnOrdering(specification))
             {
                 GroupByHelper.Validate(specification, plan);
             }
@@ -37,6 +38,11 @@ internal static class PagingExtensions
 
             return;
         }
+
+        if (specification.Selector is null && specification.SelectorMany is null)
+            throw SpecificationErrors.SelectorNotFound(specification);
+        if (specification.Selector is not null && specification.SelectorMany is not null)
+            throw SpecificationErrors.ConcurrentSelectors(specification);
 
         var willThrowPaging = specification.Skip > 0 || specification.Take >= 0 || specification.ResultSkip > 0 || specification.ResultTake >= 0;
         if (willThrowPaging || (specification.Skip == 0 && ResultOrderHelper.HasOwnOrdering(specification)))

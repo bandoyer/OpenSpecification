@@ -39,9 +39,11 @@ public class OrderEvaluator : IEvaluator, IInMemoryEvaluator
             return ApplyOrderList(query, ownOrders.List, specification);
         }
 
+        if (fallbackOrders is null) return query;
+
         IOrderedQueryable<T>? orderedQuery = null;
         var chainCount = 0;
-        foreach (var orderExpression in fallbackOrders!)
+        foreach (var orderExpression in fallbackOrders)
         {
             ApplyOrderStep(query, ref orderedQuery, ref chainCount, orderExpression, specification);
         }
@@ -73,9 +75,11 @@ public class OrderEvaluator : IEvaluator, IInMemoryEvaluator
             return ApplyOrderList(query, ownOrders.List, specification);
         }
 
+        if (fallbackOrders is null) return query;
+
         IOrderedEnumerable<T>? orderedQuery = null;
         var chainCount = 0;
-        foreach (var orderExpression in fallbackOrders!)
+        foreach (var orderExpression in fallbackOrders)
         {
             ApplyOrderStep(query, ref orderedQuery, ref chainCount, orderExpression, specification);
         }

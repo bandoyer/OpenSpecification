@@ -8,7 +8,7 @@ internal static class ResultOrderHelper
     internal static bool HasOrdering<T, TResult>(ISpecification<T, TResult> specification)
         => Specification<T, TResult>.TryGetOwnResultOrderExpressions(specification, out var own, out var fallback)
             ? !own.IsEmpty
-            : fallback!.Any();
+            : fallback is not null && fallback.Any();
 
     // The post-projection ordering comes from ISpecification<T, TResult>.ResultOrderExpressions, read once. A
     // Specification<T, TResult> that doesn't re-implement it returns its own steps without copying them.
@@ -19,8 +19,13 @@ internal static class ResultOrderHelper
             return own;
         }
 
+        if (fallback is null)
+        {
+            return default;
+        }
+
         var steps = new OneOrMany<OrderExpressionInfo<TResult>>();
-        foreach (var step in fallback!)
+        foreach (var step in fallback)
         {
             steps.Add(step);
         }
@@ -31,7 +36,7 @@ internal static class ResultOrderHelper
     internal static bool HasEntityOrdering<T>(ISpecification<T> specification)
         => Specification<T>.TryGetOwnOrderExpressions(specification, out var own, out var fallback)
             ? !own.IsEmpty
-            : fallback!.Any();
+            : fallback is not null && fallback.Any();
 
     // True when both entity and post-projection ordering come from Specification<T, TResult>'s own OneOrMany
     // storage (never a custom or explicitly re-implemented sequence), so re-validating them is O(1) and idempotent.

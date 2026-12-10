@@ -23,4 +23,24 @@ public class OrderExpressionInfoTests
         sut.KeySelector.ReturnType.Should().Be(typeof(int));
         sut.OrderType.Should().Be(OrderTypeEnum.ThenByDescending);
     }
+
+    [Theory]
+    [InlineData((OrderTypeEnum)0)]
+    [InlineData((OrderTypeEnum)5)]
+    [InlineData((OrderTypeEnum)(-1))]
+    [InlineData((OrderTypeEnum)int.MaxValue)]
+    public void Create_ThrowsArgumentOutOfRangeException_GivenUndefinedOrderTypeEnum(OrderTypeEnum invalidOrderType)
+    {
+        var sut = () => OrderExpressionInfo<Customer>.Create(x => x.Id, invalidOrderType);
+
+        sut.Should().Throw<ArgumentOutOfRangeException>().WithParameterName("orderType");
+    }
+
+    [Fact]
+    public void Create_ThrowsArgumentNullExceptionBeforeArgumentOutOfRangeException_GivenNullSelectorAndInvalidOrderType()
+    {
+        var sut = () => OrderExpressionInfo<Customer>.Create<int>(null!, (OrderTypeEnum)999);
+
+        sut.Should().Throw<ArgumentNullException>().WithParameterName("keySelector");
+    }
 }

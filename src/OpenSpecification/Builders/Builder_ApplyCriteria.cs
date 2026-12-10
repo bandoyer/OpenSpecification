@@ -101,17 +101,17 @@ public static partial class SpecificationBuilderExtensions
                 return builder;
             }
 
-            var nextGroup = GetMaxSearchGroup(target);
+            var initialMaxGroup = GetMaxSearchGroup(target);
 
             if (ownSearch.SingleOrDefault is { } singleSearch)
             {
-                if (nextGroup == int.MaxValue)
+                if (initialMaxGroup == int.MaxValue)
                 {
-                    throw CreateSearchGroupOverflowException(specification, nextGroup);
+                    throw CreateSearchGroupOverflowException(specification, initialMaxGroup);
                 }
 
                 AddWhereExpressions(target, specification);
-                target.Add(new SearchExpressionInfo<T>(singleSearch.Selector, singleSearch.SearchTerm, nextGroup + 1));
+                target.Add(new SearchExpressionInfo<T>(singleSearch.Selector, singleSearch.SearchTerm, initialMaxGroup + 1));
                 return builder;
             }
 
@@ -131,15 +131,16 @@ public static partial class SpecificationBuilderExtensions
                 }
             }
 
-            if (nextGroup > int.MaxValue - distinctGroups)
+            if (initialMaxGroup > int.MaxValue - distinctGroups)
             {
-                throw CreateSearchGroupOverflowException(specification, int.MaxValue);
+                throw CreateSearchGroupOverflowException(specification, initialMaxGroup);
             }
 
             AddWhereExpressions(target, specification);
 
             // Safe for self-application (specification == target): every new group is strictly above maxGroup,
             // so AddSorted appends after searchCount without shifting indices 0..searchCount-1.
+            var nextGroup = initialMaxGroup;
             var currentSourceGroup = sourceList[0].SearchGroup;
             var mappedGroup = ++nextGroup;
             for (var i = 0; i < searchCount; i++)
@@ -157,13 +158,13 @@ public static partial class SpecificationBuilderExtensions
             return builder;
         }
 
-        if (IsKnownEmpty(fallbackSearch!))
+        if (fallbackSearch is null || IsKnownEmpty(fallbackSearch))
         {
             AddWhereExpressions(target, specification);
             return builder;
         }
 
-        var searchExpressions = fallbackSearch as SearchExpressionInfo<T>[] ?? fallbackSearch!.ToArray();
+        var searchExpressions = fallbackSearch as SearchExpressionInfo<T>[] ?? fallbackSearch.ToArray();
         if (searchExpressions.Length == 0)
         {
             AddWhereExpressions(target, specification);
@@ -171,7 +172,8 @@ public static partial class SpecificationBuilderExtensions
         }
 
         // Number the added search groups before adding anything, so a failure leaves this specification unchanged.
-        var fallbackNextGroup = GetMaxSearchGroup(target);
+        var fallbackInitialMaxGroup = GetMaxSearchGroup(target);
+        var fallbackNextGroup = fallbackInitialMaxGroup;
 
         // A custom ISpecification<T> may not list its searches sorted by group, so number the groups in ascending order.
         var groups = new Dictionary<int, int>();
@@ -179,7 +181,7 @@ public static partial class SpecificationBuilderExtensions
         {
             if (fallbackNextGroup == int.MaxValue)
             {
-                throw CreateSearchGroupOverflowException(specification, fallbackNextGroup);
+                throw CreateSearchGroupOverflowException(specification, fallbackInitialMaxGroup);
             }
 
             groups[group] = ++fallbackNextGroup;
@@ -222,9 +224,14 @@ public static partial class SpecificationBuilderExtensions
             return;
         }
 
+        if (fallbackWhere is null || IsKnownEmpty(fallbackWhere))
+        {
+            return;
+        }
+
         // Snapshot custom or explicitly re-implemented WhereExpressions before mutating target so
         // views over target.WhereExpressions don't throw Collection was modified and throwing enumerators stay atomic.
-        var snapshot = fallbackWhere!.GetType() == typeof(WhereExpressionInfo<T>[])
+        var snapshot = fallbackWhere.GetType() == typeof(WhereExpressionInfo<T>[])
             ? (WhereExpressionInfo<T>[])fallbackWhere
             : fallbackWhere.ToArray();
         for (var i = 0; i < snapshot.Length; i++)
@@ -266,6 +273,6 @@ public static partial class SpecificationBuilderExtensions
 
     private static InvalidOperationException CreateSearchGroupOverflowException<T>(ISpecification<T> specification, int highestGroup)
         => new(
-            $"ApplyCriteria can't give the Search clauses of {specification.GetType().Name} a search group above {highestGroup}, " +
+            $"ApplyCriteria can't give the Search clauses of {SpecificationErrors.TypeName(specification)} a search group above {highestGroup}, " +
             "this specification's highest. Use lower search group numbers in this specification's Search calls.");
 }

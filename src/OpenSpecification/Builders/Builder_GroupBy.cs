@@ -720,11 +720,13 @@ public static partial class SpecificationBuilderExtensions
     /// <param name="builder">The grouped result specification builder.</param>
     /// <param name="filter">The post-processing function.</param>
     /// <returns>The updated grouped result specification builder.</returns>
+    /// <exception cref="ArgumentNullException">Thrown when <paramref name="builder"/> or <paramref name="filter"/> is <see langword="null"/>.</exception>
     public static IGroupedResultSpecificationBuilder<T, TResult> PostProcessingAction<T, TResult>(
         this IGroupedResultSpecificationBuilder<T, TResult> builder,
         Func<IEnumerable<TResult>, IEnumerable<TResult>> filter)
     {
-        if (builder is null) throw new ArgumentNullException(nameof(builder));
+        ArgumentNullException.ThrowIfNull(builder);
+        ArgumentNullException.ThrowIfNull(filter);
 
         builder.Specification.PostProcessingAction = filter;
         return StripOrderedResultBuilder(builder);

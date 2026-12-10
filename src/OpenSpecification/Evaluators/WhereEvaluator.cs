@@ -33,7 +33,9 @@ public class WhereEvaluator : IEvaluator, IInMemoryEvaluator
             return query;
         }
 
-        foreach (var whereExpression in fallbackWhere!)
+        if (fallbackWhere is null) return query;
+
+        foreach (var whereExpression in fallbackWhere)
         {
             query = query.Where(whereExpression.Filter);
         }
@@ -58,7 +60,9 @@ public class WhereEvaluator : IEvaluator, IInMemoryEvaluator
             return query;
         }
 
-        foreach (var whereExpression in fallbackWhere!)
+        if (fallbackWhere is null) return query;
+
+        foreach (var whereExpression in fallbackWhere)
         {
             query = query.Where(whereExpression.FilterFunc);
         }

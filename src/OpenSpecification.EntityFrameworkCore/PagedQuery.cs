@@ -76,7 +76,7 @@ internal static class PagedQuery
 
             if (DistinctEvaluator.IsDistinctSpecification(specification))
             {
-                var projectedGroupQuery = groupByPlan.ApplyGroupProjection(criteriaQuery);
+                var projectedGroupQuery = groupByPlan.ApplyGroupProjection(criteriaQuery, specification);
 #if NET10_0
                 return CountDistinctAsync(projectedGroupQuery, groupByPlan.ResultSelectorExpression, cancellationToken);
 #else

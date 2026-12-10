@@ -35,8 +35,10 @@ public class SearchEvaluator : IEvaluator
             return ApplyLike(query, span);
         }
 
+        if (fallbackSearch is null) return query;
+
         // Fallback for custom ISpecification<T> implementations or subclasses re-implementing SearchCriterias.
-        foreach (var searchGroup in fallbackSearch!.GroupBy(x => x.SearchGroup))
+        foreach (var searchGroup in fallbackSearch.GroupBy(x => x.SearchGroup))
         {
             query = query.ApplyLikesAsOrGroup(searchGroup);
         }

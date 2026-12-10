@@ -17,27 +17,41 @@ public class SearchValidator : IValidator
     /// <inheritdoc/>
     public bool IsValid<T>(T entity, ISpecification<T> specification)
     {
+        ArgumentNullException.ThrowIfNull(specification);
+
         if (Specification<T>.TryGetOwnSearchExpressions(specification, out var ownSearch, out var fallbackSearch))
         {
             if (ownSearch.IsEmpty) return true;
 
             if (ownSearch.SingleOrDefault is { } searchExpression)
             {
-                return searchExpression.SelectorFunc(entity)?.Like(searchExpression.SearchTerm) ?? false;
+                searchExpression.EnsurePatternValidated();
+                return searchExpression.SelectorFunc(entity)?.LikeValidated(searchExpression.SearchTerm) ?? false;
             }
 
             // The search expressions are already sorted by SearchGroup.
             return IsValid(entity, ownSearch.List);
         }
 
+        if (fallbackSearch is null) return true;
+
         // Fallback for custom ISpecification<T> implementations or subclasses re-implementing SearchCriterias.
-        return Fallback(entity, fallbackSearch!);
+        return Fallback(entity, fallbackSearch);
 
         static bool Fallback(T entity, IEnumerable<SearchExpressionInfo<T>> searchCriterias)
         {
-            foreach (var searchGroup in searchCriterias.GroupBy(x => x.SearchGroup))
+            var groups = searchCriterias.GroupBy(x => x.SearchGroup).ToList();
+            for (var i = 0; i < groups.Count; i++)
             {
-                if (!searchGroup.Any(c => c.SelectorFunc(entity)?.Like(c.SearchTerm) ?? false))
+                foreach (var criteria in groups[i])
+                {
+                    criteria.EnsurePatternValidated();
+                }
+            }
+
+            for (var i = 0; i < groups.Count; i++)
+            {
+                if (!groups[i].Any(c => c.SelectorFunc(entity)?.LikeValidated(c.SearchTerm) ?? false))
                     return false;
             }
 
@@ -48,6 +62,11 @@ public class SearchValidator : IValidator
     private static bool IsValid<T>(T entity, List<SearchExpressionInfo<T>> list)
     {
         var span = CollectionsMarshal.AsSpan(list);
+        for (var i = 0; i < span.Length; i++)
+        {
+            span[i].EnsurePatternValidated();
+        }
+
         var groupStart = 0;
         for (var i = 1; i <= span.Length; i++)
         {
@@ -67,7 +86,7 @@ public class SearchValidator : IValidator
         {
             foreach (var item in group)
             {
-                if (item.SelectorFunc(sourceItem)?.Like(item.SearchTerm) ?? false)
+                if (item.SelectorFunc(sourceItem)?.LikeValidated(item.SearchTerm) ?? false)
                 {
                     return true;
                 }

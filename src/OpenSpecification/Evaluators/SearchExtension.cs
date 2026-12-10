@@ -36,7 +36,10 @@ public static class SearchExtension
         return IsMatch(input, pattern);
     }
 
-    private static void EnsureValid(ReadOnlySpan<char> pattern)
+    internal static bool LikeValidated(this string input, string pattern)
+        => IsMatch(input, pattern);
+
+    internal static void EnsureValid(ReadOnlySpan<char> pattern)
     {
         for (var i = 0; i < pattern.Length; i++)
         {

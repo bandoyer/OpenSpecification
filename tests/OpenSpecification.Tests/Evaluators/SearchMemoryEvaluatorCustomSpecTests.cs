@@ -179,4 +179,28 @@ public class SearchMemoryEvaluatorCustomSpecTests
 
         actual.Should().Equal(expected);
     }
+
+    [Fact]
+    public void DoesNotFilter_GivenNullSearchCriterias()
+    {
+        List<Customer> input = [new(1, "axxa", "axya"), new(2, "aaaa", null)];
+        var spec = Substitute.For<ISpecification<Customer>>();
+        spec.SearchCriterias.Returns((IEnumerable<SearchExpressionInfo<Customer>>)null!);
+
+        _evaluator.Evaluate(input, spec).Should().Equal(input);
+    }
+
+    [Fact]
+    public void ThrowsInvalidSearchPatternExceptionUpfront_GivenInvalidPatternOnEmptyOrShortCircuitedCustomSpec()
+    {
+        var spec = Substitute.For<ISpecification<Customer>>();
+        spec.SearchCriterias.Returns(
+        [
+            new SearchExpressionInfo<Customer>(x => x.FirstName, "%axxa%", 1),
+            new SearchExpressionInfo<Customer>(x => x.LastName, "[abc", 1),
+        ]);
+
+        FluentActions.Invoking(() => _evaluator.Evaluate([], spec).ToList()).Should().Throw<InvalidSearchPatternException>();
+        FluentActions.Invoking(() => _evaluator.Evaluate([new(1, "axxa", null)], spec).ToList()).Should().Throw<InvalidSearchPatternException>();
+    }
 }

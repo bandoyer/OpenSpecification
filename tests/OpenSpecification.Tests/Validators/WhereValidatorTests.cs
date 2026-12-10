@@ -115,6 +115,15 @@ public class WhereValidatorTests
         _validator.IsValid(third, clearBuilder).Should().BeTrue();
     }
 
+    [Fact]
+    public void ThrowsArgumentNullException_GivenNullSpecification()
+    {
+        var customer = new Customer(1, "Customer1");
+
+        FluentActions.Invoking(() => _validator.IsValid(customer, null!))
+            .Should().Throw<ArgumentNullException>().WithParameterName("specification");
+    }
+
     private sealed class ReimplWhereEmptyBuilderSpec : Specification<Customer>, ISpecification<Customer>
     {
         IEnumerable<WhereExpressionInfo<Customer>> ISpecification<Customer>.WhereExpressions => [new(x => x.Id == 3)];

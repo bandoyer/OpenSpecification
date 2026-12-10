@@ -273,9 +273,60 @@ public class Builder_ApplyCriteria
 
         FluentActions.Invoking(() => nearMaxTarget.Query.ApplyCriteria(twoGroups))
             .Should().Throw<InvalidOperationException>()
-            .WithMessage("*search group above 2147483647*");
+            .WithMessage("*Specification<Customer>*search group above 2147483646*");
         nearMaxTarget.WhereExpressions.Should().BeEmpty();
         nearMaxTarget.SearchCriterias.Select(s => s.SearchGroup).Should().Equal(int.MaxValue - 1);
+
+        var customTwoGroups = new CustomTwoSearchGroupsSpec();
+        FluentActions.Invoking(() => nearMaxTarget.Query.ApplyCriteria(customTwoGroups))
+            .Should().Throw<InvalidOperationException>()
+            .WithMessage("*CustomTwoSearchGroupsSpec*search group above 2147483646*");
+        nearMaxTarget.WhereExpressions.Should().BeEmpty();
+        nearMaxTarget.SearchCriterias.Select(s => s.SearchGroup).Should().Equal(int.MaxValue - 1);
+    }
+
+    [Fact]
+    public void ToleratesNullWhereExpressionsAndSearchCriterias_FromCustomISpecification()
+    {
+        var customNulls = Substitute.For<ISpecification<Customer>>();
+        customNulls.WhereExpressions.Returns((IEnumerable<WhereExpressionInfo<Customer>>)null!);
+        customNulls.SearchCriterias.Returns((IEnumerable<SearchExpressionInfo<Customer>>)null!);
+
+        var target = new Specification<Customer>();
+        target.Query.ApplyCriteria(customNulls);
+
+        target.WhereExpressions.Should().BeEmpty();
+        target.SearchCriterias.Should().BeEmpty();
+    }
+
+    private sealed class CustomTwoSearchGroupsSpec : ISpecification<Customer>
+    {
+        public Dictionary<string, object> Items { get; } = [];
+        public IEnumerable<WhereExpressionInfo<Customer>> WhereExpressions => [];
+        public IEnumerable<OrderExpressionInfo<Customer>> OrderExpressions => [];
+        public IEnumerable<IncludeExpressionInfo<Customer>> IncludeExpressions => [];
+        public IEnumerable<string> IncludeStrings => [];
+        public IEnumerable<SearchExpressionInfo<Customer>> SearchCriterias =>
+        [
+            new(x => x.FirstName, "%x%", 1),
+            new(x => x.LastName, "%y%", 2),
+        ];
+        public int Take => -1;
+        public int Skip => -1;
+        public Func<IEnumerable<Customer>, IEnumerable<Customer>>? PostProcessingAction => null;
+        public IEnumerable<string> QueryTags => [];
+        public bool AsTracking => false;
+        public bool AsNoTracking => false;
+        public bool AsSplitQuery => false;
+        public bool AsNoTrackingWithIdentityResolution => false;
+        public bool IgnoreQueryFilters => false;
+        public bool IgnoreAutoIncludes => false;
+        public IEnumerable<string> IgnoredQueryFilters => [];
+        public bool IsDistinct => false;
+        public IEnumerable<Customer> Evaluate(IEnumerable<Customer> entities) => entities;
+        public bool IsSatisfiedBy(Customer entity) => true;
+        public OpenSpecification.Paging.PagedResult<Customer> EvaluatePaged(IEnumerable<Customer> entities, OpenSpecification.Paging.IPagingFilter filter) => throw new NotImplementedException();
+        public OpenSpecification.Paging.PagedResult<Customer> EvaluatePaged(IEnumerable<Customer> entities, OpenSpecification.Paging.IPagingFilter filter, OpenSpecification.Paging.PaginationSettings settings) => throw new NotImplementedException();
     }
 
     [Fact]

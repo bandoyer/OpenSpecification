@@ -39,8 +39,10 @@ public class IncludeEvaluator : IEvaluator
             return query;
         }
 
+        if (fallbackIncludes is null) return query;
+
         var builder = EfCoreIncludeQueryBuilder<T>.Instance;
-        foreach (var includeExpression in fallbackIncludes!)
+        foreach (var includeExpression in fallbackIncludes)
         {
             query = ApplyStep(query, includeExpression, builder, specification);
         }

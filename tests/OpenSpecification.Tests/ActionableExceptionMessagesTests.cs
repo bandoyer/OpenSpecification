@@ -488,4 +488,37 @@ public class ActionableExceptionMessagesTests
         FluentActions.Invoking(() => BulkSpecificationGuard.EnsureEntitySpecification<Customer>(new NoSelector())).Should().Throw<NotSupportedException>()
             .WithMessage("Specification 'NoSelector' is a projection specification (ISpecification<T, TResult>), which bulk operations don't support. Use an entity specification (ISpecification<T>) instead.");
     }
+
+    private sealed class GroupedNoResultSelector : Specification<Customer, string>
+    {
+        public GroupedNoResultSelector() => Query.GroupBy(c => c.City);
+    }
+
+    [Fact]
+    public void GroupByPlan_DefensiveSelectorNotFound_NamesTheSpecification()
+    {
+        var spec = new GroupedNoResultSelector();
+        var plan = spec.GroupByPlan!;
+        var expected = $"Specification 'GroupedNoResultSelector' has no selector transform defined. {SelectorFix}";
+
+        FluentActions.Invoking(() => plan.Apply(_customers.AsQueryable(), false, default, spec))
+            .Should().Throw<SelectorNotFoundException>().WithMessage(expected);
+        FluentActions.Invoking(() => plan.Apply(_customers, false, default, spec))
+            .Should().Throw<SelectorNotFoundException>().WithMessage(expected);
+        FluentActions.Invoking(() => plan.ApplyGroupProjection(_customers.AsQueryable(), spec))
+            .Should().Throw<SelectorNotFoundException>().WithMessage(expected);
+        FluentActions.Invoking(() => plan.Count(_customers, true, spec))
+            .Should().Throw<SelectorNotFoundException>().WithMessage(expected);
+
+        // Legacy overloads kept for binary compatibility with OpenSpecification.EntityFrameworkCore 12.0.0.
+        FluentActions.Invoking(() => plan.ApplyGroupProjection(_customers.AsQueryable()))
+            .Should().Throw<SelectorNotFoundException>();
+        FluentActions.Invoking(() => plan.Count(_customers, true))
+            .Should().Throw<SelectorNotFoundException>();
+
+        var validGrouped = new Specification<Customer, string>();
+        validGrouped.Query.GroupBy(c => c.City).Select(g => g.Key);
+        validGrouped.GroupByPlan!.ApplyGroupProjection(_customers.AsQueryable()).ToList().Should().Equal("oslo", "lima");
+        validGrouped.GroupByPlan!.Count(_customers, true).Should().Be(2);
+    }
 }
