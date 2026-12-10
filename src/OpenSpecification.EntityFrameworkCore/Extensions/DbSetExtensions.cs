@@ -24,7 +24,7 @@ public static class DbSetExtensions
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(specification);
-        var result = await SpecificationEvaluator.Default.GetQuery(source, specification).ToListAsync(cancellationToken);
+        var result = await SpecificationEvaluator.Default.GetQuery(source, specification).ToListAsync(cancellationToken).ConfigureAwait(false);
 
         return specification.PostProcessingAction is null
             ? result
@@ -49,7 +49,7 @@ public static class DbSetExtensions
         ArgumentNullException.ThrowIfNull(specification);
         PostProcessingGuard.EnsureEntityActionNotSet(specification, nameof(ToListAsync));
 
-        var result = await SpecificationEvaluator.Default.GetQuery(source, specification).ToListAsync(cancellationToken);
+        var result = await SpecificationEvaluator.Default.GetQuery(source, specification).ToListAsync(cancellationToken).ConfigureAwait(false);
 
         return specification.PostProcessingAction is null
             ? result
@@ -71,7 +71,7 @@ public static class DbSetExtensions
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(specification);
-        var result = await SpecificationEvaluator.Default.GetQuery(source, specification).ToListAsync(cancellationToken);
+        var result = await SpecificationEvaluator.Default.GetQuery(source, specification).ToListAsync(cancellationToken).ConfigureAwait(false);
 
         return specification.PostProcessingAction is null
             ? result
@@ -96,7 +96,7 @@ public static class DbSetExtensions
         ArgumentNullException.ThrowIfNull(specification);
         PostProcessingGuard.EnsureEntityActionNotSet(specification, nameof(ToEnumerableAsync));
 
-        var result = await SpecificationEvaluator.Default.GetQuery(source, specification).ToListAsync(cancellationToken);
+        var result = await SpecificationEvaluator.Default.GetQuery(source, specification).ToListAsync(cancellationToken).ConfigureAwait(false);
 
         return specification.PostProcessingAction is null
             ? result
@@ -121,7 +121,7 @@ public static class DbSetExtensions
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(specification);
         PostProcessingGuard.EnsureNotSet(specification, nameof(FirstOrDefaultAsync));
-        return await SpecificationEvaluator.Default.GetQuery(source, specification).FirstOrDefaultAsync(cancellationToken);
+        return await SpecificationEvaluator.Default.GetQuery(source, specification).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -142,7 +142,7 @@ public static class DbSetExtensions
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(specification);
         PostProcessingGuard.EnsureNotSet(specification, nameof(FirstOrDefaultAsync));
-        return await SpecificationEvaluator.Default.GetQuery(source, specification).FirstOrDefaultAsync(cancellationToken);
+        return await SpecificationEvaluator.Default.GetQuery(source, specification).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -163,7 +163,7 @@ public static class DbSetExtensions
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(specification);
         PostProcessingGuard.EnsureNotSet(specification, nameof(SingleOrDefaultAsync));
-        return await SpecificationEvaluator.Default.GetQuery(source, specification).SingleOrDefaultAsync(cancellationToken);
+        return await SpecificationEvaluator.Default.GetQuery(source, specification).SingleOrDefaultAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -184,7 +184,7 @@ public static class DbSetExtensions
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(specification);
         PostProcessingGuard.EnsureNotSet(specification, nameof(SingleOrDefaultAsync));
-        return await SpecificationEvaluator.Default.GetQuery(source, specification).SingleOrDefaultAsync(cancellationToken);
+        return await SpecificationEvaluator.Default.GetQuery(source, specification).SingleOrDefaultAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -205,7 +205,7 @@ public static class DbSetExtensions
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(specification);
         PostProcessingGuard.EnsureNotSet(specification, nameof(CountAsync));
-        return await SpecificationEvaluator.Default.GetQuery(source, specification, SpecificationEvaluationStage.CriteriaOnly).CountAsync(cancellationToken);
+        return await SpecificationEvaluator.Default.GetQuery(source, specification, SpecificationEvaluationStage.CriteriaOnly).CountAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -226,7 +226,7 @@ public static class DbSetExtensions
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(specification);
         PostProcessingGuard.EnsureNotSet(specification, nameof(AnyAsync));
-        return await SpecificationEvaluator.Default.GetQuery(source, specification, SpecificationEvaluationStage.CriteriaOnly).AnyAsync(cancellationToken);
+        return await SpecificationEvaluator.Default.GetQuery(source, specification, SpecificationEvaluationStage.CriteriaOnly).AnyAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -250,7 +250,7 @@ public static class DbSetExtensions
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(specification);
         PostProcessingGuard.EnsureNotSet(specification, nameof(CountAsync));
-        return await PagedQuery.CountAsync(SpecificationEvaluator.Default.GetQuery(source, specification, SpecificationEvaluationStage.CriteriaOnly), specification, cancellationToken);
+        return await PagedQuery.CountAsync(SpecificationEvaluator.Default.GetQuery(source, specification, SpecificationEvaluationStage.CriteriaOnly), specification, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -273,7 +273,7 @@ public static class DbSetExtensions
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(specification);
         PostProcessingGuard.EnsureNotSet(specification, nameof(AnyAsync));
-        return await PagedQuery.AnyAsync(SpecificationEvaluator.Default.GetQuery(source, specification, SpecificationEvaluationStage.CriteriaOnly), specification, cancellationToken);
+        return await PagedQuery.AnyAsync(SpecificationEvaluator.Default.GetQuery(source, specification, SpecificationEvaluationStage.CriteriaOnly), specification, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -371,7 +371,7 @@ public static class DbSetExtensions
         ArgumentNullException.ThrowIfNull(source);
         specification.EnsurePageable(filter, settings, nameof(ToPagedListAsync));
         var evaluator = SpecificationEvaluator.Default;
-        return await PagedQuery.ToPagedResultAsync(evaluator.GetQuery(source, specification, SpecificationEvaluationStage.CriteriaOnly), evaluator.GetQuery(source, specification), filter, settings, cancellationToken);
+        return await PagedQuery.ToPagedResultAsync(evaluator.GetQuery(source, specification, SpecificationEvaluationStage.CriteriaOnly), evaluator.GetQuery(source, specification), filter, settings, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -439,7 +439,7 @@ public static class DbSetExtensions
         ArgumentNullException.ThrowIfNull(source);
         specification.EnsurePageable(filter, settings, nameof(ToPagedListAsync));
         var evaluator = SpecificationEvaluator.Default;
-        return await PagedQuery.ToPagedResultAsync(evaluator.GetQuery(source, specification, SpecificationEvaluationStage.CriteriaOnly), evaluator.GetQuery(source, specification), specification, filter, settings, cancellationToken);
+        return await PagedQuery.ToPagedResultAsync(evaluator.GetQuery(source, specification, SpecificationEvaluationStage.CriteriaOnly), evaluator.GetQuery(source, specification), specification, filter, settings, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -470,7 +470,7 @@ public static class DbSetExtensions
         ArgumentNullException.ThrowIfNull(specification);
         PostProcessingGuard.EnsureNotSet(specification, nameof(ExecuteDeleteAsync));
         BulkSpecificationGuard.EnsureEntitySpecification(specification);
-        return await SpecificationEvaluator.Default.GetQuery(source, specification).ExecuteDeleteAsync(cancellationToken);
+        return await SpecificationEvaluator.Default.GetQuery(source, specification).ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -504,7 +504,7 @@ public static class DbSetExtensions
         ArgumentNullException.ThrowIfNull(setPropertyCalls);
         PostProcessingGuard.EnsureNotSet(specification, nameof(ExecuteUpdateAsync));
         BulkSpecificationGuard.EnsureEntitySpecification(specification);
-        return await SpecificationEvaluator.Default.GetQuery(source, specification).ExecuteUpdateAsync(setPropertyCalls, cancellationToken);
+        return await SpecificationEvaluator.Default.GetQuery(source, specification).ExecuteUpdateAsync(setPropertyCalls, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>

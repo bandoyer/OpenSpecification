@@ -1,4 +1,6 @@
-﻿using System.Runtime.ExceptionServices;
+﻿#if NET10_0
+using System.Runtime.ExceptionServices;
+#endif
 using OpenSpecification.Paging;
 
 namespace OpenSpecification.EntityFrameworkCore;
@@ -39,14 +41,14 @@ internal static class PagedQuery
       PaginationSettings settings,
       CancellationToken cancellationToken)
     {
-        var count = await countTask;
+        var count = await countTask.ConfigureAwait(false);
         var pagination = Pagination.Create(count, filter, settings);
         if (pagination.TotalItems == 0)
         {
             return new PagedResult<TResult>([], pagination);
         }
 
-        var items = await pageQuery.ApplyPage(pagination).ToListAsync(cancellationToken);
+        var items = await pageQuery.ApplyPage(pagination).ToListAsync(cancellationToken).ConfigureAwait(false);
         return new PagedResult<TResult>(items, pagination);
     }
 
@@ -72,9 +74,17 @@ internal static class PagedQuery
                 GroupByHelper.Validate(specification, groupByPlan);
             }
 
-            return DistinctEvaluator.IsDistinctSpecification(specification)
-                ? CountDistinctAsync(groupByPlan.ApplyGroupProjection(criteriaQuery), groupByPlan.ResultSelectorExpression, cancellationToken)
-                : groupByPlan.ApplyCount(criteriaQuery).CountAsync(cancellationToken);
+            if (DistinctEvaluator.IsDistinctSpecification(specification))
+            {
+                var projectedGroupQuery = groupByPlan.ApplyGroupProjection(criteriaQuery);
+#if NET10_0
+                return CountDistinctAsync(projectedGroupQuery, groupByPlan.ResultSelectorExpression, cancellationToken);
+#else
+                return projectedGroupQuery.Distinct().CountAsync(cancellationToken);
+#endif
+            }
+
+            return groupByPlan.ApplyCount(criteriaQuery).CountAsync(cancellationToken);
         }
 
         if (validateOrdering)
@@ -89,9 +99,15 @@ internal static class PagedQuery
 
         if (DistinctEvaluator.IsDistinctSpecification(specification))
         {
+#if NET10_0
             return specification.Selector is not null
                 ? CountDistinctAsync(criteriaQuery.Select(specification.Selector), specification.Selector, cancellationToken)
                 : CountDistinctAsync(criteriaQuery.SelectMany(specification.SelectorMany!), specification.SelectorMany!, cancellationToken);
+#else
+            return specification.Selector is not null
+                ? criteriaQuery.Select(specification.Selector).Distinct().CountAsync(cancellationToken)
+                : criteriaQuery.SelectMany(specification.SelectorMany!).Distinct().CountAsync(cancellationToken);
+#endif
         }
 
         return specification.SelectorMany is null
@@ -127,11 +143,12 @@ internal static class PagedQuery
         ResultOrderHelper.ValidateNonGroupedProjection(specification);
     }
 
+#if NET10_0
     // EF Core 10 throws InvalidOperationException when translating Distinct().CountAsync() over a projection that
     // instantiates a type through a parameterized constructor (such as a positional record); EF Core 11 fixes this
-    // upstream. Run Distinct().CountAsync() first so unaffected projections and EF Core 11+ stay on the fast path
-    // with zero regressions, and fall back to GroupBy(x => x).CountAsync() only on exact InvalidOperationException
-    // for parameterized-constructor projections.
+    // upstream, so this fallback is compiled only on net10.0. Run Distinct().CountAsync() first so unaffected
+    // projections stay on the fast path with zero regressions, and fall back to GroupBy(x => x).CountAsync() only
+    // on exact InvalidOperationException for parameterized-constructor projections.
     private static async Task<int> CountDistinctAsync<TResult>(
       IQueryable<TResult> projectedQuery,
       Expression? selectorExpression,
@@ -139,14 +156,14 @@ internal static class PagedQuery
     {
         try
         {
-            return await projectedQuery.Distinct().CountAsync(cancellationToken);
+            return await projectedQuery.Distinct().CountAsync(cancellationToken).ConfigureAwait(false);
         }
         catch (InvalidOperationException ex) when (ex.GetType() == typeof(InvalidOperationException)
             && ContainsParameterizedConstructor(selectorExpression))
         {
             try
             {
-                return await projectedQuery.GroupBy(x => x).CountAsync(cancellationToken);
+                return await projectedQuery.GroupBy(x => x).CountAsync(cancellationToken).ConfigureAwait(false);
             }
             catch (InvalidOperationException)
             {
@@ -186,4 +203,5 @@ internal static class PagedQuery
             return base.VisitNew(node);
         }
     }
+#endif
 }
