@@ -57,7 +57,7 @@ We use GitHub issues to track public bugs. Report a bug by [opening a new issue]
 
 ## Releasing
 
-The maintainer releases. Each package's `<Version>` in its `.csproj` sets the version that ships, so it has to match the release.
+The maintainer releases. The centralized `<Version>` in `src/Directory.Build.props` sets the version that ships for all packages, so it has to match the release.
 
 1. Run the "Release to NuGet" workflow by hand from the Actions tab. It builds, tests and packs at `main`, pushes nothing, and keeps the packages as the run's `packages` artifact.
 2. Publish a GitHub release whose tag is the version, such as `v10.0.0`. The same workflow runs again and pushes the packages to nuget.org.

@@ -100,10 +100,20 @@ package_carries_readme() {
   done
 }
 
-# Each package carries clean NuGet metadata: non-empty <description>, no <summary>, and non-empty <tags> with no
-# duplicate tokens (spaces inside <PackageTags> split into repeated words in the packed nuspec).
+# Each package carries clean NuGet metadata: non-empty, non-default <description>, no ignored <Summary> in its project
+# file or <summary> in its nuspec, and non-empty <tags> with no duplicate tokens (spaces inside <PackageTags> split into
+# repeated words in the packed nuspec).
 package_metadata_is_clean() {
-  local nupkg id nuspec tags dupes desc
+  local project nupkg id nuspec tags dupes desc
+  for project in "$root"/src/*/*.csproj; do
+    id=$(basename "$project" .csproj)
+    if [[ $(dotnet msbuild "$project" -nr:false -getProperty:IsPackable -nologo) == false ]]; then
+      continue
+    fi
+    if grep -q '<Summary>' "$project"; then
+      echo "FAIL $id's project file contains an ignored <Summary> element"; failed=1
+    fi
+  done
   for nupkg in "$feed"/*.nupkg; do
     id=$(basename "$nupkg" | sed 's/\.[0-9].*//')
     nuspec=$(unzip -p "$nupkg" '*.nuspec')
@@ -111,8 +121,8 @@ package_metadata_is_clean() {
       echo "FAIL $id's nuspec contains an ignored <summary> element"; failed=1
     fi
     desc=$(tr '\n' ' ' <<< "$nuspec" | sed -nE 's|.*<description>([^<]*)</description>.*|\1|p' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
-    if [[ -z $desc ]]; then
-      echo "FAIL $id's nuspec has an empty or missing <description>"; failed=1
+    if [[ -z $desc || $desc == 'Package Description' ]]; then
+      echo "FAIL $id's nuspec has an empty, missing, or default <description> ($desc)"; failed=1
     fi
     tags=$(tr '\n' ' ' <<< "$nuspec" | sed -nE 's|.*<tags>([^<]*)</tags>.*|\1|p')
     if [[ -z ${tags//[[:space:]]/} ]]; then

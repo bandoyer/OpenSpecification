@@ -11,7 +11,7 @@ The library sets only the minimum required TFM (Target Framework). If you're on 
 
 ## Which versions of EF Core can I use?
 
-The `OpenSpecification.EntityFrameworkCore` package depends on `Microsoft.EntityFrameworkCore` and `Microsoft.EntityFrameworkCore.Relational` and sets the minimum required version for each target framework (`>= 10.0.0` on `net10.0` for EF Core 10 and `>= 11.0.0` on `net11.0` for EF Core 11). You can freely install a newer EF Core package explicitly. We do monitor the EF changes closely and will update our minimum required version as necessary.
+The `OpenSpecification.EntityFrameworkCore` package depends on `Microsoft.EntityFrameworkCore` and `Microsoft.EntityFrameworkCore.Relational` and sets the minimum required version for each target framework (`>= 10.0.1` on `net10.0` for EF Core 10 and `>= 11.0.0` on `net11.0` for EF Core 11). You can freely install a newer EF Core package explicitly. We do monitor the EF changes closely and will update our minimum required version as necessary.
 
 As a consumer, you will always install a EF provider package (e.g. `Microsoft.EntityFrameworkCore.SqlServer`). By doing so, the dependency graph is updated automatically and you'll be consuming the specified newer version, regardless of our defined minimum version. 
 
