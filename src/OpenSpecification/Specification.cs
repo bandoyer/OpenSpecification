@@ -47,6 +47,8 @@ public class Specification<T, TResult> : Specification<T>, ISpecification<T, TRe
 
     internal override bool HasResultTake => _hasResultTake;
 
+    internal override bool IsExactBuiltInType => GetType() == typeof(Specification<T, TResult>);
+
     internal void SetResultSkip(int skip)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(skip);
@@ -521,6 +523,9 @@ public class Specification<T> : ISpecification<T>
         => _queryMetadata is QueryMetadata metadata
             ? metadata.IgnoredQueryFilters
             : default;
+
+    // The released EF Core 12.0.0 IgnoreQueryFiltersEvaluator calls this getter.
+    internal virtual bool IsExactBuiltInType => GetType() == typeof(Specification<T>);
 
     // These signatures are also used by the released EF Core 12.0.0 provider.
     // Named and inline specifications both own their builder collections.
