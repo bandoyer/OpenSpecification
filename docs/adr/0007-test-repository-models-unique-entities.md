@@ -1,13 +1,16 @@
-# Keep Test Repository as a lightweight test double for unique entity instances
+# Keep the Test Repository focused on unique entity instances
 
-The **Test Repository** (`InMemoryRepository<T>`) is a lightweight double for running real **Specifications** in application tests against unique entity instances, matching EF Core's identity-map model. Storing duplicate identical object references (`[a, b, a]`) in the same repository and running multi-mutation default-key (`Id == 0`) key-recycling sequences inside one deferred commit batch are explicit non-goals. In v12.x, we will simplify `InMemoryRepository<T>` by removing row-slot identity machinery (`RowEntry`, `EvaluateMatchingRows`, `MatchedEntityList`) while staying non-breaking on public APIs; v13 may enforce unique entity instances up front.
+The **Test Repository** (`InMemoryRepository<T>`) runs real **Specifications** in application tests. Each saved entity has its own object instance. Distinct instances may have the same values or default key. A keyless entity can be matched by reference.
 
-## Considered Options
+## Why
 
-- **Maintain relational row-slot identity and a parallel specification evaluator over wrapped rows inside `InMemoryRepository<T>`**: pushed a 409-line test helper past 1,180 lines to defend semantics for duplicate object references that EF Core itself cannot track.
-- **Keep a simple test double scoped to unique entity instances (chosen)**: preserves EF Core parity for realistic handler tests (cancellation, async `Task` contracts, null-key lookup, idempotent deletes, accurate `SaveChangesAsync` counts) without embedding a miniature storage engine inside `OpenSpecification.Testing`.
+Given a seed of `[a, b, a]`, an **Evaluator** that returns `a` cannot say which occurrence it selected. Preserving that distinction required the repository to track positions and repeat the evaluator's filtering, ordering and paging logic. A change to the evaluator sequence could then change which entity a delete affected.
+
+We chose to enforce unique instances now. Deferring the change would keep a second query implementation for a scenario outside the purpose of the Test Repository.
 
 ## Consequences
 
-- Simplifying `InMemoryRepository<T>` in v12.x will delete the row-slot machinery and prune the synthetic tests that lock in duplicate-reference disjoint paging and multi-mutation `Id == 0` key recycling.
-- Callers needing full relational change-tracker behavior or exotic identity edge cases should test against EF Core directly.
+- The constructor rejects repeated references in the seed. Saving an addition of an already stored instance fails the batch. Repeating an add of the same new instance within a batch still counts once.
+- The configured **Evaluator** selects the entities for both forms of specification delete. The repository owns write staging, immediate bulk deletion and atomic publication of the saved collection.
+- A staged write to a saved instance cannot switch to a different entity with the same key if an immediate bulk delete removes its target.
+- Tests that depend on database-generated keys, constraints or change tracking across complex key reuse should use EF Core directly.
