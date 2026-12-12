@@ -1439,11 +1439,11 @@ The analyzer looks for unconditional builder calls in your specification constru
 ## How far the analyzer looks
 
 - Constructor chains follow the initializer chosen by the compiler. If an implicit `base()` has no binding, the analyzer follows it only when exactly one accessible constructor accepts zero arguments.
-- At a query call, OSPEC003 and OSPEC004 recognize direct construction, inline specifications, and a local initialized once in the same method. If only the concrete type is known, the rule uses clauses shared by every constructor in the current compilation.
+- At a query call, OSPEC003 and OSPEC004 recognize direct construction, inline specifications, and a local initialized once in the same method. Null checks and type checks preserve that initializer.
 - For `source.WithProjectionOf(projection)`, each input can itself be a local. The analyzer uses entity clauses from the source and projection or group clauses from the projection. It stops at a nested composition and keeps any known clauses from the other input.
-- The analyzer does not chase chains of local aliases. Reassignment, passing a local by reference, or other uncertain uses can prevent it from using the initializer. OSPEC007 can still recognize a projection from the type alone, including across assemblies.
+- The analyzer stops at a second local. Reassignment or passing a local by reference can also prevent it from using the initializer. If only the concrete type is known, OSPEC003 and OSPEC004 use clauses shared by every constructor in the current compilation. For example, a `foreach` variable of type `FirstTen` still triggers OSPEC003 on a paged query if every `FirstTen` constructor calls `Take(10)`. OSPEC007 can recognize a projection from the type alone, including across assemblies.
 
-Execution checks apply to OpenSpecification repositories, evaluators, specification methods, and EF Core `DbSetExtensions`. Unrelated services with matching method names stay quiet. Runtime checks still apply when the analyzer cannot determine what will run.
+Execution checks apply to instance methods on OpenSpecification repositories, evaluators and specifications, and to EF Core `DbSetExtensions`. Unrelated services and static helpers on repository or evaluator subclasses stay quiet. Runtime checks still apply when the analyzer cannot determine what will run.
 
 | Rule | Warns when | Throws at run time |
 |---|---|---|
@@ -1475,7 +1475,7 @@ public class Categories : Specification<Product, string> // OSPEC001
 
 Add a selector such as `Query.Select(p => p.Name)`. For grouping, chain `.Select(g => g.Key)` or use `Query.GroupBy(p => p.Category, g => g.Key)`.
 
-The rule checks inline specifications and concrete classes derived directly from `Specification<T, TResult>`. It can flag a single constructor that omits a selector even when another supplies one. A direct private helper that only filters still leaves the selector missing. If another helper, a delegate, a factory on the same class, or code receiving `this` or `Query` might supply a selector, the rule stays quiet. It also respects custom implementations of `Selector` and `SelectorMany`.
+The rule checks inline specifications and concrete classes derived directly from `Specification<T, TResult>`. It can flag a single constructor that omits a selector even when another supplies one. Calling `Describe()`, `TryGetItem(...)` or a private helper that only filters or formats text does not supply a selector. If another helper, a delegate, a factory on the same class, or code receiving `this` or `Query` might supply a selector, the rule stays quiet. It also respects custom implementations of `Selector` and `SelectorMany`.
 
 ## OSPEC002
 

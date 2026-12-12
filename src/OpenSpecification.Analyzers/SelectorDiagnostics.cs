@@ -88,9 +88,10 @@ internal sealed class SelectorDiagnostics(SpecificationModel specifications)
             return;
         }
 
-        // Inspect each helper once. A constructor may call a simple filter helper without
-        // supplying a selector. Indirect configuration is unknown, so we stay quiet.
+        // Inspect each private helper once before checking its callers. A helper can be
+        // declared later, even in another part of a partial class.
         var nonSelectingHelpers = new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default);
+        List<(MemberDeclarationSyntax Member, SemanticModel Model)>? instanceMembers = null;
         foreach (var reference in type.DeclaringSyntaxReferences)
         {
             if (reference.GetSyntax() is not TypeDeclarationSyntax declaration
@@ -104,18 +105,30 @@ internal sealed class SelectorDiagnostics(SpecificationModel specifications)
                 var isStatic = member.Modifiers.Any(SyntaxKind.StaticKeyword);
                 if (member is BaseTypeDeclarationSyntax || (!isStatic && member is ConstructorDeclarationSyntax)) continue;
 
-                var maySelect = SyntaxMaySetSelector(member, model, type, isStatic);
-                if (!isStatic && member is MethodDeclarationSyntax method
+                if (isStatic)
+                {
+                    if (SyntaxMaySetSelector(member, model, type, isStaticMember: true)) return;
+                }
+                else if (member is MethodDeclarationSyntax method
                     && model.GetDeclaredSymbol(method) is IMethodSymbol { DeclaredAccessibility: Accessibility.Private } helper
                     && method.ExplicitInterfaceSpecifier is null)
                 {
-                    if (!maySelect) nonSelectingHelpers.Add(helper.OriginalDefinition);
+                    if ((method.Body is not null || method.ExpressionBody is not null)
+                        && !SyntaxMaySetSelector(method, model, type, isStaticMember: false))
+                        nonSelectingHelpers.Add(helper.OriginalDefinition);
                 }
-                else if (maySelect)
+                else
                 {
-                    // A factory or an independently callable member can configure any instance.
-                    return;
+                    (instanceMembers ??= []).Add((member, model));
                 }
+            }
+        }
+
+        if (instanceMembers is not null)
+        {
+            foreach (var (member, model) in instanceMembers)
+            {
+                if (SyntaxMaySetSelector(member, model, type, isStaticMember: false, nonSelectingHelpers)) return;
             }
         }
 
@@ -292,6 +305,7 @@ internal sealed class SelectorDiagnostics(SpecificationModel specifications)
             if (receiver is not null
                 && BuilderCalls.Strip(receiver) is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance }
                 && method.ContainingType.SpecialType != SpecialType.System_Object
+                && !_symbols.IsSpecificationType(method.ContainingType)
                 && nonSelectingHelpers?.Contains(method.OriginalDefinition) != true)
             {
                 return true;
