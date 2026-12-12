@@ -22,58 +22,39 @@ internal enum ExecutionTargetFlags : byte
 internal sealed class KnownSymbols
 {
     private readonly ConcurrentDictionary<INamedTypeSymbol, ExecutionTargetFlags> _targetFlags = new(SymbolEqualityComparer.Default);
-    private KnownSymbols(
-        INamedTypeSymbol specification,
-        INamedTypeSymbol projectionSpecification,
-        INamedTypeSymbol specificationInterface,
-        INamedTypeSymbol projectionSpecificationInterface,
-        INamedTypeSymbol builderExtensions,
-        INamedTypeSymbol factory,
-        INamedTypeSymbol? groupedResultBuilder,
-        INamedTypeSymbol? specificationExtensions,
-        INamedTypeSymbol? readRepositoryBase,
-        INamedTypeSymbol? repositoryBase,
-        INamedTypeSymbol? inMemorySpecificationEvaluator,
-        INamedTypeSymbol? dbSetExtensions)
-    {
-        Specification = specification;
-        ProjectionSpecification = projectionSpecification;
-        SpecificationInterface = specificationInterface;
-        ProjectionSpecificationInterface = projectionSpecificationInterface;
-        BuilderExtensions = builderExtensions;
-        Factory = factory;
-        GroupedResultBuilder = groupedResultBuilder;
-        SpecificationExtensions = specificationExtensions;
-        ReadRepositoryBase = readRepositoryBase;
-        RepositoryBase = repositoryBase;
-        InMemorySpecificationEvaluator = inMemorySpecificationEvaluator;
-        DbSetExtensions = dbSetExtensions;
-    }
-
-    private INamedTypeSymbol Specification { get; }
+    private readonly INamedTypeSymbol _specification;
+    private readonly INamedTypeSymbol _specificationInterface;
+    private readonly INamedTypeSymbol _builderExtensions;
+    private readonly INamedTypeSymbol _factory;
+    private readonly INamedTypeSymbol? _groupedResultBuilder;
+    private readonly INamedTypeSymbol? _specificationExtensions;
+    private readonly INamedTypeSymbol? _readRepositoryBase;
+    private readonly INamedTypeSymbol? _repositoryBase;
+    private readonly INamedTypeSymbol? _inMemoryEvaluator;
+    private readonly INamedTypeSymbol? _dbSetExtensions;
 
     public INamedTypeSymbol ProjectionSpecification { get; }
-
-    private INamedTypeSymbol SpecificationInterface { get; }
-
     public INamedTypeSymbol ProjectionSpecificationInterface { get; }
 
-    private INamedTypeSymbol BuilderExtensions { get; }
+    private KnownSymbols(INamedTypeSymbol specification, INamedTypeSymbol projection,
+        INamedTypeSymbol specificationInterface, INamedTypeSymbol projectionInterface,
+        INamedTypeSymbol builderExtensions, INamedTypeSymbol factory, INamedTypeSymbol? dbSetExtensions)
+    {
+        _specification = specification;
+        ProjectionSpecification = projection;
+        _specificationInterface = specificationInterface;
+        ProjectionSpecificationInterface = projectionInterface;
+        _builderExtensions = builderExtensions;
+        _factory = factory;
+        _dbSetExtensions = dbSetExtensions;
 
-    // The static Specification class that holds Specification.For.
-    private INamedTypeSymbol Factory { get; }
-
-    private INamedTypeSymbol? GroupedResultBuilder { get; }
-
-    private INamedTypeSymbol? SpecificationExtensions { get; }
-
-    private INamedTypeSymbol? ReadRepositoryBase { get; }
-
-    private INamedTypeSymbol? RepositoryBase { get; }
-
-    private INamedTypeSymbol? InMemorySpecificationEvaluator { get; }
-
-    private INamedTypeSymbol? DbSetExtensions { get; }
+        var core = builderExtensions.ContainingAssembly;
+        _groupedResultBuilder = core.GetTypeByMetadataName("OpenSpecification.IGroupedResultSpecificationBuilder`2");
+        _specificationExtensions = core.GetTypeByMetadataName("OpenSpecification.SpecificationExtensions");
+        _readRepositoryBase = core.GetTypeByMetadataName("OpenSpecification.IReadRepositoryBase`1");
+        _repositoryBase = core.GetTypeByMetadataName("OpenSpecification.IRepositoryBase`1");
+        _inMemoryEvaluator = core.GetTypeByMetadataName("OpenSpecification.IInMemorySpecificationEvaluator");
+    }
 
     public static KnownSymbols? Create(Compilation compilation)
     {
@@ -95,111 +76,57 @@ internal sealed class KnownSymbols
             return null;
         }
 
-        var groupedResultBuilder = coreAssembly.GetTypeByMetadataName("OpenSpecification.IGroupedResultSpecificationBuilder`2");
-        var specificationExtensions = coreAssembly.GetTypeByMetadataName("OpenSpecification.SpecificationExtensions");
-        var readRepositoryBase = coreAssembly.GetTypeByMetadataName("OpenSpecification.IReadRepositoryBase`1");
-        var repositoryBase = coreAssembly.GetTypeByMetadataName("OpenSpecification.IRepositoryBase`1");
-        var inMemorySpecificationEvaluator = coreAssembly.GetTypeByMetadataName("OpenSpecification.IInMemorySpecificationEvaluator");
         var dbSetExtensions = compilation.GetTypeByMetadataName("OpenSpecification.EntityFrameworkCore.DbSetExtensions");
         if (dbSetExtensions?.ContainingAssembly.Name != "OpenSpecification.EntityFrameworkCore")
         {
             dbSetExtensions = null;
         }
 
-        return new KnownSymbols(
-            specification,
-            projection,
-            specificationInterface,
-            projectionInterface,
-            extensions,
-            factory,
-            groupedResultBuilder,
-            specificationExtensions,
-            readRepositoryBase,
-            repositoryBase,
-            inMemorySpecificationEvaluator,
-            dbSetExtensions);
+        return new KnownSymbols(specification, projection, specificationInterface, projectionInterface,
+            extensions, factory, dbSetExtensions);
     }
 
     public bool IsGroupedResultBuilder(ITypeSymbol type)
-        => GroupedResultBuilder is not null
-            && SymbolEqualityComparer.Default.Equals(type.OriginalDefinition, GroupedResultBuilder);
+        => SymbolEqualityComparer.Default.Equals(type.OriginalDefinition, _groupedResultBuilder);
 
     public bool IsBuilderExtension(IMethodSymbol method)
-        => method.IsExtensionMethod && SymbolEqualityComparer.Default.Equals(method.ContainingType, BuilderExtensions);
+        => method.IsExtensionMethod && SymbolEqualityComparer.Default.Equals(method.ContainingType, _builderExtensions);
 
     public bool IsSpecificationFor(IMethodSymbol method)
-        => method.Name == "For" && SymbolEqualityComparer.Default.Equals(method.ContainingType, Factory);
+        => method.Name == "For" && SymbolEqualityComparer.Default.Equals(method.ContainingType, _factory);
 
     public bool IsWithProjectionOf(IMethodSymbol method)
-        => SpecificationExtensions is not null
-            && method.Name == "WithProjectionOf"
-            && SymbolEqualityComparer.Default.Equals(method.ContainingType, SpecificationExtensions);
+        => method.Name == "WithProjectionOf" && _specificationExtensions is not null
+            && SymbolEqualityComparer.Default.Equals(method.ContainingType, _specificationExtensions);
 
+    // A concrete repository can implement more than one execution interface.
     public ExecutionTargetFlags GetExecutionTargetFlags(INamedTypeSymbol? type)
     {
-        if (type is null)
-        {
-            return ExecutionTargetFlags.None;
-        }
-
+        if (type is null) return ExecutionTargetFlags.None;
         var key = type.OriginalDefinition;
-        if (_targetFlags.TryGetValue(key, out var cached))
+        if (_targetFlags.TryGetValue(key, out var cached)) return cached;
+
+        var flags = SymbolEqualityComparer.Default.Equals(key, _dbSetExtensions)
+            ? ExecutionTargetFlags.DbSetExtensions
+            : InterfaceFlag(key);
+        foreach (var implemented in key.AllInterfaces)
         {
-            return cached;
+            flags |= InterfaceFlag(implemented.OriginalDefinition);
         }
 
-        var flags = ComputeExecutionTargetFlags(key);
         _targetFlags.TryAdd(key, flags);
         return flags;
     }
 
-    private ExecutionTargetFlags ComputeExecutionTargetFlags(INamedTypeSymbol key)
+    private ExecutionTargetFlags InterfaceFlag(INamedTypeSymbol type)
     {
-        var flags = ExecutionTargetFlags.None;
-
-        if (DbSetExtensions is not null && SymbolEqualityComparer.Default.Equals(key, DbSetExtensions))
-        {
-            flags |= ExecutionTargetFlags.DbSetExtensions;
-        }
-
-        AddInterfaceFlag(key, ref flags);
-
-        var interfaces = key.AllInterfaces;
-        for (var i = 0; i < interfaces.Length; i++)
-        {
-            AddInterfaceFlag(interfaces[i].OriginalDefinition, ref flags);
-        }
-
-        return flags;
-    }
-
-    private void AddInterfaceFlag(INamedTypeSymbol ifaceDef, ref ExecutionTargetFlags flags)
-    {
-        if (ReadRepositoryBase is not null && SymbolEqualityComparer.Default.Equals(ifaceDef, ReadRepositoryBase))
-        {
-            flags |= ExecutionTargetFlags.ReadRepository;
-        }
-
-        if (RepositoryBase is not null && SymbolEqualityComparer.Default.Equals(ifaceDef, RepositoryBase))
-        {
-            flags |= ExecutionTargetFlags.Repository;
-        }
-
-        if (InMemorySpecificationEvaluator is not null && SymbolEqualityComparer.Default.Equals(ifaceDef, InMemorySpecificationEvaluator))
-        {
-            flags |= ExecutionTargetFlags.InMemorySpecificationEvaluator;
-        }
-
-        if (SymbolEqualityComparer.Default.Equals(ifaceDef, SpecificationInterface))
-        {
-            flags |= ExecutionTargetFlags.Specification;
-        }
-
-        if (SymbolEqualityComparer.Default.Equals(ifaceDef, ProjectionSpecificationInterface))
-        {
-            flags |= ExecutionTargetFlags.Projection;
-        }
+        var comparer = SymbolEqualityComparer.Default;
+        if (comparer.Equals(type, _readRepositoryBase)) return ExecutionTargetFlags.ReadRepository;
+        if (comparer.Equals(type, _repositoryBase)) return ExecutionTargetFlags.Repository;
+        if (comparer.Equals(type, _inMemoryEvaluator)) return ExecutionTargetFlags.InMemorySpecificationEvaluator;
+        if (comparer.Equals(type, _specificationInterface)) return ExecutionTargetFlags.Specification;
+        if (comparer.Equals(type, ProjectionSpecificationInterface)) return ExecutionTargetFlags.Projection;
+        return ExecutionTargetFlags.None;
     }
 
     public bool ImplementsProjectionFor(ITypeSymbol? type, ITypeSymbol entityType)
@@ -257,7 +184,7 @@ internal sealed class KnownSymbols
 
     public bool IsSpecificationType(INamedTypeSymbol? type)
         => type is not null
-            && (SymbolEqualityComparer.Default.Equals(type.OriginalDefinition, Specification)
+            && (SymbolEqualityComparer.Default.Equals(type.OriginalDefinition, _specification)
                 || SymbolEqualityComparer.Default.Equals(type.OriginalDefinition, ProjectionSpecification));
 
     // Whether the type derives from Specification<T> or Specification<T, TResult>, directly or not.
@@ -289,7 +216,7 @@ internal sealed class KnownSymbols
 
     public bool IsSpecificationInterface(INamedTypeSymbol? type)
         => type is not null
-            && (SymbolEqualityComparer.Default.Equals(type.OriginalDefinition, SpecificationInterface)
+            && (SymbolEqualityComparer.Default.Equals(type.OriginalDefinition, _specificationInterface)
                 || SymbolEqualityComparer.Default.Equals(type.OriginalDefinition, ProjectionSpecificationInterface));
 
     public bool IsProjectionInterface(INamedTypeSymbol? type)

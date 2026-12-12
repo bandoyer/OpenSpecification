@@ -139,7 +139,7 @@ internal sealed class ClauseFacts
             ? (Here(first) ?? Here(second))?.Location
             : null;
 
-    public void Report(string name, bool isProjection, Action<Diagnostic> report)
+    public void Report(ISymbol declaration, bool isProjection, Action<Diagnostic> report)
     {
         if (_duplicates is not null)
         {
@@ -149,7 +149,7 @@ internal sealed class ClauseFacts
                 var hint = call.IsPrimaryOrder
                     ? "Use ThenBy or ThenByDescending for secondary ordering."
                     : "Remove the duplicate call.";
-                report(Diagnostic.Create(Descriptors.DuplicateCall, call.Location, name, shown, exception, hint));
+                report(Diagnostic.Create(Descriptors.DuplicateCall, call.Location, BuilderCalls.SpecificationName(declaration), shown, exception, hint));
             }
         }
 
@@ -157,10 +157,10 @@ internal sealed class ClauseFacts
 
         if (_conflictingSelector is { } conflict)
         {
-            report(Diagnostic.Create(Descriptors.ConcurrentSelectors, conflict.Location, name, _selector!.Name, conflict.Name));
+            report(Diagnostic.Create(Descriptors.ConcurrentSelectors, conflict.Location, BuilderCalls.SpecificationName(declaration), _selector!.Name, conflict.Name));
         }
 
-        ReportStageConflicts(name, report);
+        ReportStageConflicts(declaration, report);
     }
 
     private static (string Shown, string Exception) DuplicateDescription(BuilderCall call) => call switch
@@ -174,10 +174,10 @@ internal sealed class ClauseFacts
         _ => (call.Name, "DuplicateOrderChainException"),
     };
 
-    private void ReportStageConflicts(string name, Action<Diagnostic> report)
+    private void ReportStageConflicts(ISymbol declaration, Action<Diagnostic> report)
     {
         void Warn(Location location, string problem, string fix)
-            => report(Diagnostic.Create(Descriptors.EntityOrderWithProjectionOrder, location, name, problem, fix));
+            => report(Diagnostic.Create(Descriptors.EntityOrderWithProjectionOrder, location, BuilderCalls.SpecificationName(declaration), problem, fix));
 
         var order = LocalOrInherited(Clause.EntityOrder)?.Name;
         var page = LocalOrInherited(Clause.EntityPaging)?.Name;

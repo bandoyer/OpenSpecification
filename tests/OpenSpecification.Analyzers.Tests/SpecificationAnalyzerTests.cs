@@ -1388,6 +1388,48 @@ public class BulkProjectionNotSupportedTests
 public class ExecutionTargetPrecisionTests
 {
     [Fact]
+    public async Task ReportsBothProblemsAtTheExecutionMethodWithTheComposedName()
+    {
+        var diagnostics = await VerifyAsync("""
+            public class Names : Specification<Product, string> { public Names() => Query.Select(p => p.Name); }
+            public static class Calls
+            {
+                public static async Task Run(ProductRepository repo, IPagingFilter filter)
+                {
+                    var source = Specification.For<Product>(q => q.Take(1).PostProcessingAction(x => x.Reverse()));
+                    var names = new Names();
+                    var query = SpecificationExtensions.WithProjectionOf(projectionSpec: names, source: source);
+                    await repo.PagedListAsync(query, filter); // OSPEC003, OSPEC004
+                }
+            }
+            """);
+
+        foreach (var diagnostic in diagnostics)
+        {
+            diagnostic.GetMessage().Should().StartWith("Specification 'Specification.For<Product>.WithProjectionOf(Names)' ");
+            var location = diagnostic.Location;
+            location.SourceTree!.GetText().ToString(location.SourceSpan).Should().Be("PagedListAsync");
+        }
+    }
+
+    [Fact]
+    public Task OnlyInstanceEvaluationUsesTheSpecificationReceiver() => VerifyAsync("""
+        public class Limited : Specification<Product>
+        {
+            public Limited() => Query.Take(1);
+            public static int EvaluatePaged(ISpecification<Product> spec) => 0;
+        }
+        public static class Calls
+        {
+            public static void Run(List<Product> items, IPagingFilter filter)
+            {
+                _ = Limited.EvaluatePaged(new Limited());
+                _ = new Limited().EvaluatePaged(items, filter); // OSPEC003
+            }
+        }
+        """);
+
+    [Fact]
     public Task IgnoresUnrelatedServicesAndExtensionsWithMatchingMethodNames() => VerifyAsync("""
         public class TakeSpec : Specification<Product> { public TakeSpec() => Query.Take(10); }
         public class PostSpec : Specification<Product> { public PostSpec() => Query.PostProcessingAction(x => x.Reverse()); }
@@ -1598,7 +1640,7 @@ public class ExecutionTargetPrecisionTests
     }
 
     [Fact]
-    public void RegisteredCallbackAllocatesNothingOnUnrelatedInvocations()
+    public void WarmExecutionCallbackAllocatesNothingOnUnrelatedOrValidCalls()
     {
         var compilation = CreateCompilation("""
             public interface IUserService { Task<int> CountAsync(ISpecification<Product> spec); }
@@ -1613,7 +1655,7 @@ public class ExecutionTargetPrecisionTests
             }
             public static class Calls
             {
-                public static async Task Run(UserService svc, IPagingFilter filter, List<int> numbers, ShopContext db)
+                public static async Task Run(UserService svc, IPagingFilter filter, List<int> numbers, ShopContext db, ProductRepository repo)
                 {
                     _ = await svc.CountAsync(new PostSpec());
                     _ = await svc.ExecuteDeleteAsync(new NamesSpec());
@@ -1624,6 +1666,8 @@ public class ExecutionTargetPrecisionTests
                     _ = await db.Products.SingleOrDefaultAsync();
                     _ = await db.Products.CountAsync();
                     _ = await db.Products.AnyAsync();
+                    _ = await repo.PagedListAsync(Specification.For<Product>(q => q.Where(p => p.Id > 0)), filter);
+                    _ = await repo.PagedListAsync(new Specification<Product>().WithProjectionOf(new NamesSpec()), filter);
                 }
             }
             """);
@@ -1638,11 +1682,12 @@ public class ExecutionTargetPrecisionTests
             .Single(method => method.Identifier.ValueText == "Run")
             .DescendantNodes()
             .OfType<Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax>()
+            .Where(node => !node.Ancestors().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax>().Any())
             .Select(node => model.GetOperation(node))
             .OfType<Microsoft.CodeAnalysis.Operations.IInvocationOperation>()
             .ToArray();
 
-        invocations.Should().HaveCount(9);
+        invocations.Should().HaveCount(11);
 
         var reported = 0;
         Action<Microsoft.CodeAnalysis.Diagnostic> count = _ => reported++;

@@ -47,6 +47,20 @@ internal sealed class BuilderCall
 // A root is one constructor body or the lambda passed to Specification.For.
 internal static class BuilderCalls
 {
+    public static IAnonymousFunctionOperation? LambdaOf(IInvocationOperation invocation)
+        => invocation.Arguments.Length == 1
+            && Strip(invocation.Arguments[0].Value) is IDelegateCreationOperation { Target: IAnonymousFunctionOperation lambda }
+            && lambda.Symbol.Parameters.Length == 1
+            ? lambda
+            : null;
+
+    // Defer formatting the generic type arguments of Specification.For until a rule fires.
+    public static string SpecificationName(ISymbol declaration)
+        => declaration is IMethodSymbol factory
+            ? "Specification.For<" + string.Join(", ", factory.TypeArguments.Select(
+                static type => type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat))) + ">"
+            : declaration.Name;
+
     public static Location NameLocation(SyntaxNode syntax)
         => syntax is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax access }
             ? access.Name.GetLocation()
