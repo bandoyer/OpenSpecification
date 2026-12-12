@@ -19,7 +19,7 @@ public class AsNoTrackingWithIdentityResolutionEvaluator : IEvaluator
     /// <inheritdoc/>
     public IQueryable<T> GetQuery<T>(IQueryable<T> query, ISpecification<T> specification) where T : class
     {
-        if (specification.AsNoTrackingWithIdentityResolution)
+        if (specification is Specification<T> spec ? spec.AsNoTrackingWithIdentityResolution : specification.AsNoTrackingWithIdentityResolution)
         {
             query = query.AsNoTrackingWithIdentityResolution();
         }

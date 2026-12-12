@@ -174,8 +174,7 @@ foreach (var pattern in new[] { "[", "[]", "ab[cd" })
     }
 }
 
-// 7. A selector reassigned after evaluation is used on the next call, and a subclass that re-implements the
-//    interface's selector gets its own results every time.
+// 7. A selector reassigned after evaluation is used on the next call, and a subclass uses its builder selector.
 {
     var rows = Enumerable.Range(1, 5).Select(i => new Row(i, $"n{i}", [$"t{i}"])).ToList();
     var filter = new PagingFilter { Page = 1, PageSize = 10 };
@@ -200,12 +199,12 @@ foreach (var pattern in new[] { "[", "[]", "ab[cd" })
     var custom = new ReimplementedSelectorSpec();
     var customRuns = Enumerable.Range(0, 3).Select(_ => string.Join(",", custom.Evaluate(rows))).ToList();
     var customPaged = string.Join(",", custom.EvaluatePaged(rows, filter).Items);
-    Check("selector-reimplemented", customRuns.All(r => r == "N1!,N2!,N3!,N4!,N5!") && customPaged == customRuns[0],
+    Check("selector-reimplemented", customRuns.All(r => r == "n1,n2,n3,n4,n5") && customPaged == customRuns[0],
         $"{string.Join(" | ", customRuns)} | paged {customPaged}");
 
     var customMany = new ReimplementedSelectorManySpec();
     var customManyRuns = Enumerable.Range(0, 3).Select(_ => string.Join(",", customMany.Evaluate(rows))).ToList();
-    Check("selectormany-reimplemented", customManyRuns.All(r => r == "t1?,t2?,t3?,t4?,t5?"), string.Join(" | ", customManyRuns));
+    Check("selectormany-reimplemented", customManyRuns.All(r => r == "t1,t2,t3,t4,t5"), string.Join(" | ", customManyRuns));
 }
 
 Console.WriteLine(failures.Count == 0 ? "like-selector-cache: ALL PASS" : $"like-selector-cache: {failures.Count} FAILED: {string.Join(", ", failures)}");
@@ -220,13 +219,17 @@ static string Outcome(Func<object?> action)
 
 public record Row(int Id, string Name, List<string> Tags);
 
-// Re-implements ISpecification<Row, string>.Selector, so the interface's selector differs from the class's (which is never set).
+// These interface getters deliberately conflict with the builder.
+#pragma warning disable OSPEC008
 public class ReimplementedSelectorSpec : Specification<Row, string>, ISpecification<Row, string>
 {
+    public ReimplementedSelectorSpec() => Query.Select(x => x.Name);
     System.Linq.Expressions.Expression<Func<Row, string>>? ISpecification<Row, string>.Selector => x => x.Name.ToUpperInvariant() + "!";
 }
 
 public class ReimplementedSelectorManySpec : Specification<Row, string>, ISpecification<Row, string>
 {
+    public ReimplementedSelectorManySpec() => Query.SelectMany(x => x.Tags);
     System.Linq.Expressions.Expression<Func<Row, IEnumerable<string>>>? ISpecification<Row, string>.SelectorMany => x => x.Tags.Select(t => t + "?");
 }
+#pragma warning restore OSPEC008

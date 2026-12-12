@@ -1,6 +1,6 @@
 # Named subclass fast paths and NativeAOT
 
-Named and inline specifications use the same built-in collection storage. The driver compares their SQL, rows, navigation loading, descriptions, named query filters and single-clause allocation behavior. It verifies that a direct custom implementation with an invalid filter key fails before SQL. It also checks projection guards, cross-entity distinct queries and description of an additional projection contract.
+Named and inline specifications use the same builder state. The driver compares their SQL, rows, navigation loading, descriptions, named query filters and single-clause allocation behavior. It verifies that a direct custom implementation with an invalid filter key fails before SQL. It also checks projection guards, cross-entity distinct queries and rejection of a projection added to an entity builder.
 
 The deliberate projection fixtures suppress OSPEC008 on their declarations. Calls exercising runtime error paths suppress the corresponding warning at the call. Unexpected warnings still fail the packaged consumer check.
 

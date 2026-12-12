@@ -19,7 +19,7 @@ public class AsTrackingEvaluator : IEvaluator
     /// <inheritdoc/>
     public IQueryable<T> GetQuery<T>(IQueryable<T> query, ISpecification<T> specification) where T : class
     {
-        if (specification.AsTracking)
+        if (specification is Specification<T> spec ? spec.AsTracking : specification.AsTracking)
         {
             query = query.AsTracking();
         }

@@ -16,8 +16,7 @@ public static class SpecificationExtensions
     /// On <paramref name="source"/>, <c>Distinct()</c> removes duplicate entities before projection; on the new projection
     /// specification it would remove duplicate projected values instead, so keeping it would merge rows that differ only
     /// in columns the projection drops. Call <c>Distinct()</c> on <paramref name="projectionSpec"/> to deduplicate the projected values.</para>
-    /// <para>Collections and items come from the built-in builder state, including on named subclasses.
-    /// Reimplementing a collection property on the specification interface does not change the copied clauses.
+    /// <para>All clauses and items come from the built-in builder state, including on named subclasses.
     /// Configure the clauses through <c>Query</c> before composing specifications.</para>
     /// </remarks>
     /// <typeparam name="T">The type of the entity.</typeparam>
@@ -34,27 +33,7 @@ public static class SpecificationExtensions
         ArgumentNullException.ThrowIfNull(projectionSpec);
 
         var newSpec = source.Clone<TResult>();
-        if (projectionSpec.IsExactBuiltInType)
-        {
-            newSpec.Selector = projectionSpec.Selector;
-            newSpec.SelectorMany = projectionSpec.SelectorMany;
-            newSpec.PostProcessingAction = projectionSpec.PostProcessingAction;
-            newSpec.IsDistinct = projectionSpec.IsDistinct;
-            newSpec.GroupByPlan = projectionSpec.GroupByPlan?.Clone();
-            newSpec.SetResultOrderSteps(projectionSpec.CloneResultOrderSteps());
-            newSpec.CopyResultPagingFrom(projectionSpec);
-            return newSpec;
-        }
-
-        ISpecification<T, TResult> projInterface = projectionSpec;
-        newSpec.Selector = projInterface.Selector;
-        newSpec.SelectorMany = projInterface.SelectorMany;
-        newSpec.PostProcessingAction = projInterface.PostProcessingAction;
-        newSpec.IsDistinct = projInterface.IsDistinct;
-        newSpec.GroupByPlan = projectionSpec.GroupByPlan?.Clone();
-        newSpec.SetResultOrderSteps(ResultOrderHelper.GetSteps(projectionSpec).Clone());
-
-        newSpec.CopyResultPagingFrom(projectionSpec);
+        newSpec.CopyProjectionFrom(projectionSpec);
         return newSpec;
     }
 

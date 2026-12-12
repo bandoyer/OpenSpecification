@@ -93,26 +93,27 @@ internal static class PagedQuery
         }
         else
         {
-            if (specification.Selector is null && specification.SelectorMany is null) throw SpecificationErrors.SelectorNotFound(specification);
-            if (specification.Selector is not null && specification.SelectorMany is not null) throw SpecificationErrors.ConcurrentSelectors(specification);
+            specification.ValidateSelectors();
         }
 
         if (DistinctEvaluator.IsDistinctSpecification(specification))
         {
 #if NET10_0
-            return specification.Selector is not null
-                ? CountDistinctAsync(criteriaQuery.Select(specification.Selector), specification.Selector, cancellationToken)
-                : CountDistinctAsync(criteriaQuery.SelectMany(specification.SelectorMany!), specification.SelectorMany!, cancellationToken);
+            if (specification.GetSelector() is { } selector)
+                return CountDistinctAsync(criteriaQuery.Select(selector), selector, cancellationToken);
+
+            var many = specification.GetSelectorMany()!;
+            return CountDistinctAsync(criteriaQuery.SelectMany(many), many, cancellationToken);
 #else
-            return specification.Selector is not null
-                ? criteriaQuery.Select(specification.Selector).Distinct().CountAsync(cancellationToken)
-                : criteriaQuery.SelectMany(specification.SelectorMany!).Distinct().CountAsync(cancellationToken);
+            return specification.GetSelector() is { } selector
+                ? criteriaQuery.Select(selector).Distinct().CountAsync(cancellationToken)
+                : criteriaQuery.SelectMany(specification.GetSelectorMany()!).Distinct().CountAsync(cancellationToken);
 #endif
         }
 
-        return specification.SelectorMany is null
+        return specification.GetSelectorMany() is not { } selectorMany
             ? criteriaQuery.CountAsync(cancellationToken)
-            : criteriaQuery.SelectMany(specification.SelectorMany).CountAsync(cancellationToken);
+            : criteriaQuery.SelectMany(selectorMany).CountAsync(cancellationToken);
     }
 
     // Whether CountAsync would be greater than zero, as an EXISTS query. Distinct() doesn't change the answer.
@@ -129,16 +130,15 @@ internal static class PagedQuery
 
         ValidateProjection(specification);
 
-        return specification.SelectorMany is null
+        return specification.GetSelectorMany() is not { } selectorMany
             ? criteriaQuery.AnyAsync(cancellationToken)
-            : criteriaQuery.SelectMany(specification.SelectorMany).AnyAsync(cancellationToken);
+            : criteriaQuery.SelectMany(selectorMany).AnyAsync(cancellationToken);
     }
 
     // The checks SpecificationEvaluator.GetQuery runs on a non-grouped projection, so a count fails as a list would.
     private static void ValidateProjection<T, TResult>(ISpecification<T, TResult> specification)
     {
-        if (specification.Selector is null && specification.SelectorMany is null) throw SpecificationErrors.SelectorNotFound(specification);
-        if (specification.Selector is not null && specification.SelectorMany is not null) throw SpecificationErrors.ConcurrentSelectors(specification);
+        specification.ValidateSelectors();
 
         ResultOrderHelper.ValidateNonGroupedProjection(specification);
     }

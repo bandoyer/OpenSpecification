@@ -134,9 +134,7 @@ public abstract class ContextFactoryRepositoryBase<
         {
             var queryResult = await ApplySpecification(specification, dbContext).ToListAsync(cancellationToken).ConfigureAwait(false);
 
-            return specification.PostProcessingAction is null
-                ? queryResult
-                : specification.PostProcessingAction(queryResult).AsList();
+            return specification.GetAction() is { } action ? action(queryResult).AsList() : queryResult;
         }
     }
 
@@ -150,9 +148,7 @@ public abstract class ContextFactoryRepositoryBase<
         {
             var queryResult = await ApplySpecification(specification, dbContext).ToListAsync(cancellationToken).ConfigureAwait(false);
 
-            return specification.PostProcessingAction is null
-                ? queryResult
-                : specification.PostProcessingAction(queryResult).AsList();
+            return specification.GetAction() is { } action ? action(queryResult).AsList() : queryResult;
         }
     }
 

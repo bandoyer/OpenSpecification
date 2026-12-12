@@ -33,10 +33,10 @@ internal static class ResultOrderHelper
         => specification is Specification<T, TResult>;
 
     internal static bool HasEntityPaging<T>(ISpecification<T> specification)
-        => specification.Skip >= 0 || specification.Take >= 0;
+        => specification.GetSkip() >= 0 || specification.GetTake() >= 0;
 
     internal static bool HasResultPaging<T, TResult>(ISpecification<T, TResult> specification)
-        => specification.ResultSkip >= 0 || specification.ResultTake >= 0;
+        => specification.GetResultSkip() >= 0 || specification.GetResultTake() >= 0;
 
     internal static void ValidateNonGroupedProjection<T, TResult>(ISpecification<T, TResult> specification, bool hasResultOrdering)
     {
@@ -226,9 +226,9 @@ internal static class ResultOrderHelper
         ISpecification<T, TResult> specification,
         OneOrMany<OrderExpressionInfo<TResult>> orderSteps)
     {
-        var projected = specification.Selector is not null
-            ? query.Select(specification.Selector)
-            : query.SelectMany(specification.SelectorMany!);
+        var projected = specification.GetSelector() is { } selector
+            ? query.Select(selector)
+            : query.SelectMany(specification.GetSelectorMany()!);
 
         if (DistinctEvaluator.IsDistinctSpecification(specification))
         {
@@ -240,7 +240,7 @@ internal static class ResultOrderHelper
             projected = Apply(projected, orderSteps, specification);
         }
 
-        return ApplyResultPaging(projected, specification.ResultSkip, specification.ResultTake);
+        return ApplyResultPaging(projected, specification.GetResultSkip(), specification.GetResultTake());
     }
 
     internal static IEnumerable<TResult> ApplyPostProjection<T, TResult>(
@@ -248,7 +248,7 @@ internal static class ResultOrderHelper
         ISpecification<T, TResult> specification,
         OneOrMany<OrderExpressionInfo<TResult>> orderSteps)
     {
-        var projected = specification.Selector is not null
+        var projected = specification.GetSelector() is not null
             ? source.Select(ProjectionSelectors.Selector(specification))
             : source.SelectMany(ProjectionSelectors.SelectorMany(specification));
 
@@ -262,6 +262,6 @@ internal static class ResultOrderHelper
             projected = Apply(projected, orderSteps, specification);
         }
 
-        return ApplyResultPaging(projected, specification.ResultSkip, specification.ResultTake);
+        return ApplyResultPaging(projected, specification.GetResultSkip(), specification.GetResultTake());
     }
 }

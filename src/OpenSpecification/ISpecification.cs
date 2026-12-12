@@ -8,20 +8,17 @@ namespace OpenSpecification;
 /// <remarks>
 /// Configure a projection through <see cref="Specification{T, TResult}"/> and its builder, or implement this
 /// interface directly. Adding a projection interface to a different specification base triggers OSPEC008.
-/// <para>
-/// Standard <see cref="Specification{T, TResult}"/> subclasses are detected without reflection under trimming and
-/// NativeAOT. Custom <see cref="ISpecification{T, TResult}"/> implementations or hybrid
-/// (<see cref="Specification{T}"/> + <see cref="ISpecification{T, TResult}"/>) types passed upcast solely as
-/// <see cref="ISpecification{T}"/> rely on interface metadata inspection (<see cref="Type.GetInterfaces"/>) in guards,
-/// <see cref="DistinctEvaluator"/>, and <see cref="SpecificationExtensions.Describe{T}"/>; under trimming or NativeAOT,
-/// prefer deriving from <see cref="Specification{T, TResult}"/> or ensure the closed
-/// <see cref="ISpecification{T, TResult}"/> interface is statically referenced.
-/// </para>
+/// The projection contract retains its result type for guards and description even when passed
+/// as <see cref="ISpecification{T}"/>. Implement one projection result type per entity type.
 /// </remarks>
 /// <typeparam name="T">The type being queried against.</typeparam>
 /// <typeparam name="TResult">The type of the result.</typeparam>
 public interface ISpecification<T, TResult> : ISpecification<T>
 {
+    bool ISpecification<T>.IsProjection => true;
+    bool ISpecification<T>.HasResultAction => this.GetAction() is not null;
+    void ISpecification<T>.DescribeCustomQuery(SpecificationDescription description) => description.Projection(this);
+
     /// <summary>
     /// The Select transform function to apply to the <typeparamref name="T"/> element.
     /// </summary>
@@ -105,12 +102,17 @@ public interface ISpecification<T, TResult> : ISpecification<T>
 /// <remarks>
 /// Use the builder on <see cref="Specification{T}"/> for named specifications. To supply your own property
 /// implementations, implement this interface directly. Reimplementing inherited specification properties
-/// in a subclass triggers migration warning OSPEC008. Built-in evaluators use builder collections even when
-/// a subclass reimplements the corresponding interface property.
+/// in a subclass triggers migration warning OSPEC008. Built-in evaluators use the builder state for every clause.
 /// </remarks>
 /// <typeparam name="T">The type being queried against.</typeparam>
 public interface ISpecification<T>
 {
+    // Closed projection interfaces supply these operations for their own entity type.
+    // This keeps an upcast projection identifiable without inspecting runtime metadata.
+    internal bool IsProjection => false;
+    internal bool HasResultAction => false;
+    internal void DescribeCustomQuery(SpecificationDescription description) => description.Entity(this);
+
     /// <summary>
     /// Arbitrary state to be accessed from builders and evaluators.
     /// </summary>

@@ -7,6 +7,25 @@ public class IgnoreQueryFiltersEvaluatorTests(TestFactory factory) : Integration
     private static readonly IgnoreQueryFiltersEvaluator _evaluator = IgnoreQueryFiltersEvaluator.Instance;
 
     [Fact]
+    public void ReimplementedIgnoreAllCannotDisableTheBuildersTenantFilter()
+    {
+        using var context = CreateNamedFiltersContext();
+        var spec = new ConflictingFilterSpec();
+        spec.Query.IgnoreQueryFilters("SoftDelete");
+
+        var sql = _evaluator.GetQuery(context.Entities, spec).ToQueryString();
+
+        sql.Should().Be(context.Entities.IgnoreQueryFilters(["SoftDelete"]).ToQueryString());
+        sql.Should().Contain("[TenantId] = 1");
+        spec.Describe().Should().Be("ConflictingFilterSpec: IgnoreQueryFilters(1)");
+    }
+
+    private sealed class ConflictingFilterSpec : Specification<FilteredEntity>, ISpecification<FilteredEntity>
+    {
+        bool ISpecification<FilteredEntity>.IgnoreQueryFilters => true;
+    }
+
+    [Fact]
     public void QueriesMatch_GivenIgnoreQueryFilters()
     {
         var spec = new Specification<Country>();

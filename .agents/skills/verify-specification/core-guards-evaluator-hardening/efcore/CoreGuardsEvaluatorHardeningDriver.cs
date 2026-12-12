@@ -1,9 +1,9 @@
 // Self-checking EF Core SQL Server + In-Memory verification driver for #218:
-// 1. GroupBy rejects ResultSkip/ResultTake consistently (NotSupportedException naming spec type & advising group Skip/Take, 0 SQL, 0 enumerations) across Evaluate, EvaluatePaged, ListAsync, CountAsync, AnyAsync, PagedListAsync, and ToPagedListAsync.
+// 1. GroupBy ignores reimplemented result paging across in-memory and SQL Server execution.
 // 2. OrderExpressionInfo<T>.Create rejects undefined OrderTypeEnum values with ArgumentOutOfRangeException("orderType") while preserving ArgumentNullException("keySelector") precedence.
 // 3. Direct custom implementations can supply null collections to core and EF Core evaluators.
 // 4. WithProjectionOf copies named builder collections for both SQL Server and in-memory evaluation.
-// 5. Describe() shows concurrent Select/SelectMany on grouped specs and reports explicit ISpecification<T, TResult>.IsGrouped => true.
+// 5. Describe() shows concurrent Select/SelectMany on grouped specs and ignores reimplemented IsGrouped.
 // 6. EnsurePageable validates missing/concurrent Selector/SelectorMany before ValidateNonGroupedProjection and PagedWithSkipOrTake (0 SQL across PagedListAsync, ToPagedListAsync, EvaluatePaged).
 // 7. SearchMemoryEvaluator and SearchValidator validate LIKE patterns eagerly and cache validation on SearchExpressionInfo<T> (empty sequences, null properties, short-circuited OR/AND, custom fallback, plus repeated valid matches).
 // 8. ApplyCriteria overflow reports initialMaxGroup (2147483646) and formatted generic type name (Specification<Customer>) across own-storage and fallback paths, while preserving ApplyCriteria(null!, false) eager null check and mixed cross-stage Skip+Take evaluation-time NotSupportedException.
@@ -129,38 +129,20 @@ async Task VerifyGroupByResultPagingAsync()
     var takeZeroSpec = new GroupedWithResultTakeZeroSpec();
     var skipZeroCustomOrderSpec = new GroupedWithResultSkipZeroSpec();
 
-    var evalTake = Catch(() => takeZeroSpec.Evaluate(memRows).ToList());
-    var evalSkip0 = Catch(() => skipZeroCustomOrderSpec.Evaluate(memRows).ToList());
-    var singlePass = new SinglePassEnumerable<Customer>(memRows);
-    var pagedTake = Catch(() => takeZeroSpec.EvaluatePaged(singlePass, filter));
-    var pagedSkip0 = Catch(() => skipZeroCustomOrderSpec.EvaluatePaged(singlePass, filter));
+    Check("groupby-builder-paging-inmemory",
+        takeZeroSpec.Evaluate(memRows).SequenceEqual(["Oslo"])
+        && skipZeroCustomOrderSpec.EvaluatePaged(memRows, filter).Items.SequenceEqual(["Oslo"]),
+        "reimplemented paging ignored");
 
-    sqlCounter.Reset();
-    var efList = await CatchAsync(() => repo.ListAsync(takeZeroSpec));
-    var efCount = await CatchAsync(() => repo.CountAsync(takeZeroSpec));
-    var efAny = await CatchAsync(() => repo.AnyAsync(takeZeroSpec));
-    var efPaged = await CatchAsync(() => repo.PagedListAsync(takeZeroSpec, filter));
-    var efPagedSkip0 = await CatchAsync(() => repo.PagedListAsync(skipZeroCustomOrderSpec, filter));
-    var efDbSetPaged = await CatchAsync(() => db.Customers.ToPagedListAsync(skipZeroCustomOrderSpec, filter));
-    var sqlCount = sqlCounter.Count;
-
-    Check("groupby-result-paging-inmemory",
-        evalTake is NotSupportedException && evalTake.Message.Contains(nameof(GroupedWithResultTakeZeroSpec), StringComparison.Ordinal)
-        && evalSkip0 is NotSupportedException && evalSkip0.Message.Contains(nameof(GroupedWithResultSkipZeroSpec), StringComparison.Ordinal)
-        && pagedTake is NotSupportedException
-        && pagedSkip0 is NotSupportedException
-        && singlePass.Enumerations == 0,
-        $"evalTake={evalTake?.GetType().Name}, evalSkip0={evalSkip0?.GetType().Name}, pagedTake={pagedTake?.GetType().Name}, pagedSkip0={pagedSkip0?.GetType().Name}, enums={singlePass.Enumerations}");
-
-    Check("groupby-result-paging-efcore-zero-sql",
-        efList is NotSupportedException
-        && efCount is NotSupportedException
-        && efAny is NotSupportedException
-        && efPaged is NotSupportedException
-        && efPagedSkip0 is NotSupportedException
-        && efDbSetPaged is NotSupportedException
-        && sqlCount == 0,
-        $"list={efList?.GetType().Name}, count={efCount?.GetType().Name}, any={efAny?.GetType().Name}, paged={efPaged?.GetType().Name}, pagedSkip0={efPagedSkip0?.GetType().Name}, dbSetPaged={efDbSetPaged?.GetType().Name}, sql={sqlCount}");
+    var cities = await repo.ListAsync(takeZeroSpec);
+    Check("groupby-builder-paging-efcore",
+        cities.Order().SequenceEqual(["Bergen", "Oslo"])
+        && await repo.CountAsync(takeZeroSpec) == 2
+        && await repo.AnyAsync(takeZeroSpec)
+        && (await repo.PagedListAsync(takeZeroSpec, filter)).Items.Count == 2
+        && (await repo.PagedListAsync(skipZeroCustomOrderSpec, filter)).Items.Count == 2
+        && (await db.Customers.ToPagedListAsync(skipZeroCustomOrderSpec, filter)).Items.Count == 2,
+        $"cities={string.Join(",", cities)}");
 }
 
 void VerifyOrderTypeEnumValidation()
@@ -247,8 +229,8 @@ async Task VerifyWithProjectionOfAsync()
         && composed.IsDistinct
         && composed.ResultSkip == 0
         && composed.ResultTake == 1
-        && !clearSkipComposed.Describe().Contains("Skip(-1)", StringComparison.Ordinal)
-        && clearSkipComposed.Skip == -1,
+        && clearSkipComposed.Describe().Contains("Skip(5)", StringComparison.Ordinal)
+        && clearSkipComposed.Skip == 5,
         $"ef=[{string.Join(",", efResult)}], mem=[{string.Join(",", memResult)}], clearDesc={clearSkipComposed.Describe()}");
 }
 
@@ -271,7 +253,7 @@ void VerifyDescribeGrouped()
     Check("describe-grouped",
         d1 == "Specification<Customer, String>: GroupBy(Select), Select"
         && d2 == "Specification<Customer, String>: GroupBy(Select), SelectMany"
-        && d3 == "ExplicitIsGroupedOnlySpec: GroupBy",
+        && d3 == "ExplicitIsGroupedOnlySpec: (empty)",
         $"d1='{d1}' | d2='{d2}' | d3='{d3}'");
 }
 
@@ -507,16 +489,6 @@ public sealed class SqlCounterInterceptor : DbCommandInterceptor
     }
 }
 
-public sealed class SinglePassEnumerable<T>(IEnumerable<T> inner) : IEnumerable<T>
-{
-    public int Enumerations { get; private set; }
-    public IEnumerator<T> GetEnumerator()
-    {
-        Enumerations++;
-        return inner.GetEnumerator();
-    }
-    IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
-}
 
 #pragma warning disable OSPEC008 // Intentional hybrid fixture
 public sealed class GroupedWithResultTakeZeroSpec : Specification<Customer, string>, ISpecification<Customer, string>

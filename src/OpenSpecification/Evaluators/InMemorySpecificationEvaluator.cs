@@ -74,13 +74,10 @@ public class InMemorySpecificationEvaluator : IInMemorySpecificationEvaluator
                 resultOrderSteps,
                 specification);
 
-            return specification.PostProcessingAction is null
-                ? groupedQuery
-                : specification.PostProcessingAction(groupedQuery);
+            return specification.GetAction() is { } groupAction ? groupAction(groupedQuery) : groupedQuery;
         }
 
-        if (specification.Selector is null && specification.SelectorMany is null) throw SpecificationErrors.SelectorNotFound(specification);
-        if (specification.Selector != null && specification.SelectorMany != null) throw SpecificationErrors.ConcurrentSelectors(specification);
+        specification.ValidateSelectors();
 
         var orderSteps = ResultOrderHelper.GetSteps(specification);
         var hasResultOrdering = ResultOrderHelper.HasOrdering(orderSteps);
@@ -90,29 +87,25 @@ public class InMemorySpecificationEvaluator : IInMemorySpecificationEvaluator
         {
             var projectionInput = EvaluateStage(source, specification, SpecificationEvaluationStage.ProjectionInput);
 
-            if (((ISpecification<T>)specification).PostProcessingAction is { } entityPostProcessing)
+            if (((ISpecification<T>)specification).GetAction() is { } entityPostProcessing)
             {
                 projectionInput = entityPostProcessing(projectionInput);
             }
 
             var postProjected = ResultOrderHelper.ApplyPostProjection(projectionInput, specification, orderSteps);
 
-            return specification.PostProcessingAction is null
-                ? postProjected
-                : specification.PostProcessingAction(postProjected);
+            return specification.GetAction() is { } resultAction ? resultAction(postProjected) : postProjected;
         }
 
         var baseQuery = Evaluate(source, (ISpecification<T>)specification);
 
-        var resultQuery = specification.Selector != null
+        var resultQuery = specification.GetSelector() != null
           ? baseQuery.Select(ProjectionSelectors.Selector(specification))
           : baseQuery.SelectMany(ProjectionSelectors.SelectorMany(specification));
 
-        resultQuery = ResultOrderHelper.ApplyResultPaging(resultQuery, specification.ResultSkip, specification.ResultTake);
+        resultQuery = ResultOrderHelper.ApplyResultPaging(resultQuery, specification.GetResultSkip(), specification.GetResultTake());
 
-        return specification.PostProcessingAction is null
-            ? resultQuery
-            : specification.PostProcessingAction(resultQuery);
+        return specification.GetAction() is { } action ? action(resultQuery) : resultQuery;
     }
 
     /// <inheritdoc/>
@@ -123,9 +116,7 @@ public class InMemorySpecificationEvaluator : IInMemorySpecificationEvaluator
 
         source = EvaluateStage(source, specification, SpecificationEvaluationStage.Full);
 
-        return specification.PostProcessingAction is null
-            ? source
-            : specification.PostProcessingAction(source);
+        return specification.GetAction() is { } action ? action(source) : source;
     }
 
     /// <summary>
@@ -193,8 +184,7 @@ public class InMemorySpecificationEvaluator : IInMemorySpecificationEvaluator
             return SlicePage(groupedQuery, filter, settings);
         }
 
-        if (specification.Selector is null && specification.SelectorMany is null) throw SpecificationErrors.SelectorNotFound(specification);
-        if (specification.Selector != null && specification.SelectorMany != null) throw SpecificationErrors.ConcurrentSelectors(specification);
+        specification.ValidateSelectors();
 
         var orderSteps = ResultOrderHelper.GetSteps(specification);
         var hasResultOrdering = ResultOrderHelper.HasOrdering(orderSteps);
@@ -210,7 +200,7 @@ public class InMemorySpecificationEvaluator : IInMemorySpecificationEvaluator
 
         var baseQuery = EvaluateStage(source, (ISpecification<T>)specification, SpecificationEvaluationStage.Full);
 
-        if (specification.Selector is not null)
+        if (specification.GetSelector() is not null)
         {
             return SliceProjectedPage(baseQuery, ProjectionSelectors.Selector(specification), filter, settings);
         }
@@ -300,13 +290,13 @@ public class InMemorySpecificationEvaluator : IInMemorySpecificationEvaluator
 
         if (isDistinct)
         {
-            return specification.Selector is not null
+            return specification.GetSelector() is not null
                 ? criteria.Select(ProjectionSelectors.Selector(specification)).Distinct().Count()
                 : criteria.SelectMany(ProjectionSelectors.SelectorMany(specification)).Distinct().Count();
         }
 
         // As EF Core's count, a Select counts the entities without running its selector.
-        return specification.SelectorMany is null
+        return specification.GetSelectorMany() is null
             ? criteria.Count()
             : criteria.SelectMany(ProjectionSelectors.SelectorMany(specification)).Count();
     }
@@ -325,7 +315,7 @@ public class InMemorySpecificationEvaluator : IInMemorySpecificationEvaluator
 
         ValidateProjection(specification);
 
-        return specification.SelectorMany is null
+        return specification.GetSelectorMany() is null
             ? criteria.Any()
             : criteria.SelectMany(ProjectionSelectors.SelectorMany(specification)).Any();
     }
@@ -333,8 +323,7 @@ public class InMemorySpecificationEvaluator : IInMemorySpecificationEvaluator
     // The checks a non-grouped projection's evaluation runs, so a count fails as a list would.
     private static void ValidateProjection<T, TResult>(ISpecification<T, TResult> specification)
     {
-        if (specification.Selector is null && specification.SelectorMany is null) throw SpecificationErrors.SelectorNotFound(specification);
-        if (specification.Selector is not null && specification.SelectorMany is not null) throw SpecificationErrors.ConcurrentSelectors(specification);
+        specification.ValidateSelectors();
 
         ResultOrderHelper.ValidateNonGroupedProjection(specification);
     }

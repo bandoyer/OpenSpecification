@@ -791,19 +791,13 @@ public class GroupByInMemoryTests
         }
     }
 
-    private sealed class GroupedWithResultPagingSpec : Specification<Order, string>, ISpecification<Order, string>
+    private sealed class GroupedWithResultPagingSpec : Specification<Order, string>
     {
-        private readonly int _resultSkip;
-        private readonly int _resultTake;
-
         public GroupedWithResultPagingSpec(int resultSkip, int resultTake)
         {
-            _resultSkip = resultSkip;
-            _resultTake = resultTake;
             Query.GroupBy(o => o.Category).Select(g => g.Key);
+            if (resultSkip >= 0) SetResultSkip(resultSkip);
+            if (resultTake >= 0) SetResultTake(resultTake);
         }
-
-        int ISpecification<Order, string>.ResultSkip => _resultSkip;
-        int ISpecification<Order, string>.ResultTake => _resultTake;
     }
 }

@@ -272,13 +272,12 @@ async Task VerifyGuardsDistinctAndHybridsAsync()
     var activeRows = await db.Parents.AsNoTracking().OrderBy(p => p.Code).ToListAsync();
     var memRepo = new InMemoryRepository<Parent>(activeRows);
 
-    // 4a. PostProcessingGuard & BulkSpecificationGuard on named, upcast, hybrid, double-projection, and cross-entity specs
+    // 4a. PostProcessingGuard & BulkSpecificationGuard on named, upcast, hybrid, and cross-entity specs
     sqlInterceptor.Reset();
 #pragma warning disable OSPEC004 // Intentionally exercises runtime PostProcessingGuard rejection on CountAsync
     var upcastPostThrew = await ThrowsAsync<NotSupportedException>(() => repo.CountAsync((ISpecification<Parent>)new NamedProjectionPostSpec()));
 #pragma warning restore OSPEC004
     var hybridPostThrew = await ThrowsAsync<NotSupportedException>(() => repo.CountAsync((ISpecification<Parent>)new HybridProjectionSpec(withPost: true)));
-    var doublePostThrew = await ThrowsAsync<NotSupportedException>(() => repo.CountAsync((ISpecification<Parent>)new DoubleProjectionPostSpec()));
 #pragma warning disable OSPEC007 // Exercise the runtime bulk guards with upcast projections.
     var upcastBulkThrew = await ThrowsAsync<NotSupportedException>(() => repo.DeleteRangeAsync((ISpecification<Parent>)new SingleResultOrderNamedSpec()));
     var hybridBulkThrew = await ThrowsAsync<NotSupportedException>(() => repo.ExecuteDeleteAsync((ISpecification<Parent>)new HybridProjectionSpec(withPost: false)));
@@ -288,8 +287,8 @@ async Task VerifyGuardsDistinctAndHybridsAsync()
     var crossEntity = new CrossEntityHybridSpec();
     var crossCount = await repo.CountAsync((ISpecification<Parent>)crossEntity);
     var memCrossCount = await memRepo.CountAsync((ISpecification<Parent>)crossEntity);
-    Check("guards-named-upcast-hybrid-double-and-cross-entity",
-        upcastPostThrew && hybridPostThrew && doublePostThrew && upcastBulkThrew && hybridBulkThrew
+    Check("guards-named-upcast-hybrid-and-cross-entity",
+        upcastPostThrew && hybridPostThrew && upcastBulkThrew && hybridBulkThrew
         && sqlAfterRejections == 0 && crossCount == 2 && memCrossCount == 2,
         $"sql={sqlAfterRejections}, crossEf={crossCount}, crossMem={memCrossCount}");
 
@@ -298,20 +297,21 @@ async Task VerifyGuardsDistinctAndHybridsAsync()
     var namedDistinctEntity = InMemorySpecificationEvaluator.Default.Evaluate(dupSource, new NamedEntityDistinctSpec()).ToList();
     var namedDistinctProj = await repo.ListAsync(new NamedProjectionDistinctSpec());
     var hybridDistinctEntity = InMemorySpecificationEvaluator.Default.Evaluate(dupSource, (ISpecification<Parent>)new HybridDistinctProjectionSpec()).ToList();
-    var hybridDistinctProj = InMemorySpecificationEvaluator.Default.Evaluate(dupSource, (ISpecification<Parent, string>)new HybridDistinctProjectionSpec()).ToList();
+    var rejected = await ThrowsAsync<NotSupportedException>(() => Task.FromResult(
+        InMemorySpecificationEvaluator.Default.Evaluate(dupSource, (ISpecification<Parent, string>)new HybridDistinctProjectionSpec()).ToList()));
     var crossDistinctEntity = InMemorySpecificationEvaluator.Default.Evaluate(dupSource, (ISpecification<Parent>)new CrossEntityHybridDistinctSpec()).ToList();
     Check("distinct-evaluator-named-hybrid-and-cross-entity",
         namedDistinctEntity.Count == 2
         && namedDistinctProj.SequenceEqual(["T1"])
         && hybridDistinctEntity.Count == 3
-        && hybridDistinctProj.SequenceEqual(["T1"])
+        && rejected
         && crossDistinctEntity.Count == 2,
-        $"namedEnt={namedDistinctEntity.Count}, namedProj=[{string.Join(",", namedDistinctProj)}], hybridEnt={hybridDistinctEntity.Count}, hybridProj=[{string.Join(",", hybridDistinctProj)}], crossEnt={crossDistinctEntity.Count}");
+        $"namedEnt={namedDistinctEntity.Count}, namedProj=[{string.Join(",", namedDistinctProj)}], hybridEnt={hybridDistinctEntity.Count}, hybridRejected={rejected}, crossEnt={crossDistinctEntity.Count}");
 
     // 4c. Hybrid Describe()
     var hybridDesc = new HybridProjectionSpec(withPost: true).Describe();
-    Check("hybrid-describe-parity",
-        hybridDesc == "HybridProjectionSpec: Where(1), Select, ResultOrderBy(1), PostProcessingAction(result)",
+    Check("hybrid-describe-builder",
+        hybridDesc == "HybridProjectionSpec: Where(1)",
         $"desc={hybridDesc}");
 }
 
@@ -517,24 +517,6 @@ sealed class HybridProjectionSpec : Specification<Parent>, ISpecification<Parent
     IEnumerable<string> ISpecification<Parent, string>.Evaluate(IEnumerable<Parent> entities) => InMemorySpecificationEvaluator.Default.Evaluate(entities, this);
     PagedResult<string> ISpecification<Parent, string>.EvaluatePaged(IEnumerable<Parent> entities, IPagingFilter filter) => InMemorySpecificationEvaluator.Default.EvaluatePaged(entities, this, filter);
     PagedResult<string> ISpecification<Parent, string>.EvaluatePaged(IEnumerable<Parent> entities, IPagingFilter filter, PaginationSettings settings) => InMemorySpecificationEvaluator.Default.EvaluatePaged(entities, this, filter, settings);
-}
-
-#pragma warning disable OSPEC008 // Intentional hybrid fixture
-sealed class DoubleProjectionPostSpec : Specification<Parent, string>, ISpecification<Parent, int>
-#pragma warning restore OSPEC008
-{
-    public DoubleProjectionPostSpec() => Query.Select(p => p.Name);
-
-    Expression<Func<Parent, int>>? ISpecification<Parent, int>.Selector => p => p.Code;
-    Expression<Func<Parent, IEnumerable<int>>>? ISpecification<Parent, int>.SelectorMany => null;
-    Func<IEnumerable<int>, IEnumerable<int>>? ISpecification<Parent, int>.PostProcessingAction => xs => xs;
-    IEnumerable<OrderExpressionInfo<int>> ISpecification<Parent, int>.ResultOrderExpressions => [];
-    int ISpecification<Parent, int>.ResultSkip => -1;
-    int ISpecification<Parent, int>.ResultTake => -1;
-    bool ISpecification<Parent, int>.IsGrouped => false;
-    IEnumerable<int> ISpecification<Parent, int>.Evaluate(IEnumerable<Parent> entities) => InMemorySpecificationEvaluator.Default.Evaluate(entities, (ISpecification<Parent, int>)this);
-    PagedResult<int> ISpecification<Parent, int>.EvaluatePaged(IEnumerable<Parent> entities, IPagingFilter filter) => InMemorySpecificationEvaluator.Default.EvaluatePaged(entities, (ISpecification<Parent, int>)this, filter);
-    PagedResult<int> ISpecification<Parent, int>.EvaluatePaged(IEnumerable<Parent> entities, IPagingFilter filter, PaginationSettings settings) => InMemorySpecificationEvaluator.Default.EvaluatePaged(entities, (ISpecification<Parent, int>)this, filter, settings);
 }
 
 #pragma warning disable OSPEC008 // Intentional hybrid fixture

@@ -317,7 +317,7 @@ public class PostProcessingGuardTests
     }
 
     [Fact]
-    public async Task Guards_CacheAndHandleNamedHybridAndCrossEntitySpecsConsistentlyAcrossRepeatedCalls()
+    public async Task Guards_UseTheProjectionForTheQueriedEntityAcrossRepeatedCalls()
     {
         var customerRepo = new InMemoryRepository<Customer>([new Customer(1, "Ada", "Lovelace")]);
         var productRepo = new InMemoryRepository<Product>([new Product(1, "Engine")]);
@@ -365,61 +365,30 @@ public class PostProcessingGuardTests
             => items => items.Reverse();
     }
 
-    private sealed class DoubleProjectionPostSpec : Specification<Customer, string>, ISpecification<Customer, int>
+    [Fact]
+    public async Task UpcastNamedProjection_UsesOnlyTheBuilderPostProcessingAction()
     {
-        public DoubleProjectionPostSpec()
-        {
-            Query.Select(c => c.FirstName);
-        }
+        var source = new[] { new Customer(1, "Ada", "Lovelace") };
+        var repo = new InMemoryRepository<Customer>(source);
+        ISpecification<Customer> spec = new ReimplementedProjectionPostSpec();
+        var page = InMemorySpecificationEvaluator.Default.EvaluatePaged(source, spec, new PagingFilter { Page = 1, PageSize = 5 });
 
-        Expression<Func<Customer, int>>? ISpecification<Customer, int>.Selector => c => c.Id;
-        Expression<Func<Customer, IEnumerable<int>>>? ISpecification<Customer, int>.SelectorMany => null;
-        Func<IEnumerable<int>, IEnumerable<int>>? ISpecification<Customer, int>.PostProcessingAction => items => items.Reverse();
-        IEnumerable<int> ISpecification<Customer, int>.Evaluate(IEnumerable<Customer> entities) => entities.Select(c => c.Id);
-        IEnumerable<OrderExpressionInfo<int>> ISpecification<Customer, int>.ResultOrderExpressions => [];
-        int ISpecification<Customer, int>.ResultSkip => -1;
-        int ISpecification<Customer, int>.ResultTake => -1;
-        bool ISpecification<Customer, int>.IsGrouped => false;
-        PagedResult<int> ISpecification<Customer, int>.EvaluatePaged(IEnumerable<Customer> entities, IPagingFilter filter) => throw new NotImplementedException();
-        PagedResult<int> ISpecification<Customer, int>.EvaluatePaged(IEnumerable<Customer> entities, IPagingFilter filter, PaginationSettings settings) => throw new NotImplementedException();
+        page.Items.Should().Equal(source);
+        (await repo.CountAsync(spec)).Should().Be(1);
+        (await repo.AnyAsync(spec)).Should().BeTrue();
+        (await repo.FirstOrDefaultAsync(spec)).Should().BeSameAs(source[0]);
+        await FluentActions.Awaiting(() => repo.ExecuteDeleteAsync(spec))
+            .Should().ThrowAsync<NotSupportedException>().WithMessage("*projection*");
     }
 
     [Fact]
-    public async Task UpcastNamedProjectionSubclass_WithReimplementedOrSecondProjectionPostProcessingAction_FailsFastWithZeroEnumerations()
+    public void ExtraProjectionInterface_CannotSupplyASelectorForAnEntityBuilder()
     {
+        ISpecification<Customer, string> spec = new HybridProjectionNoPostSpec();
         var source = new CountingEnumerable<Customer>([new Customer(1, "Ada", "Lovelace")]);
-        var filter = new PagingFilter { Page = 1, PageSize = 5 };
-        var repo = new InMemoryRepository<Customer>([new Customer(1, "Ada", "Lovelace")]);
 
-        ISpecification<Customer> reimpl = new ReimplementedProjectionPostSpec();
-        ISpecification<Customer> dual = new DoubleProjectionPostSpec();
-
-        FluentActions.Invoking(() => InMemorySpecificationEvaluator.Default.EvaluatePaged(source, reimpl, filter))
-            .Should().Throw<NotSupportedException>()
-            .WithMessage($"*{nameof(ReimplementedProjectionPostSpec)}*PostProcessingAction*");
-        FluentActions.Invoking(() => InMemorySpecificationEvaluator.Default.EvaluatePaged(source, dual, filter))
-            .Should().Throw<NotSupportedException>()
-            .WithMessage($"*{nameof(DoubleProjectionPostSpec)}*PostProcessingAction*");
+        FluentActions.Invoking(() => InMemorySpecificationEvaluator.Default.Evaluate(source, spec))
+            .Should().Throw<NotSupportedException>().WithMessage("*Specification<T, TResult>*");
         source.EnumerationCount.Should().Be(0);
-
-        await FluentActions.Awaiting(() => repo.CountAsync(reimpl))
-            .Should().ThrowAsync<NotSupportedException>()
-            .WithMessage($"*{nameof(ReimplementedProjectionPostSpec)}*PostProcessingAction*");
-        await FluentActions.Awaiting(() => repo.AnyAsync(reimpl))
-            .Should().ThrowAsync<NotSupportedException>()
-            .WithMessage($"*{nameof(ReimplementedProjectionPostSpec)}*PostProcessingAction*");
-        await FluentActions.Awaiting(() => repo.FirstOrDefaultAsync(reimpl))
-            .Should().ThrowAsync<NotSupportedException>()
-            .WithMessage($"*{nameof(ReimplementedProjectionPostSpec)}*PostProcessingAction*");
-
-        await FluentActions.Awaiting(() => repo.CountAsync(dual))
-            .Should().ThrowAsync<NotSupportedException>()
-            .WithMessage($"*{nameof(DoubleProjectionPostSpec)}*PostProcessingAction*");
-        await FluentActions.Awaiting(() => repo.AnyAsync(dual))
-            .Should().ThrowAsync<NotSupportedException>()
-            .WithMessage($"*{nameof(DoubleProjectionPostSpec)}*PostProcessingAction*");
-        await FluentActions.Awaiting(() => repo.FirstOrDefaultAsync(dual))
-            .Should().ThrowAsync<NotSupportedException>()
-            .WithMessage($"*{nameof(DoubleProjectionPostSpec)}*PostProcessingAction*");
     }
 }

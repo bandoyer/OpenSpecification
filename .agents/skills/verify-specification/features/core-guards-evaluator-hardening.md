@@ -4,11 +4,11 @@ Run the checks below on both supported frameworks and both LINQ targets.
 
 ## Sub-features
 
-- `groupby-result-paging-inmemory` and `groupby-result-paging-efcore-zero-sql`: grouped specs with `ResultSkip >= 0` or `ResultTake >= 0` (including `ResultSkip == 0` with custom `ResultOrderExpressions` and `ResultTake == 0`) throw `NotSupportedException` naming the specification type with 0 SQL and 0 enumerations across `Evaluate`, `EvaluatePaged`, `ListAsync`, `CountAsync`, `AnyAsync`, `PagedListAsync`, and `ToPagedListAsync`.
+- The grouped paging checks verify that reimplemented `ResultSkip` and `ResultTake` leave the grouped results unchanged in memory and on SQL Server.
 - `order-enum-validation`: `OrderExpressionInfo<T>.Create` throws `ArgumentOutOfRangeException("orderType")` for undefined enum values (`0`, `5`, `-1`) while preserving `ArgumentNullException("keySelector")` precedence.
 - `null-collection-efcore-sql` and `null-collection-core` verify that a direct Custom Specification can return null collections without breaking queries, validators or `ApplyCriteria`.
 - `withprojectionof-named-efcore-and-inmemory` checks source filters, tracking, tags, items, result ordering, distinct and paging through composition. A legacy scalar override clearing Skip must not emit `Skip(-1)`.
-- `describe-grouped`: `Describe()` reports concurrent `Select`/`SelectMany` alongside `GroupBy(...)` and emits `GroupBy` when `ISpecification<T, TResult>.IsGrouped => true` without a `GroupByPlan`.
+- `describe-grouped` reports concurrent builder selectors and ignores a reimplemented `IsGrouped` property.
 - `ensurepageable-selector-order`: missing or concurrent `Selector`/`SelectorMany` alongside `Skip`/`Take`/`Distinct` throws `SelectorNotFoundException`/`ConcurrentSelectorsException` with 0 SQL across `PagedListAsync`, `ToPagedListAsync`, and `EvaluatePaged`.
 - `like-eager-validation`: invalid LIKE patterns (`"[abc"`, `"[]"`) throw `InvalidSearchPatternException` upfront on empty sequences, `null` property values, short-circuited OR/AND clauses, and custom `ISpecification<T>` fallbacks in both `SearchMemoryEvaluator` and `SearchValidator`, while valid patterns reuse cached validation.
 - `applycriteria-overflow-and-guardrails`: `ApplyCriteria` overflow when target's max group is `int.MaxValue - 1` reports `2147483646` and formatted generic type names (`Specification<Customer>`) on both own-storage and fallback paths; `ApplyCriteria(null!, false)` keeps its eager `ArgumentNullException("specification")` and mixed cross-stage `Skip`+`Take` keeps evaluation-time `NotSupportedException` (0 SQL).

@@ -309,7 +309,7 @@ async Task VerifyInMemoryRepositoryParityAsync()
     await CheckThrowsAsync<OperationCanceledException>("inmem-cancel-paged-proj", () => repo.PagedListAsync(projSpec, filter, canceled));
     Check("inmem-cancel-zero-spec-evaluations", evalCount == 0, $"evalCount={evalCount}");
 
-    // Single EnsurePageable + operation name "PagedListAsync" + custom evaluator override preserved.
+    // Builder-only PostProcessingAction + operation name "PagedListAsync" + custom evaluator override preserved.
     var postSpec = Specification.For<Customer>(q => q.PostProcessingAction(xs => xs));
 #pragma warning disable OSPEC004 // Verify the runtime error names PagedListAsync.
     await CheckThrowsAsync<NotSupportedException>("inmem-paged-postproc-opname", () => repo.PagedListAsync(postSpec, filter), "PagedListAsync");
@@ -319,9 +319,9 @@ async Task VerifyInMemoryRepositoryParityAsync()
     var defaultPaged = await repo.PagedListAsync(countingEntitySpec, filter);
     var countingProjSpec = new CountingProjectedPostProcessingProbeSpec();
     var defaultProjPaged = await repo.PagedListAsync(countingProjSpec, filter);
-    Check("inmem-paged-single-ensurepageable",
-        defaultPaged.Items.Count == 2 && countingEntitySpec.PostProcessingReads == 1
-        && defaultProjPaged.Items.Count == 2 && countingProjSpec.PostProcessingReads == 1,
+    Check("inmem-paged-no-reimplemented-getters",
+        defaultPaged.Items.Count == 2 && countingEntitySpec.PostProcessingReads == 0
+        && defaultProjPaged.Items.Count == 2 && countingProjSpec.PostProcessingReads == 0,
         $"entityReads={countingEntitySpec.PostProcessingReads}, projReads={countingProjSpec.PostProcessingReads}");
 
     var customEval = new RecordingPagedEvaluator();

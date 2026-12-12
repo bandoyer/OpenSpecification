@@ -26,6 +26,33 @@ internal sealed class SpecificationDescription(StringBuilder builder, bool neste
         Builder.Append(name).Append('(').Append(value).Append(')');
     }
 
+    internal void Entity<T>(ISpecification<T> specification)
+    {
+        Flag("Distinct", specification.IsDistinct);
+        Page("Skip", specification.Skip);
+        Page("Take", specification.Take);
+        Flag("PostProcessingAction(entity)", specification.PostProcessingAction is not null);
+    }
+
+    internal void Projection<T, TResult>(ISpecification<T, TResult> specification)
+    {
+        Page("Skip", specification.Skip);
+        Page("Take", specification.Take);
+        Flag("GroupBy", specification.IsGrouped);
+        Flag("Select", specification.Selector is not null);
+        Flag("SelectMany", specification.SelectorMany is not null);
+        Flag("Distinct", specification.IsDistinct);
+        var orders = specification.ResultOrderExpressions;
+        Count("ResultOrderBy", orders is IReadOnlyCollection<OrderExpressionInfo<TResult>> known
+            ? known.Count : orders?.Count() ?? 0);
+        Page("ResultSkip", specification.ResultSkip);
+        Page("ResultTake", specification.ResultTake);
+        Flag("PostProcessingAction(entity)", ((ISpecification<T>)specification).PostProcessingAction is not null);
+        Flag("PostProcessingAction(result)", specification.PostProcessingAction is not null);
+    }
+
+    private void Page(string name, int value) => Count(name, value, value >= 0);
+
     private void Separate()
     {
         if (HasClauses)
