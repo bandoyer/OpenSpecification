@@ -1372,6 +1372,12 @@ order 1 paid True
 - **Keys.** `GetByIdAsync` compares ids with each entity's `Id` property, or its `<TypeName>Id` property, such as `OrderId`. For any other key, pass a selector: `new InMemoryRepository<Tag>(seed, keySelector: tag => tag.Code)`. `UpdateAsync` and `DeleteAsync` find the stored entity by instance, then by key, and throw `InvalidOperationException` for an entity the repository doesn't hold.
 - **A custom evaluator** goes in the constructor: `new InMemoryRepository<Order>(seed, evaluator: myEvaluator)`, where `myEvaluator` derives from `InMemorySpecificationEvaluator`.
 
+## Entity identity
+
+Give each saved entity its own object instance. For example, two new orders can both have `Id = 0`. Use two separate `Order` objects even if their values are identical. A seed such as `[order, order]` throws `ArgumentException`.
+
+Adding an instance the repository already holds throws `InvalidOperationException` when the write is saved. Use `UpdateAsync` to update it. Repeating an add for the same new instance within one batch counts as one addition. Overlapping deletes of the same instance in a batch count as one deletion.
+
 ## How it differs from a database
 
 - It stores the instances you give it, without copying them, so a change to a stored instance shows in the next query even before `UpdateAsync` or `SaveChangesAsync`.

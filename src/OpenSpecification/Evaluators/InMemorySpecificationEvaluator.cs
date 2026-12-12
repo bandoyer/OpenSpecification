@@ -282,15 +282,6 @@ public class InMemorySpecificationEvaluator : IInMemorySpecificationEvaluator
     internal IEnumerable<T> EvaluateCriteria<T>(IEnumerable<T> source, ISpecification<T> specification)
         => EvaluateStage(source, specification, SpecificationEvaluationStage.CriteriaOnly);
 
-    internal bool UsesDefaultEvaluators =>
-        GetType() == typeof(InMemorySpecificationEvaluator)
-        && Evaluators.Count == 5
-        && ReferenceEquals(Evaluators[0], WhereEvaluator.Instance)
-        && ReferenceEquals(Evaluators[1], SearchMemoryEvaluator.Instance)
-        && ReferenceEquals(Evaluators[2], DistinctEvaluator.Instance)
-        && ReferenceEquals(Evaluators[3], OrderEvaluator.Instance)
-        && ReferenceEquals(Evaluators[4], PaginationEvaluator.Instance);
-
     // The in-memory twin of EF Core's PagedQuery.CountAsync: the rows a projection's pages hold, from its criteria only.
     // One per entity for Select, the flattened rows for SelectMany, distinct projected rows with Distinct(), and the
     // surviving groups (or their distinct results) for GroupBy, whose own Skip and Take don't change it.
