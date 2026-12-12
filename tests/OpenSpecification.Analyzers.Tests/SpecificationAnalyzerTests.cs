@@ -8,6 +8,35 @@ namespace Tests;
 public class MissingSelectorTests
 {
     [Fact]
+    public Task BuiltInReadsAndFormattingHelpersCannotSupplyASelector() => VerifyAsync("""
+        public class Described : Specification<Product, string> // OSPEC001
+        {
+            public Described() => Query.Where(p => p.Price > 0);
+            public override string ToString() => Describe();
+        }
+        public class ReadsItems : Specification<Product, string> // OSPEC001
+        {
+            public ReadsItems() { if (TryGetItem("min", out _)) Query.Where(p => p.Price > 0); }
+        }
+        public partial class Formatted : Specification<Product, string> // OSPEC001
+        {
+            public override string ToString() => FormatTitle();
+        }
+        public partial class Formatted { private string FormatTitle() => "names"; }
+        public class Configurable : Specification<Product, string>
+        {
+            public void Configure() => SetNames();
+            private void SetNames() => Query.Select(p => p.Name);
+        }
+        public partial class PartialHelper : Specification<Product, string>
+        {
+            public void Configure() => SetNames();
+            partial void SetNames();
+            partial void SetNames() => Query.Select(p => p.Name);
+        }
+        """);
+
+    [Fact]
     public Task ReportsProjectionSubclassAndInlineSpecificationWithoutSelector() => VerifyAsync("""
         public class NamesSpec : Specification<Product, string> // OSPEC001
         {
@@ -1387,6 +1416,95 @@ public class BulkProjectionNotSupportedTests
 
 public class ExecutionTargetPrecisionTests
 {
+    [Fact]
+    public Task UsesOnlySharedConstructorFactsWhenALocalCannotBeResolved() => VerifyAsync("""
+        public class Limited : Specification<Product> { public Limited() => Query.Take(10); }
+        public class Reversed : Specification<Product> { public Reversed() => Query.PostProcessingAction(xs => xs.Reverse()); }
+        public class Sometimes : Specification<Product>
+        {
+            public Sometimes() { }
+            public Sometimes(int count) => Query.Take(count);
+        }
+        public static class Calls
+        {
+            public static async Task<Limited> Run(ProductRepository repo, IPagingFilter page,
+                Limited? maybe, IEnumerable<Limited> specs, IEnumerable<Reversed> reversed, bool flag)
+            {
+                var spec = new Limited();
+                await repo.PagedListAsync(spec, page); // OSPEC003
+                if (maybe is Limited matched) await repo.PagedListAsync(matched, page); // OSPEC003
+                foreach (var item in specs)
+                {
+                    await repo.PagedListAsync(item, page); // OSPEC003
+                    await repo.PagedListAsync(item.WithProjectionOf(Specification.For<Product, int>(q => q.Select(p => p.Id))), page); // OSPEC003
+                }
+                foreach (var item in reversed) await repo.CountAsync(item); // OSPEC004
+                var post = new Reversed();
+                if (post != null) await repo.CountAsync(post); // OSPEC004
+
+                var original = new Limited();
+                var alias = original;
+                await repo.PagedListAsync(alias, page); // OSPEC003
+                if (flag) original = new Limited();
+                await repo.PagedListAsync(original, page); // OSPEC003
+
+                var mixed = new Sometimes(2);
+                if (flag) mixed = new Sometimes();
+                await repo.PagedListAsync(mixed, page);
+                return spec;
+            }
+        }
+        """);
+
+    [Fact]
+    public Task HarmlessReadsPreserveAnInitializerButWritesInvalidateIt() => VerifyAsync("""
+        public static class Calls
+        {
+            public static async Task<ISpecification<Product>> Run(ProductRepository repo, IPagingFilter page, bool flag)
+            {
+                var paged = Specification.For<Product>(q => q.Take(5));
+                if (paged is not null) await repo.PagedListAsync(paged, page); // OSPEC003
+                var post = Specification.For<Product>(q => q.PostProcessingAction(xs => xs.Reverse()));
+                if (post != null) await repo.CountAsync(post); // OSPEC004
+                ISpecification<Product> projected = Specification.For<Product, int>(q => q.Select(p => p.Id));
+                if (projected is Specification<Product>) await repo.ExecuteDeleteAsync(projected); // OSPEC007
+
+                var returned = Specification.For<Product>(q => q.Take(1));
+                ISpecification<Product> copy;
+                copy = returned;
+                await repo.PagedListAsync(returned, page); // OSPEC003
+                await repo.PagedListAsync(copy, page);
+                var updated = Specification.For<Product>(q => q.Take(1));
+                if (flag) updated = new Specification<Product>();
+                await repo.PagedListAsync(updated, page);
+                return returned;
+            }
+        }
+        """);
+
+    [Fact]
+    public Task IgnoresStaticRepositoryAndEvaluatorHelpersButChecksDbSetExtensions() => VerifyAsync("""
+        public class Limited : Specification<Product> { public Limited() => Query.Take(10); }
+        public class Reversed : Specification<Product> { public Reversed() => Query.PostProcessingAction(xs => xs.Reverse()); }
+        public class HelperRepo : InMemoryRepository<Product>
+        {
+            public static int CountAsync(ISpecification<Product> spec) => 0;
+        }
+        public class HelperEvaluator : InMemorySpecificationEvaluator
+        {
+            public static int EvaluatePaged(ISpecification<Product> spec) => 0;
+        }
+        public static class Calls
+        {
+            public static async Task Run(ShopContext db)
+            {
+                _ = HelperRepo.CountAsync(new Reversed());
+                _ = HelperEvaluator.EvaluatePaged(new Limited());
+                await OpenSpecification.EntityFrameworkCore.DbSetExtensions.CountAsync(db.Products, new Reversed()); // OSPEC004
+            }
+        }
+        """);
+
     [Fact]
     public async Task ReportsBothProblemsAtTheExecutionMethodWithTheComposedName()
     {

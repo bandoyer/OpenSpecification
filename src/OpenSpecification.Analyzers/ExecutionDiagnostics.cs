@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Operations;
 using Target = OpenSpecification.Analyzers.ExecutionTargetFlags;
@@ -38,8 +39,11 @@ internal sealed class ExecutionDiagnostics(SpecificationModel model)
         var (kind, targets) = Classify(call.TargetMethod.Name);
         if (kind == Kind.None) return;
 
+        // Only DbSetExtensions executes specifications through static methods.
+        if (call.TargetMethod.IsStatic) targets &= Target.DbSetExtensions;
         var actual = _symbols.GetExecutionTargetFlags(call.TargetMethod.ContainingType);
         var match = targets & actual;
+        if (match == Target.None) return;
 
         // spec.Evaluate(...) puts the specification on the receiver. All other
         // forms use the bound parameter, including extension and named arguments.
@@ -49,7 +53,6 @@ internal sealed class ExecutionDiagnostics(SpecificationModel model)
             return;
         }
 
-        if ((match & ~Target.Specification) == 0) return;
         foreach (var argument in call.Arguments)
         {
             if (argument.Parameter?.Type is INamedTypeSymbol parameter && _symbols.IsSpecificationInterface(parameter))
@@ -68,7 +71,7 @@ internal sealed class ExecutionDiagnostics(SpecificationModel model)
         if (kind == Kind.Bulk && !projected && entityType is not null)
         {
             var projection = ProjectionOf(value, entityType);
-            if (projection is null && resolved is not null && !ReferenceEquals(value, resolved))
+            if (projection is null && !ReferenceEquals(value, resolved))
                 projection = ProjectionOf(resolved, entityType);
 
             if (projection is not null)
@@ -78,7 +81,6 @@ internal sealed class ExecutionDiagnostics(SpecificationModel model)
             }
         }
 
-        if (resolved is null) return;
         var spec = BuilderCalls.Strip(resolved);
         var pair = Composition(spec);
         var source = Inspect(pair is null ? spec : Resolve(pair.Value.Source));
@@ -140,13 +142,12 @@ internal sealed class ExecutionDiagnostics(SpecificationModel model)
         return combined;
     }
 
-    // Keep the symbol for a possible diagnostic. Stop at a second local or composition.
-    private (Traps Traps, ISymbol? Declaration) Inspect(IOperation? value)
+    // A remaining local contributes only facts shared by all constructors of its
+    // concrete type. Do not follow another initializer or expand a nested composition.
+    private (Traps Traps, ISymbol? Declaration) Inspect(IOperation value)
     {
-        if (value is null) return default;
         return BuilderCalls.Strip(value) switch
         {
-            ILocalReferenceOperation => default,
             IObjectCreationOperation { Constructor: { } ctor, Type: { } type } =>
                 (model.ConstructorFacts(ctor)?.ExecutionTraps ?? Traps.None, type),
             IInvocationOperation call when _symbols.IsSpecificationFor(call.TargetMethod) =>
@@ -194,15 +195,14 @@ internal sealed class ExecutionDiagnostics(SpecificationModel model)
             : value.Type?.Name ?? "Specification";
     }
 
-    private IOperation? Resolve(IOperation value)
+    private IOperation Resolve(IOperation value)
     {
-        if (BuilderCalls.Strip(value) is not ILocalReferenceOperation local) return value;
-        if (local.Local.IsRef) return null;
+        if (BuilderCalls.Strip(value) is not ILocalReferenceOperation { Local.IsRef: false } local) return value;
 
         IOperation root = local;
         while (root.Parent is { } parent) root = parent;
         return _bodyLocals.GetValue(root, static body => new BodyLocalState(body))
-            .TryGetSingleAssignmentInitializer(local.Local);
+            .TryGetSingleAssignmentInitializer(local.Local) ?? value;
     }
 
     private static string Describe(Traps traps)
@@ -254,6 +254,9 @@ internal sealed class ExecutionDiagnostics(SpecificationModel model)
             return current.Parent switch
             {
                 IArgumentOperation { Parameter.RefKind: RefKind.None } => true,
+                IBinaryOperation or IIsPatternOperation or IIsTypeOperation => true,
+                ISimpleAssignmentOperation { IsRef: false } assignment => ReferenceEquals(assignment.Value, current),
+                IReturnOperation { Syntax: ReturnStatementSyntax { Expression: not RefExpressionSyntax } } => true,
                 IInvocationOperation call => ReferenceEquals(call.Instance, current),
                 IMemberReferenceOperation member => ReferenceEquals(member.Instance, current),
                 IVariableInitializerOperation { Parent: IVariableDeclaratorOperation { Symbol.IsRef: false } } => true,
