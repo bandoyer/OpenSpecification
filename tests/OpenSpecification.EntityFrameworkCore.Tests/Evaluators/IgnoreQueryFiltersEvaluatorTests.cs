@@ -192,48 +192,6 @@ public class IgnoreQueryFiltersEvaluatorTests(TestFactory factory) : Integration
     }
 
     [Fact]
-    public void AppliesDerivedSpecification_WithExplicitIgnoredQueryFiltersImplementation()
-    {
-        using var namedContext = CreateNamedFiltersContext();
-        var derived = new DerivedExplicitNamedSpec(["SoftDelete"]);
-
-        var actual = _evaluator.GetQuery(namedContext.Entities, derived).ToQueryString();
-        var expected = namedContext.Entities.IgnoreQueryFilters(["SoftDelete"]).ToQueryString();
-
-        actual.Should().Be(expected);
-        actual.Should().Contain("WHERE [e].[TenantId] = 1");
-        actual.Should().NotContain("[e].[IsDeleted] =");
-    }
-
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("   ")]
-    public void ThrowsArgumentException_GivenDerivedSpecificationWithExplicitInvalidKey(string? badKey)
-    {
-        using var namedContext = CreateNamedFiltersContext();
-        var derived = new DerivedExplicitNamedSpec(["SoftDelete", badKey!]);
-
-        Action act = () => _evaluator.GetQuery(namedContext.Entities, derived);
-
-        act.Should().Throw<ArgumentException>();
-    }
-
-    [Fact]
-    public void AppliesDerivedSpecification_WithBaseFilterAndExplicitIgnoredQueryFiltersImplementation()
-    {
-        using var namedContext = CreateNamedFiltersContext();
-        var derived = new DerivedWithBaseAndExplicitNamedSpec(["MultiTenant"]);
-
-        var actual = _evaluator.GetQuery(namedContext.Entities, derived).ToQueryString();
-        var expected = namedContext.Entities.IgnoreQueryFilters(["MultiTenant"]).ToQueryString();
-
-        actual.Should().Be(expected);
-        actual.Should().Contain("[e].[IsDeleted] =");
-        actual.Should().NotContain("[e].[TenantId] = 1");
-    }
-
-    [Fact]
     public void AppliesCustomListAndDeferredIgnoredQueryFilters_AndValidatesInvalidKeys()
     {
         using var namedContext = CreateNamedFiltersContext();
@@ -249,7 +207,7 @@ public class IgnoreQueryFiltersEvaluatorTests(TestFactory factory) : Integration
         FluentActions.Invoking(() => _evaluator.GetQuery(namedContext.Entities, badListSpec))
             .Should().Throw<ArgumentException>().WithParameterName("specification");
 
-        var listSubtypeSpec = new DerivedExplicitNamedSpec(new WhitespaceEnumeratorList { "SoftDelete" });
+        var listSubtypeSpec = new CustomNamedSpec(new WhitespaceEnumeratorList { "SoftDelete" });
         FluentActions.Invoking(() => _evaluator.GetQuery(namedContext.Entities, listSubtypeSpec))
             .Should().Throw<ArgumentException>().WithParameterName("specification");
 
@@ -261,7 +219,7 @@ public class IgnoreQueryFiltersEvaluatorTests(TestFactory factory) : Integration
     }
 
     [Fact]
-    public void NamedSubclass_UsesOwnFastPath_ForZeroOneAndMultipleNamedFilterKeys_AndHonorsConditionalBaseDelegation()
+    public void NamedSubclass_UsesBuilderState_ForZeroOneAndMultipleNamedFilterKeys()
     {
         using var namedContext = CreateNamedFiltersContext();
 
@@ -279,36 +237,19 @@ public class IgnoreQueryFiltersEvaluatorTests(TestFactory factory) : Integration
         // Single-filter repeated calls reuse cached array on OneOrMany without re-allocating.
         var cachedRef = oneNamed.IgnoredQueryFilters;
         ReferenceEquals(cachedRef, oneNamed.IgnoredQueryFilters).Should().BeTrue();
-
-        // Conditional delegation to base.IgnoredQueryFilters must NOT falsely cache Own.
-        var conditional = new ConditionalBaseIgnoredFilterSpec { UseCustom = false };
-        _evaluator.GetQuery(namedContext.Entities, conditional).ToQueryString()
-            .Should().Be(namedContext.Entities.IgnoreQueryFilters(["SoftDelete"]).ToQueryString());
-        conditional.UseCustom = true;
-        FluentActions.Invoking(() => _evaluator.GetQuery(namedContext.Entities, conditional))
-            .Should().Throw<ArgumentException>().WithParameterName("specification");
     }
 
     private sealed class EmptyNamedFilterSpec : Specification<FilteredEntity>;
 
-    private sealed class SingleNamedFilterSpec : Specification<FilteredEntity>
+    private sealed class SingleNamedFilterSpec : Specification<FilteredEntity>, ISpecification<FilteredEntity>
     {
+        IEnumerable<string> ISpecification<FilteredEntity>.IgnoredQueryFilters => ["MultiTenant"];
         public SingleNamedFilterSpec() => Query.IgnoreQueryFilters("SoftDelete");
     }
 
     private sealed class MultiNamedFilterSpec : Specification<FilteredEntity>
     {
         public MultiNamedFilterSpec() => Query.IgnoreQueryFilters("SoftDelete", "MultiTenant");
-    }
-
-    private sealed class ConditionalBaseIgnoredFilterSpec : Specification<FilteredEntity>, ISpecification<FilteredEntity>
-    {
-        public bool UseCustom { get; set; }
-
-        public ConditionalBaseIgnoredFilterSpec() => Query.IgnoreQueryFilters("SoftDelete");
-
-        IEnumerable<string> ISpecification<FilteredEntity>.IgnoredQueryFilters
-            => UseCustom ? ["SoftDelete", "   "] : base.IgnoredQueryFilters;
     }
 
     private NamedFiltersTestDbContext CreateNamedFiltersContext()
@@ -367,24 +308,6 @@ public class IgnoreQueryFiltersEvaluatorTests(TestFactory factory) : Integration
     private sealed class CustomNamedSpec(IEnumerable<string> keys) : PlainCustomSpec
     {
         public override IEnumerable<string> IgnoredQueryFilters => keys;
-    }
-
-    private sealed class DerivedExplicitNamedSpec(IEnumerable<string> keys) : Specification<FilteredEntity>, ISpecification<FilteredEntity>
-    {
-        IEnumerable<string> ISpecification<FilteredEntity>.IgnoredQueryFilters => keys;
-    }
-
-    private sealed class DerivedWithBaseAndExplicitNamedSpec : Specification<FilteredEntity>, ISpecification<FilteredEntity>
-    {
-        private readonly IEnumerable<string> _keys;
-
-        public DerivedWithBaseAndExplicitNamedSpec(IEnumerable<string> keys)
-        {
-            _keys = keys;
-            Query.IgnoreQueryFilters("SoftDelete");
-        }
-
-        IEnumerable<string> ISpecification<FilteredEntity>.IgnoredQueryFilters => _keys;
     }
 
     private sealed class WhitespaceEnumeratorList : List<string>, IEnumerable<string>

@@ -962,15 +962,6 @@ public class InMemorySpecificationEvaluatorPagedTests
         };
         var filter = new PagingFilter { Page = 1, PageSize = 2 };
 
-        var reimplEntity = new SinglePassReimplOrderPagedSpec();
-        reimplEntity.EvaluatePaged(source, filter).Items.Should().Equal(3, 2);
-        reimplEntity.OrderEnumerations.Should().Be(1);
-
-        var reimplGroup = new SinglePassReimplGroupedPagedSpec();
-        reimplGroup.EvaluatePaged(source, filter).Items.Should().Equal("G2", "G1");
-        reimplGroup.OrderEnumerations.Should().BeLessThanOrEqualTo(1);
-        reimplGroup.ResultOrderEnumerations.Should().Be(1);
-
         var customSkipZero = new CustomSinglePassSkipZeroPagedSpec();
         customSkipZero.EvaluatePaged(source, filter).Items.Should().Equal(3, 2);
         customSkipZero.OrderEnumerations.Should().Be(1);
@@ -1025,29 +1016,6 @@ public class InMemorySpecificationEvaluatorPagedTests
         }
 
         IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
-    }
-
-    private sealed class SinglePassReimplOrderPagedSpec : Specification<Customer, int>, ISpecification<Customer>
-    {
-        private readonly StrictOnceEnumerable<OrderExpressionInfo<Customer>> _orders =
-            new(OrderExpressionInfo<Customer>.Create(c => c.Id, OrderTypeEnum.OrderByDescending));
-
-        public SinglePassReimplOrderPagedSpec() => Query.Select(c => c.Id);
-        public int OrderEnumerations => _orders.Enumerations;
-        IEnumerable<OrderExpressionInfo<Customer>> ISpecification<Customer>.OrderExpressions => _orders;
-    }
-
-    private sealed class SinglePassReimplGroupedPagedSpec : Specification<Customer, string>, ISpecification<Customer, string>
-    {
-        private readonly StrictOnceEnumerable<OrderExpressionInfo<Customer>> _orders = new();
-        private readonly StrictOnceEnumerable<OrderExpressionInfo<string>> _resultOrders =
-            new(OrderExpressionInfo<string>.Create(k => k, OrderTypeEnum.OrderByDescending));
-
-        public SinglePassReimplGroupedPagedSpec() => Query.GroupBy(c => c.Group).Select(g => g.Key);
-        public int OrderEnumerations => _orders.Enumerations;
-        public int ResultOrderEnumerations => _resultOrders.Enumerations;
-        IEnumerable<OrderExpressionInfo<Customer>> ISpecification<Customer>.OrderExpressions => _orders;
-        IEnumerable<OrderExpressionInfo<string>> ISpecification<Customer, string>.ResultOrderExpressions => _resultOrders;
     }
 
     private sealed class CustomSinglePassSkipZeroPagedSpec : ISpecification<Customer, int>

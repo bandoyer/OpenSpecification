@@ -330,21 +330,6 @@ public class Builder_ApplyCriteria
     }
 
     [Fact]
-    public void HonorsExplicitlyReimplementedCriteriaMembers_OnSpecificationSubclass()
-    {
-        Expression<Func<Customer, bool>> explicitWhere = x => x.Age >= 21;
-        var reimpl = new ExplicitCriteriaSubclass(
-            [new WhereExpressionInfo<Customer>(explicitWhere)],
-            [new SearchExpressionInfo<Customer>(x => x.LastName, "%exp%", 9)]);
-
-        var target = new Specification<Customer>();
-        target.Query.ApplyCriteria(reimpl);
-
-        target.WhereExpressions.Select(w => w.Filter).Should().Equal(explicitWhere);
-        target.SearchCriterias.Select(s => (s.SearchTerm, s.SearchGroup)).Should().Equal(("%exp%", 2));
-    }
-
-    [Fact]
     public void ReadsUnsortedAndZeroSearchCriteria_FromCustomISpecificationImplementation()
     {
         Expression<Func<Customer, bool>> filter = x => x.Age > 1;
@@ -391,12 +376,6 @@ public class Builder_ApplyCriteria
         target.Query.ApplyCriteria(customView);
         target.WhereExpressions.Should().HaveCount(4);
 
-        var subclassView = new ExplicitWhereViewSubclass(target);
-        subclassView.Query.Where(x => x.FirstName == "a");
-
-        target.Query.ApplyCriteria(subclassView);
-        target.WhereExpressions.Should().HaveCount(8);
-
         var throwingCustom = Substitute.For<ISpecification<Customer>>();
         throwingCustom.WhereExpressions.Returns(ThrowingWheres());
         throwingCustom.SearchCriterias.Returns([new SearchExpressionInfo<Customer>(x => x.FirstName, "%a%", 1)]);
@@ -414,29 +393,5 @@ public class Builder_ApplyCriteria
             yield return new WhereExpressionInfo<Customer>(x => x.Age > 1);
             throw new NotSupportedException("boom");
         }
-    }
-
-    private sealed class ExplicitWhereViewSubclass(Specification<Customer> target) : Specification<Customer>, ISpecification<Customer>
-    {
-        IEnumerable<WhereExpressionInfo<Customer>> ISpecification<Customer>.WhereExpressions
-            => target.WhereExpressions.Where(_ => true);
-    }
-
-    private sealed class ExplicitCriteriaSubclass : Specification<Customer>, ISpecification<Customer>
-    {
-        private readonly IEnumerable<WhereExpressionInfo<Customer>> _wheres;
-        private readonly IEnumerable<SearchExpressionInfo<Customer>> _searches;
-
-        public ExplicitCriteriaSubclass(
-            IEnumerable<WhereExpressionInfo<Customer>> wheres,
-            IEnumerable<SearchExpressionInfo<Customer>> searches)
-        {
-            _wheres = wheres;
-            _searches = searches;
-            Query.Where(x => x.Id == -999).Search(x => x.FirstName, "%base%");
-        }
-
-        IEnumerable<WhereExpressionInfo<Customer>> ISpecification<Customer>.WhereExpressions => _wheres;
-        IEnumerable<SearchExpressionInfo<Customer>> ISpecification<Customer>.SearchCriterias => _searches;
     }
 }

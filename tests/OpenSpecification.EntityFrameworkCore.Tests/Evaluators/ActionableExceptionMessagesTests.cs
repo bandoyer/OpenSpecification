@@ -125,27 +125,19 @@ public class ActionableExceptionMessagesTests(TestFactory factory) : Integration
         PagedResult<Country> ISpecification<Country>.EvaluatePaged(IEnumerable<Country> entities, IPagingFilter filter, PaginationSettings settings) => InMemorySpecificationEvaluator.Default.EvaluatePaged(entities, (ISpecification<Country>)this, filter, settings);
     }
 
-    private sealed class ReimplResultOrderCountrySpec : Specification<Country, string?>, ISpecification<Country, string?>
+    private sealed class InjectedResultOrderCountrySpec : Specification<Country, string?>
     {
-        private readonly OrderTypeEnum[] _steps;
-
-        public ReimplResultOrderCountrySpec(params OrderTypeEnum[] steps)
+        public InjectedResultOrderCountrySpec(params OrderTypeEnum[] steps)
         {
-            _steps = steps;
             Query.Select(c => c.Name);
+            foreach (var step in steps) AddResultOrderStep(n => n, step);
         }
-
-        IEnumerable<OrderExpressionInfo<string?>> ISpecification<Country, string?>.ResultOrderExpressions
-            => _steps.Select(s => OrderExpressionInfo<string?>.Create(n => n, s));
     }
 
-    private sealed class GroupedReimplResultOrderCountrySpec : Specification<Country, string?>, ISpecification<Country, string?>
+    private sealed class GroupedInjectedResultOrderCountrySpec : Specification<Country, string?>
     {
-        private readonly OrderTypeEnum[] _steps;
-
-        public GroupedReimplResultOrderCountrySpec(bool withGroupOrder, params OrderTypeEnum[] steps)
+        public GroupedInjectedResultOrderCountrySpec(bool withGroupOrder, params OrderTypeEnum[] steps)
         {
-            _steps = steps;
             if (withGroupOrder)
             {
                 Query.GroupBy(c => c.Name).OrderBy(g => g.Key).Select(g => g.Key);
@@ -154,10 +146,8 @@ public class ActionableExceptionMessagesTests(TestFactory factory) : Integration
             {
                 Query.GroupBy(c => c.Name).Select(g => g.Key);
             }
+            foreach (var step in steps) AddResultOrderStep(n => n, step);
         }
-
-        IEnumerable<OrderExpressionInfo<string?>> ISpecification<Country, string?>.ResultOrderExpressions
-            => _steps.Select(s => OrderExpressionInfo<string?>.Create(n => n, s));
     }
 
     private sealed class OwnSingleThenByCountrySpec : Specification<Country>
@@ -273,7 +263,7 @@ public class ActionableExceptionMessagesTests(TestFactory factory) : Integration
     }
 
     [Fact]
-    public async Task LeadingThenBy_ReimplementedResultOrderExpressions_ThrowsArgumentException_BeforeAnySql()
+    public async Task LeadingThenBy_BuiltInResultOrderExpressions_ThrowsArgumentException_BeforeAnySql()
     {
         var (repo, context, commands) = CreateRepository();
         await using var _ = context;
@@ -281,9 +271,9 @@ public class ActionableExceptionMessagesTests(TestFactory factory) : Integration
 
         foreach (var spec in new ISpecification<Country, string?>[]
         {
-            new ReimplResultOrderCountrySpec(OrderTypeEnum.ThenBy),
-            new ReimplResultOrderCountrySpec(OrderTypeEnum.ThenByDescending, OrderTypeEnum.OrderBy),
-            new GroupedReimplResultOrderCountrySpec(withGroupOrder: false, OrderTypeEnum.ThenBy),
+            new InjectedResultOrderCountrySpec(OrderTypeEnum.ThenBy),
+            new InjectedResultOrderCountrySpec(OrderTypeEnum.ThenByDescending, OrderTypeEnum.OrderBy),
+            new GroupedInjectedResultOrderCountrySpec(withGroupOrder: false, OrderTypeEnum.ThenBy),
         })
         {
             var expected = $"Specification '{spec.GetType().Name}' starts its ResultOrderExpressions with ThenBy or ThenByDescending. " +
@@ -317,7 +307,7 @@ public class ActionableExceptionMessagesTests(TestFactory factory) : Integration
             resultOrders: [OrderExpressionInfo<string?>.Create(n => n, OrderTypeEnum.ThenByDescending)],
             skip: 1);
 
-        var groupOrderPlusThenBy = new GroupedReimplResultOrderCountrySpec(withGroupOrder: true, OrderTypeEnum.ThenBy);
+        var groupOrderPlusThenBy = new GroupedInjectedResultOrderCountrySpec(withGroupOrder: true, OrderTypeEnum.ThenBy);
 
         await FluentActions.Awaiting(() => repo.ListAsync(entityOrderPlusThenBy))
             .Should().ThrowAsync<NotSupportedException>().WithMessage("*combines entity OrderBy with post-projection OrderBy*");

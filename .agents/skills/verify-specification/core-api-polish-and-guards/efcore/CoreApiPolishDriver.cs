@@ -207,22 +207,6 @@ void VerifySpecificationItemsLookup()
         }
     });
     Check("items-concurrent-empty-reads", !sharedEmpty.HasItems);
-
-    // Explicit ISpecification<T>.Items re-implementations (independent, merging base.Items, seeding base.Items) honored by Describe().
-    var reimplItems = new ReimplItemsSubSpec();
-    Check("items-reimpl-describe", reimplItems.Describe() == "ReimplItemsSubSpec: Items(1)", reimplItems.Describe());
-
-    var mergingItems = new ReimplMergingItemsSubSpec();
-    Check("items-reimpl-merging-describe",
-        mergingItems.Describe() == "ReimplMergingItemsSubSpec: Items(1)"
-        && ((ISpecification<Customer>)mergingItems).Describe() == "ReimplMergingItemsSubSpec: Items(1)",
-        mergingItems.Describe());
-
-    var seedingItems = new ReimplSeedingItemsSubSpec();
-    Check("items-reimpl-seeding-describe",
-        seedingItems.Describe() == "ReimplSeedingItemsSubSpec: Items(1)"
-        && ((ISpecification<Customer>)seedingItems).Describe() == "ReimplSeedingItemsSubSpec: Items(1)",
-        seedingItems.Describe());
 }
 
 // 3. ISpecification<T>.Describe() extension
@@ -327,7 +311,9 @@ async Task VerifyInMemoryRepositoryParityAsync()
 
     // Single EnsurePageable + operation name "PagedListAsync" + custom evaluator override preserved.
     var postSpec = Specification.For<Customer>(q => q.PostProcessingAction(xs => xs));
+#pragma warning disable OSPEC004 // Verify the runtime error names PagedListAsync.
     await CheckThrowsAsync<NotSupportedException>("inmem-paged-postproc-opname", () => repo.PagedListAsync(postSpec, filter), "PagedListAsync");
+#pragma warning restore OSPEC004
 
     var countingEntitySpec = new CountingPostProcessingProbeSpec();
     var defaultPaged = await repo.PagedListAsync(countingEntitySpec, filter);
@@ -489,30 +475,6 @@ public sealed class PolishDbContext(DbContextOptions<PolishDbContext> options) :
 public sealed class EmptyCustomerSubSpec : Specification<Customer>
 {
     public EmptyCustomerSubSpec() => Query.Where(c => c.Id > 0);
-}
-
-public sealed class ReimplItemsSubSpec : Specification<Customer>, ISpecification<Customer>
-{
-    private readonly Dictionary<string, object> _customItems = new() { ["reimpl"] = 1 };
-    Dictionary<string, object> ISpecification<Customer>.Items => _customItems;
-}
-
-public sealed class ReimplMergingItemsSubSpec : Specification<Customer>, ISpecification<Customer>
-{
-    Dictionary<string, object> ISpecification<Customer>.Items => new(base.Items) { ["tenant"] = 1 };
-}
-
-public sealed class ReimplSeedingItemsSubSpec : Specification<Customer>, ISpecification<Customer>
-{
-    Dictionary<string, object> ISpecification<Customer>.Items
-    {
-        get
-        {
-            var items = base.Items;
-            items.TryAdd("tenant", 1);
-            return items;
-        }
-    }
 }
 
 public sealed class CustomEntitySpec : ISpecification<Customer>
@@ -752,7 +714,9 @@ public sealed class CustomEmptyIncludesSpec(IEnumerable<IncludeExpressionInfo<Cu
     public PagedResult<Customer> EvaluatePaged(IEnumerable<Customer> entities, IPagingFilter filter, PaginationSettings settings) => InMemorySpecificationEvaluator.Default.EvaluatePaged(entities, this, filter, settings);
 }
 
+#pragma warning disable OSPEC008 // Intentional hybrid fixture
 public sealed class CountingPostProcessingProbeSpec : Specification<Customer>, ISpecification<Customer>
+#pragma warning restore OSPEC008
 {
     public int PostProcessingReads { get; private set; }
     Func<IEnumerable<Customer>, IEnumerable<Customer>>? ISpecification<Customer>.PostProcessingAction
@@ -765,7 +729,9 @@ public sealed class CountingPostProcessingProbeSpec : Specification<Customer>, I
     }
 }
 
+#pragma warning disable OSPEC008 // Intentional hybrid fixture
 public sealed class CountingProjectedPostProcessingProbeSpec : Specification<Customer, string>, ISpecification<Customer>
+#pragma warning restore OSPEC008
 {
     public CountingProjectedPostProcessingProbeSpec() => Query.Select(c => c.Name);
     public int PostProcessingReads { get; private set; }

@@ -1,10 +1,7 @@
 ﻿using System.Collections;
-using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
-using System.Runtime.CompilerServices;
 using System.Text;
-using System.Threading;
 using OpenSpecification.Paging;
 
 namespace OpenSpecification;
@@ -37,11 +34,6 @@ public class Specification<T, TResult> : Specification<T>, ISpecification<T, TRe
 
     /// <inheritdoc/>
     public IEnumerable<OrderExpressionInfo<TResult>> ResultOrderExpressions => _resultOrderSteps.Values;
-
-    IEnumerable<OrderExpressionInfo<TResult>> ISpecification<T, TResult>.ResultOrderExpressions
-        => SpecificationProbeState.IsProbing(this, SpecificationMemberCache.PropResultOrderExpressions)
-            ? ProbeSentinel<OrderExpressionInfo<TResult>>.Instance
-            : ResultOrderExpressions;
 
     private bool _hasResultSkip;
     private bool _hasResultTake;
@@ -170,12 +162,7 @@ public class Specification<T, TResult> : Specification<T>, ISpecification<T, TRe
     }
 
     internal override void DescribeResultOrdering(SpecificationDescription description)
-    {
-        var count = TryGetOwnResultOrderExpressions(this, out var own, out var fallback)
-            ? own.Count
-            : CountSequence(fallback);
-        description.Count("ResultOrderBy", count);
-    }
+        => description.Count("ResultOrderBy", _resultOrderSteps.Count);
 
     internal override void DescribeResultPaging(SpecificationDescription description)
     {
@@ -199,63 +186,6 @@ public class Specification<T, TResult> : Specification<T>, ISpecification<T, TRe
             ? PostProcessingAction is not null
             : ((ISpecification<T, TResult>)this).PostProcessingAction is not null;
         description.Flag("PostProcessingAction(result)", hasPostProcessing);
-    }
-
-    internal bool UsesOwnResultOrderExpressions()
-        => IsExactBuiltInType
-            || SpecificationMemberCache.TryResolveOwnCollection<ISpecification<T, TResult>, OrderExpressionInfo<TResult>>(
-                this,
-                this,
-                SpecificationMemberCache.PropResultOrderExpressions,
-                SpecificationMemberCache.ShiftResultOrderExpressions,
-                static s => s.ResultOrderExpressions,
-                out _);
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal static bool TryGetOwnResultOrderExpressions(
-        ISpecification<T, TResult> specification,
-        out OneOrMany<OrderExpressionInfo<TResult>> own,
-        out IEnumerable<OrderExpressionInfo<TResult>>? fallback)
-    {
-        if (specification.GetType() == typeof(Specification<T, TResult>))
-        {
-            own = ((Specification<T, TResult>)specification)._resultOrderSteps;
-            fallback = null;
-            return true;
-        }
-
-        return TryGetOwnResultOrderExpressionsSlow(specification, out own, out fallback);
-    }
-
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private static bool TryGetOwnResultOrderExpressionsSlow(
-        ISpecification<T, TResult> specification,
-        out OneOrMany<OrderExpressionInfo<TResult>> own,
-        out IEnumerable<OrderExpressionInfo<TResult>>? fallback)
-    {
-        if (specification is Specification<T, TResult> spec)
-        {
-            if (SpecificationMemberCache.IsOwnFast(spec.GetType(), SpecificationMemberCache.ShiftResultOrderExpressions)
-                || SpecificationMemberCache.TryResolveOwnCollection<ISpecification<T, TResult>, OrderExpressionInfo<TResult>>(
-                    specification,
-                    spec,
-                    SpecificationMemberCache.PropResultOrderExpressions,
-                    SpecificationMemberCache.ShiftResultOrderExpressions,
-                    static s => s.ResultOrderExpressions,
-                    out fallback))
-            {
-                own = spec._resultOrderSteps;
-                fallback = null;
-                return true;
-            }
-
-            own = default;
-            return false;
-        }
-
-        own = default;
-        fallback = specification.ResultOrderExpressions;
-        return false;
     }
 
     internal override bool HasPostProcessingAction
@@ -486,6 +416,14 @@ public class Specification<T> : ISpecification<T>
         var builder = new StringBuilder(SpecificationErrors.TypeName(this)).Append(':');
         var description = new SpecificationDescription(builder);
 
+        description.Count("Where", _whereExpressions.Count);
+        description.Count("Search", _searchExpressions.Count);
+        var thenIncludes = CountThenIncludes(_includeExpressions);
+        description.Count("Include", _includeExpressions.Count - thenIncludes);
+        description.Count("ThenInclude", thenIncludes);
+        description.Count("IncludeString", _includeStrings.Count);
+        description.Count("OrderBy", _orderExpressions.Count);
+
         if (IsExactBuiltInType)
         {
             DescribeOwn(description);
@@ -494,6 +432,9 @@ public class Specification<T> : ISpecification<T>
         {
             DescribeViaInterface(description);
         }
+
+        description.Count("TagWith", OneOrManyQueryTags.Count);
+        description.Count("Items", _items?.Count ?? 0);
 
         if (!description.HasClauses)
         {
@@ -505,13 +446,6 @@ public class Specification<T> : ISpecification<T>
 
     private void DescribeOwn(SpecificationDescription description)
     {
-        description.Count("Where", _whereExpressions.Count);
-        description.Count("Search", _searchExpressions.Count);
-        var thenIncludes = CountThenIncludes(_includeExpressions);
-        description.Count("Include", _includeExpressions.Count - thenIncludes);
-        description.Count("ThenInclude", thenIncludes);
-        description.Count("IncludeString", _includeStrings.Count);
-        description.Count("OrderBy", _orderExpressions.Count);
         if (IsProjection)
         {
             description.Count("Skip", Skip, _hasSkip);
@@ -534,32 +468,13 @@ public class Specification<T> : ISpecification<T>
         description.Flag("AsNoTrackingWithIdentityResolution", AsNoTrackingWithIdentityResolution);
         description.Flag("AsSplitQuery", AsSplitQuery);
         description.Flag("IgnoreQueryFilters", IgnoreQueryFilters);
-        description.Count("IgnoreQueryFilters", _queryMetadata is QueryMetadata metadata ? metadata.IgnoredQueryFilters.Count : 0);
+        description.Count("IgnoreQueryFilters", OneOrManyIgnoredQueryFilters.Count);
         description.Flag("IgnoreAutoIncludes", IgnoreAutoIncludes);
-        description.Count("TagWith", OneOrManyQueryTags.Count);
-        description.Count("Items", _items?.Count ?? 0);
     }
 
     private void DescribeViaInterface(SpecificationDescription description)
     {
         ISpecification<T> iface = this;
-
-        description.Count("Where", TryGetOwnWhereExpressions(this, out var ownWhere, out var fallbackWhere) ? ownWhere.Count : CountSequence(fallbackWhere));
-        description.Count("Search", TryGetOwnSearchExpressions(this, out var ownSearch, out var fallbackSearch) ? ownSearch.Count : CountSequence(fallbackSearch));
-
-        if (TryGetOwnIncludeExpressions(this, out var ownIncludes, out var fallbackIncludes))
-        {
-            var thenIncludes = CountThenIncludes(ownIncludes);
-            description.Count("Include", ownIncludes.Count - thenIncludes);
-            description.Count("ThenInclude", thenIncludes);
-        }
-        else
-        {
-            DescribeIncludes(description, fallbackIncludes);
-        }
-
-        description.Count("IncludeString", TryGetOwnIncludeStrings(this, out var ownIncludeStrings, out var fallbackIncludeStrings) ? ownIncludeStrings.Count : CountSequence(fallbackIncludeStrings));
-        description.Count("OrderBy", TryGetOwnOrderExpressions(this, out var ownOrders, out var fallbackOrders) ? ownOrders.Count : CountSequence(fallbackOrders));
 
         var skip = iface.Skip;
         var take = iface.Take;
@@ -576,7 +491,7 @@ public class Specification<T> : ISpecification<T>
             description.Flag("PostProcessingAction(entity)", iface.PostProcessingAction is not null);
             DescribeResultPostProcessing(description);
         }
-        else if (ProjectionTypeCache<T>.GetProjectionDescribeProperties(this) is { } hybridProjection)
+        else if (ProjectionTypeCache<T>.GetProjectionDescribeProperties(GetType()) is { } hybridProjection)
         {
             DescribeCustomProjectionSection(description, this, hybridProjection, skip, take, isDistinct);
         }
@@ -593,10 +508,8 @@ public class Specification<T> : ISpecification<T>
         description.Flag("AsNoTrackingWithIdentityResolution", iface.AsNoTrackingWithIdentityResolution);
         description.Flag("AsSplitQuery", iface.AsSplitQuery);
         description.Flag("IgnoreQueryFilters", iface.IgnoreQueryFilters);
-        description.Count("IgnoreQueryFilters", TryGetOwnIgnoredQueryFilters(this, out var ownIgnoredFilters, out var fallbackIgnoredFilters) ? ownIgnoredFilters.Count : CountSequence(fallbackIgnoredFilters));
+        description.Count("IgnoreQueryFilters", OneOrManyIgnoredQueryFilters.Count);
         description.Flag("IgnoreAutoIncludes", iface.IgnoreAutoIncludes);
-        description.Count("TagWith", TryGetOwnQueryTags(this, out var ownTags, out var fallbackTags) ? ownTags.Count : CountSequence(fallbackTags));
-        description.Count("Items", ReadItemsCountNonAllocating());
     }
 
     internal static string DescribeCustom(ISpecification<T> specification)
@@ -699,48 +612,6 @@ public class Specification<T> : ISpecification<T>
             _ => 0,
         };
 
-    private int ReadItemsCountNonAllocating()
-        => ReadItemsNonAllocating()?.Count ?? 0;
-
-    private Dictionary<string, object>? ReadItemsNonAllocating()
-    {
-        var flags = SpecificationMemberCache.GetOrAdd(GetType());
-        var state = SpecificationMemberCache.ReadState(flags, SpecificationMemberCache.ShiftItems);
-        if (state == SpecificationMemberCache.StateOwn)
-        {
-            return _items;
-        }
-
-        if (state == SpecificationMemberCache.StateReimplemented)
-        {
-            return ((ISpecification<T>)this).Items;
-        }
-
-        var previousTarget = SpecificationProbeState.Target;
-        var previousProperty = SpecificationProbeState.Property;
-        SpecificationProbeState.Target = this;
-        SpecificationProbeState.Property = SpecificationMemberCache.PropItems;
-        Dictionary<string, object>? probed;
-        try
-        {
-            probed = ((ISpecification<T>)this).Items;
-        }
-        finally
-        {
-            SpecificationProbeState.Target = previousTarget;
-            SpecificationProbeState.Property = previousProperty;
-        }
-
-        if (ReferenceEquals(probed, SpecificationMemberCache.ItemsProbeSentinel))
-        {
-            SpecificationMemberCache.SetState(flags, SpecificationMemberCache.ShiftItems, SpecificationMemberCache.StateOwn);
-            return _items;
-        }
-
-        SpecificationMemberCache.SetState(flags, SpecificationMemberCache.ShiftItems, SpecificationMemberCache.StateReimplemented);
-        return probed;
-    }
-
     private static int CountThenIncludes(OneOrMany<IncludeExpressionInfo<T>> includeExpressions)
     {
         if (includeExpressions.IsEmpty)
@@ -786,11 +657,6 @@ public class Specification<T> : ISpecification<T>
     /// <inheritdoc/>
     public Dictionary<string, object> Items => _items ??= [];
 
-    Dictionary<string, object> ISpecification<T>.Items
-        => SpecificationProbeState.IsProbing(this, SpecificationMemberCache.PropItems)
-            ? SpecificationMemberCache.ItemsProbeSentinel
-            : Items;
-
     /// <summary>
     /// Gets a value indicating whether <see cref="Items"/> contains any entries, without allocating or mutating the backing dictionary.
     /// </summary>
@@ -821,42 +687,17 @@ public class Specification<T> : ISpecification<T>
     /// <inheritdoc/>
     public IEnumerable<WhereExpressionInfo<T>> WhereExpressions => _whereExpressions.Values;
 
-    IEnumerable<WhereExpressionInfo<T>> ISpecification<T>.WhereExpressions
-        => SpecificationProbeState.IsProbing(this, SpecificationMemberCache.PropWhereExpressions)
-            ? ProbeSentinel<WhereExpressionInfo<T>>.Instance
-            : WhereExpressions;
-
     /// <inheritdoc/>
     public IEnumerable<SearchExpressionInfo<T>> SearchCriterias => _searchExpressions.Values;
-
-    IEnumerable<SearchExpressionInfo<T>> ISpecification<T>.SearchCriterias
-        => SpecificationProbeState.IsProbing(this, SpecificationMemberCache.PropSearchCriterias)
-            ? ProbeSentinel<SearchExpressionInfo<T>>.Instance
-            : SearchCriterias;
 
     /// <inheritdoc/>
     public IEnumerable<OrderExpressionInfo<T>> OrderExpressions => _orderExpressions.Values;
 
-    IEnumerable<OrderExpressionInfo<T>> ISpecification<T>.OrderExpressions
-        => SpecificationProbeState.IsProbing(this, SpecificationMemberCache.PropOrderExpressions)
-            ? ProbeSentinel<OrderExpressionInfo<T>>.Instance
-            : OrderExpressions;
-
     /// <inheritdoc/>
     public IEnumerable<IncludeExpressionInfo<T>> IncludeExpressions => _includeExpressions.Values;
 
-    IEnumerable<IncludeExpressionInfo<T>> ISpecification<T>.IncludeExpressions
-        => SpecificationProbeState.IsProbing(this, SpecificationMemberCache.PropIncludeExpressions)
-            ? ProbeSentinel<IncludeExpressionInfo<T>>.Instance
-            : IncludeExpressions;
-
     /// <inheritdoc/>
     public IEnumerable<string> IncludeStrings => _includeStrings.Values;
-
-    IEnumerable<string> ISpecification<T>.IncludeStrings
-        => SpecificationProbeState.IsProbing(this, SpecificationMemberCache.PropIncludeStrings)
-            ? ProbeSentinel<string>.Instance
-            : IncludeStrings;
 
     /// <inheritdoc/>
     public IEnumerable<string> QueryTags
@@ -864,21 +705,11 @@ public class Specification<T> : ISpecification<T>
             ? metadata.QueryTags.Values
             : OneOrMany<string>.GetValues(ref _queryMetadata);
 
-    IEnumerable<string> ISpecification<T>.QueryTags
-        => SpecificationProbeState.IsProbing(this, SpecificationMemberCache.PropQueryTags)
-            ? ProbeSentinel<string>.Instance
-            : QueryTags;
-
     /// <inheritdoc/>
     public IEnumerable<string> IgnoredQueryFilters
         => _queryMetadata is QueryMetadata metadata
             ? metadata.IgnoredQueryFilters.Values
             : Enumerable.Empty<string>();
-
-    IEnumerable<string> ISpecification<T>.IgnoredQueryFilters
-        => SpecificationProbeState.IsProbing(this, SpecificationMemberCache.PropIgnoredQueryFilters)
-            ? ProbeSentinel<string>.Instance
-            : IgnoredQueryFilters;
 
     internal OneOrMany<WhereExpressionInfo<T>> OneOrManyWhereExpressions => _whereExpressions;
     internal OneOrMany<SearchExpressionInfo<T>> OneOrManySearchExpressions => _searchExpressions;
@@ -895,350 +726,42 @@ public class Specification<T> : ISpecification<T>
             ? metadata.IgnoredQueryFilters
             : default;
 
-    internal bool UsesOwnOrderExpressions()
-        => IsExactBuiltInType
-            || SpecificationMemberCache.TryResolveOwnCollection<ISpecification<T>, OrderExpressionInfo<T>>(
-                this,
-                this,
-                SpecificationMemberCache.PropOrderExpressions,
-                SpecificationMemberCache.ShiftOrderExpressions,
-                static s => s.OrderExpressions,
-                out _);
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal static bool TryGetOwnWhereExpressions(
-        ISpecification<T> specification,
-        out OneOrMany<WhereExpressionInfo<T>> own,
-        out IEnumerable<WhereExpressionInfo<T>>? fallback)
+    // These signatures are also used by the released EF Core 12.0.0 provider.
+    // Named and inline specifications both own their builder collections.
+    internal static bool TryGetOwnSearchExpressions(ISpecification<T> specification,
+        out OneOrMany<SearchExpressionInfo<T>> own, out IEnumerable<SearchExpressionInfo<T>>? fallback)
     {
-        if (specification.GetType() == typeof(Specification<T>))
-        {
-            own = ((Specification<T>)specification)._whereExpressions;
-            fallback = null;
-            return true;
-        }
-
-        return TryGetOwnWhereExpressionsSlow(specification, out own, out fallback);
+        var builtIn = specification as Specification<T>;
+        own = builtIn?._searchExpressions ?? default;
+        fallback = builtIn is null ? specification.SearchCriterias : null;
+        return builtIn is not null;
     }
 
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private static bool TryGetOwnWhereExpressionsSlow(
-        ISpecification<T> specification,
-        out OneOrMany<WhereExpressionInfo<T>> own,
-        out IEnumerable<WhereExpressionInfo<T>>? fallback)
+    internal static bool TryGetOwnIncludeExpressions(ISpecification<T> specification,
+        out OneOrMany<IncludeExpressionInfo<T>> own, out IEnumerable<IncludeExpressionInfo<T>>? fallback)
     {
-        if (specification is Specification<T> spec)
-        {
-            if (SpecificationMemberCache.IsOwnFast(spec.GetType(), SpecificationMemberCache.ShiftWhereExpressions)
-                || spec.IsExactBuiltInType
-                || SpecificationMemberCache.TryResolveOwnCollection<ISpecification<T>, WhereExpressionInfo<T>>(
-                    specification,
-                    spec,
-                    SpecificationMemberCache.PropWhereExpressions,
-                    SpecificationMemberCache.ShiftWhereExpressions,
-                    static s => s.WhereExpressions,
-                    out fallback))
-            {
-                own = spec._whereExpressions;
-                fallback = null;
-                return true;
-            }
-
-            own = default;
-            return false;
-        }
-
-        own = default;
-        fallback = specification.WhereExpressions;
-        return false;
+        var builtIn = specification as Specification<T>;
+        own = builtIn?._includeExpressions ?? default;
+        fallback = builtIn is null ? specification.IncludeExpressions : null;
+        return builtIn is not null;
     }
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal static bool TryGetOwnSearchExpressions(
-        ISpecification<T> specification,
-        out OneOrMany<SearchExpressionInfo<T>> own,
-        out IEnumerable<SearchExpressionInfo<T>>? fallback)
+    internal static bool TryGetOwnIncludeStrings(ISpecification<T> specification,
+        out OneOrMany<string> own, out IEnumerable<string>? fallback)
     {
-        if (specification.GetType() == typeof(Specification<T>))
-        {
-            own = ((Specification<T>)specification)._searchExpressions;
-            fallback = null;
-            return true;
-        }
-
-        return TryGetOwnSearchExpressionsSlow(specification, out own, out fallback);
+        var builtIn = specification as Specification<T>;
+        own = builtIn?._includeStrings ?? default;
+        fallback = builtIn is null ? specification.IncludeStrings : null;
+        return builtIn is not null;
     }
 
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private static bool TryGetOwnSearchExpressionsSlow(
-        ISpecification<T> specification,
-        out OneOrMany<SearchExpressionInfo<T>> own,
-        out IEnumerable<SearchExpressionInfo<T>>? fallback)
+    internal static bool TryGetOwnQueryTags(ISpecification<T> specification,
+        out OneOrMany<string> own, out IEnumerable<string>? fallback)
     {
-        if (specification is Specification<T> spec)
-        {
-            if (SpecificationMemberCache.IsOwnFast(spec.GetType(), SpecificationMemberCache.ShiftSearchCriterias)
-                || spec.IsExactBuiltInType
-                || SpecificationMemberCache.TryResolveOwnCollection<ISpecification<T>, SearchExpressionInfo<T>>(
-                    specification,
-                    spec,
-                    SpecificationMemberCache.PropSearchCriterias,
-                    SpecificationMemberCache.ShiftSearchCriterias,
-                    static s => s.SearchCriterias,
-                    out fallback))
-            {
-                own = spec._searchExpressions;
-                fallback = null;
-                return true;
-            }
-
-            own = default;
-            return false;
-        }
-
-        own = default;
-        fallback = specification.SearchCriterias;
-        return false;
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal static bool TryGetOwnOrderExpressions(
-        ISpecification<T> specification,
-        out OneOrMany<OrderExpressionInfo<T>> own,
-        out IEnumerable<OrderExpressionInfo<T>>? fallback)
-    {
-        if (specification.GetType() == typeof(Specification<T>))
-        {
-            own = ((Specification<T>)specification)._orderExpressions;
-            fallback = null;
-            return true;
-        }
-
-        return TryGetOwnOrderExpressionsSlow(specification, out own, out fallback);
-    }
-
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private static bool TryGetOwnOrderExpressionsSlow(
-        ISpecification<T> specification,
-        out OneOrMany<OrderExpressionInfo<T>> own,
-        out IEnumerable<OrderExpressionInfo<T>>? fallback)
-    {
-        if (specification is Specification<T> spec)
-        {
-            if (SpecificationMemberCache.IsOwnFast(spec.GetType(), SpecificationMemberCache.ShiftOrderExpressions)
-                || spec.IsExactBuiltInType
-                || SpecificationMemberCache.TryResolveOwnCollection<ISpecification<T>, OrderExpressionInfo<T>>(
-                    specification,
-                    spec,
-                    SpecificationMemberCache.PropOrderExpressions,
-                    SpecificationMemberCache.ShiftOrderExpressions,
-                    static s => s.OrderExpressions,
-                    out fallback))
-            {
-                own = spec._orderExpressions;
-                fallback = null;
-                return true;
-            }
-
-            own = default;
-            return false;
-        }
-
-        own = default;
-        fallback = specification.OrderExpressions;
-        return false;
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal static bool TryGetOwnIncludeExpressions(
-        ISpecification<T> specification,
-        out OneOrMany<IncludeExpressionInfo<T>> own,
-        out IEnumerable<IncludeExpressionInfo<T>>? fallback)
-    {
-        if (specification.GetType() == typeof(Specification<T>))
-        {
-            own = ((Specification<T>)specification)._includeExpressions;
-            fallback = null;
-            return true;
-        }
-
-        return TryGetOwnIncludeExpressionsSlow(specification, out own, out fallback);
-    }
-
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private static bool TryGetOwnIncludeExpressionsSlow(
-        ISpecification<T> specification,
-        out OneOrMany<IncludeExpressionInfo<T>> own,
-        out IEnumerable<IncludeExpressionInfo<T>>? fallback)
-    {
-        if (specification is Specification<T> spec)
-        {
-            if (SpecificationMemberCache.IsOwnFast(spec.GetType(), SpecificationMemberCache.ShiftIncludeExpressions)
-                || spec.IsExactBuiltInType
-                || SpecificationMemberCache.TryResolveOwnCollection<ISpecification<T>, IncludeExpressionInfo<T>>(
-                    specification,
-                    spec,
-                    SpecificationMemberCache.PropIncludeExpressions,
-                    SpecificationMemberCache.ShiftIncludeExpressions,
-                    static s => s.IncludeExpressions,
-                    out fallback))
-            {
-                own = spec._includeExpressions;
-                fallback = null;
-                return true;
-            }
-
-            own = default;
-            return false;
-        }
-
-        own = default;
-        fallback = specification.IncludeExpressions;
-        return false;
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal static bool TryGetOwnIncludeStrings(
-        ISpecification<T> specification,
-        out OneOrMany<string> own,
-        out IEnumerable<string>? fallback)
-    {
-        if (specification.GetType() == typeof(Specification<T>))
-        {
-            own = ((Specification<T>)specification)._includeStrings;
-            fallback = null;
-            return true;
-        }
-
-        return TryGetOwnIncludeStringsSlow(specification, out own, out fallback);
-    }
-
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private static bool TryGetOwnIncludeStringsSlow(
-        ISpecification<T> specification,
-        out OneOrMany<string> own,
-        out IEnumerable<string>? fallback)
-    {
-        if (specification is Specification<T> spec)
-        {
-            if (SpecificationMemberCache.IsOwnFast(spec.GetType(), SpecificationMemberCache.ShiftIncludeStrings)
-                || spec.IsExactBuiltInType
-                || SpecificationMemberCache.TryResolveOwnCollection<ISpecification<T>, string>(
-                    specification,
-                    spec,
-                    SpecificationMemberCache.PropIncludeStrings,
-                    SpecificationMemberCache.ShiftIncludeStrings,
-                    static s => s.IncludeStrings,
-                    out fallback))
-            {
-                own = spec._includeStrings;
-                fallback = null;
-                return true;
-            }
-
-            own = default;
-            return false;
-        }
-
-        own = default;
-        fallback = specification.IncludeStrings;
-        return false;
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal static bool TryGetOwnQueryTags(
-        ISpecification<T> specification,
-        out OneOrMany<string> own,
-        out IEnumerable<string>? fallback)
-    {
-        if (specification.GetType() == typeof(Specification<T>))
-        {
-            own = ((Specification<T>)specification).OneOrManyQueryTags;
-            fallback = null;
-            return true;
-        }
-
-        return TryGetOwnQueryTagsSlow(specification, out own, out fallback);
-    }
-
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private static bool TryGetOwnQueryTagsSlow(
-        ISpecification<T> specification,
-        out OneOrMany<string> own,
-        out IEnumerable<string>? fallback)
-    {
-        if (specification is Specification<T> spec)
-        {
-            if (SpecificationMemberCache.IsOwnFast(spec.GetType(), SpecificationMemberCache.ShiftQueryTags)
-                || spec.IsExactBuiltInType
-                || SpecificationMemberCache.TryResolveOwnCollection<ISpecification<T>, string>(
-                    specification,
-                    spec,
-                    SpecificationMemberCache.PropQueryTags,
-                    SpecificationMemberCache.ShiftQueryTags,
-                    static s => s.QueryTags,
-                    out fallback))
-            {
-                own = spec.OneOrManyQueryTags;
-                fallback = null;
-                return true;
-            }
-
-            own = default;
-            return false;
-        }
-
-        own = default;
-        fallback = specification.QueryTags;
-        return false;
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal static bool TryGetOwnIgnoredQueryFilters(
-        ISpecification<T> specification,
-        out OneOrMany<string> own,
-        out IEnumerable<string>? fallback)
-    {
-        if (specification.GetType() == typeof(Specification<T>))
-        {
-            own = ((Specification<T>)specification).OneOrManyIgnoredQueryFilters;
-            fallback = null;
-            return true;
-        }
-
-        return TryGetOwnIgnoredQueryFiltersSlow(specification, out own, out fallback);
-    }
-
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private static bool TryGetOwnIgnoredQueryFiltersSlow(
-        ISpecification<T> specification,
-        out OneOrMany<string> own,
-        out IEnumerable<string>? fallback)
-    {
-        if (specification is Specification<T> spec)
-        {
-            if (SpecificationMemberCache.IsOwnFast(spec.GetType(), SpecificationMemberCache.ShiftIgnoredQueryFilters)
-                || spec.IsExactBuiltInType
-                || SpecificationMemberCache.TryResolveOwnCollection<ISpecification<T>, string>(
-                    specification,
-                    spec,
-                    SpecificationMemberCache.PropIgnoredQueryFilters,
-                    SpecificationMemberCache.ShiftIgnoredQueryFilters,
-                    static s => s.IgnoredQueryFilters,
-                    out fallback))
-            {
-                own = spec.OneOrManyIgnoredQueryFilters;
-                fallback = null;
-                return true;
-            }
-
-            own = default;
-            return false;
-        }
-
-        own = default;
-        fallback = specification.IgnoredQueryFilters;
-        return false;
+        var builtIn = specification as Specification<T>;
+        own = builtIn?.OneOrManyQueryTags ?? default;
+        fallback = builtIn is null ? specification.QueryTags : null;
+        return builtIn is not null;
     }
 
     internal void Add(WhereExpressionInfo<T> whereExpression) => _whereExpressions.Add(whereExpression);
@@ -1329,148 +852,35 @@ public class Specification<T> : ISpecification<T>
             target.AsTracking = source.AsTracking;
             target.AsNoTrackingWithIdentityResolution = source.AsNoTrackingWithIdentityResolution;
             target.IsDistinct = source.IsDistinct;
-            target._whereExpressions = source._whereExpressions.Clone();
-            target._searchExpressions = source._searchExpressions.Clone();
-            target._orderExpressions = source._orderExpressions.Clone();
-            target._includeExpressions = source._includeExpressions.Clone();
-            target._includeStrings = source._includeStrings.Clone();
-            target._queryMetadata = CloneQueryMetadata(source._queryMetadata);
-            if (source._items is not null)
-            {
-                target._items = new Dictionary<string, object>(source._items, source._items.Comparer);
-            }
-            return;
-        }
-
-        ISpecification<T> sourceInterface = source;
-        target.PostProcessingAction = sourceInterface.PostProcessingAction;
-        var take = sourceInterface.Take;
-        var skip = sourceInterface.Skip;
-        target._hasTake = take >= 0;
-        target._hasSkip = skip >= 0;
-        target.Take = take;
-        target.Skip = skip;
-        target.IgnoreAutoIncludes = sourceInterface.IgnoreAutoIncludes;
-        target.IgnoreQueryFilters = sourceInterface.IgnoreQueryFilters;
-        target.AsSplitQuery = sourceInterface.AsSplitQuery;
-        target.AsNoTracking = sourceInterface.AsNoTracking;
-        target.AsTracking = sourceInterface.AsTracking;
-        target.AsNoTrackingWithIdentityResolution = sourceInterface.AsNoTrackingWithIdentityResolution;
-        target.IsDistinct = sourceInterface.IsDistinct;
-
-        if (TryGetOwnWhereExpressions(source, out var ownWhere, out var fallbackWhere))
-        {
-            target._whereExpressions = ownWhere.Clone();
-        }
-        else if (fallbackWhere is not null)
-        {
-            foreach (var item in fallbackWhere)
-            {
-                target._whereExpressions.Add(item);
-            }
-        }
-
-        if (TryGetOwnSearchExpressions(source, out var ownSearch, out var fallbackSearch))
-        {
-            target._searchExpressions = ownSearch.Clone();
-        }
-        else if (fallbackSearch is not null)
-        {
-            foreach (var item in fallbackSearch)
-            {
-                target.Add(item);
-            }
-        }
-
-        if (TryGetOwnOrderExpressions(source, out var ownOrders, out var fallbackOrders))
-        {
-            target._orderExpressions = ownOrders.Clone();
-        }
-        else if (fallbackOrders is not null)
-        {
-            foreach (var item in fallbackOrders)
-            {
-                target._orderExpressions.Add(item);
-            }
-        }
-
-        if (TryGetOwnIncludeExpressions(source, out var ownIncludes, out var fallbackIncludes))
-        {
-            target._includeExpressions = ownIncludes.Clone();
-        }
-        else if (fallbackIncludes is not null)
-        {
-            foreach (var item in fallbackIncludes)
-            {
-                target._includeExpressions.Add(item);
-            }
-        }
-
-        if (TryGetOwnIncludeStrings(source, out var ownIncludeStrings, out var fallbackIncludeStrings))
-        {
-            target._includeStrings = ownIncludeStrings.Clone();
-        }
-        else if (fallbackIncludeStrings is not null)
-        {
-            foreach (var item in fallbackIncludeStrings)
-            {
-                target._includeStrings.Add(item);
-            }
-        }
-
-        var ownTagsOk = TryGetOwnQueryTags(source, out var ownTags, out var fallbackTags);
-        var ownIgnoredOk = TryGetOwnIgnoredQueryFilters(source, out var ownIgnored, out var fallbackIgnored);
-        if (ownTagsOk && ownIgnoredOk)
-        {
-            target._queryMetadata = CloneQueryMetadata(source._queryMetadata);
         }
         else
         {
-            if (ownTagsOk)
-            {
-                if (!ownTags.IsEmpty)
-                {
-                    target._queryMetadata = ownTags.Clone().RawValue;
-                }
-            }
-            else if (fallbackTags is not null)
-            {
-                foreach (var tag in fallbackTags)
-                {
-                    target.AddQueryTag(tag);
-                }
-            }
-
-            if (ownIgnoredOk)
-            {
-                if (!ownIgnored.IsEmpty)
-                {
-                    if (ownIgnored.HasSingleItem)
-                    {
-                        target.AddIgnoredQueryFilter(ownIgnored.Single);
-                    }
-                    else
-                    {
-                        foreach (var filter in ownIgnored.List)
-                        {
-                            target.AddIgnoredQueryFilter(filter);
-                        }
-                    }
-                }
-            }
-            else if (fallbackIgnored is not null)
-            {
-                foreach (var filter in fallbackIgnored)
-                {
-                    target.AddIgnoredQueryFilter(filter);
-                }
-            }
+            ISpecification<T> sourceInterface = source;
+            target.PostProcessingAction = sourceInterface.PostProcessingAction;
+            var take = sourceInterface.Take;
+            var skip = sourceInterface.Skip;
+            target._hasTake = take >= 0;
+            target._hasSkip = skip >= 0;
+            target.Take = take;
+            target.Skip = skip;
+            target.IgnoreAutoIncludes = sourceInterface.IgnoreAutoIncludes;
+            target.IgnoreQueryFilters = sourceInterface.IgnoreQueryFilters;
+            target.AsSplitQuery = sourceInterface.AsSplitQuery;
+            target.AsNoTracking = sourceInterface.AsNoTracking;
+            target.AsTracking = sourceInterface.AsTracking;
+            target.AsNoTrackingWithIdentityResolution = sourceInterface.AsNoTrackingWithIdentityResolution;
+            target.IsDistinct = sourceInterface.IsDistinct;
         }
 
-        var sourceItems = source.ReadItemsNonAllocating();
-        if (sourceItems is not null)
+        target._whereExpressions = source._whereExpressions.Clone();
+        target._searchExpressions = source._searchExpressions.Clone();
+        target._orderExpressions = source._orderExpressions.Clone();
+        target._includeExpressions = source._includeExpressions.Clone();
+        target._includeStrings = source._includeStrings.Clone();
+        target._queryMetadata = CloneQueryMetadata(source._queryMetadata);
+        if (source._items is not null)
         {
-            target._items = new Dictionary<string, object>(sourceItems, sourceItems.Comparer);
+            target._items = new Dictionary<string, object>(source._items, source._items.Comparer);
         }
     }
 
@@ -1490,160 +900,5 @@ public class Specification<T> : ISpecification<T>
     {
         public OneOrMany<string> QueryTags;
         public OneOrMany<string> IgnoredQueryFilters;
-    }
-}
-
-internal static class SpecificationProbeState
-{
-    [ThreadStatic]
-    internal static object? Target;
-
-    [ThreadStatic]
-    internal static byte Property;
-
-    internal static bool IsProbing(object target, byte property)
-        => Property == property && ReferenceEquals(Target, target);
-}
-
-internal sealed class ProbeSentinel<TElement> : IEnumerable<TElement>
-{
-    internal static readonly ProbeSentinel<TElement> Instance = new();
-
-    private ProbeSentinel() { }
-
-    public IEnumerator<TElement> GetEnumerator() => throw new UnreachableException();
-
-    IEnumerator IEnumerable.GetEnumerator() => throw new UnreachableException();
-}
-
-// Per-derived-Type lazy tri-state bitmask cache for Specification<T> / Specification<T, TResult> collection
-// properties and Items. Each 2-bit slot transitions monotonically from Unknown (0) to Own (1) or Reimplemented (2)
-// via Interlocked.Or, probed lazily on first access through explicit interface getters without reflection.
-internal static class SpecificationMemberCache
-{
-    internal const byte PropWhereExpressions = 1;
-    internal const byte PropSearchCriterias = 2;
-    internal const byte PropOrderExpressions = 3;
-    internal const byte PropIncludeExpressions = 4;
-    internal const byte PropIncludeStrings = 5;
-    internal const byte PropQueryTags = 6;
-    internal const byte PropIgnoredQueryFilters = 7;
-    internal const byte PropResultOrderExpressions = 8;
-    internal const byte PropItems = 9;
-
-    internal const int ShiftWhereExpressions = 0;
-    internal const int ShiftSearchCriterias = 2;
-    internal const int ShiftOrderExpressions = 4;
-    internal const int ShiftIncludeExpressions = 6;
-    internal const int ShiftIncludeStrings = 8;
-    internal const int ShiftQueryTags = 10;
-    internal const int ShiftIgnoredQueryFilters = 12;
-    internal const int ShiftResultOrderExpressions = 14;
-    internal const int ShiftItems = 16;
-
-    internal const int StateUnknown = 0;
-    internal const int StateOwn = 1;
-    internal const int StateReimplemented = 2;
-    private const int StateMask = 0b11;
-
-    internal static readonly Dictionary<string, object> ItemsProbeSentinel = new();
-
-    internal sealed class TypeFlags(Type type)
-    {
-        internal readonly Type Type = type;
-        internal int MemberMask;
-        // Lazily populated with ProjectionTypeCache<T>.Entry for this Specification<T> subclass's unique base T.
-        internal object? ProjectionEntry;
-    }
-
-    private static readonly ConcurrentDictionary<Type, TypeFlags> Cache = new();
-
-    [ThreadStatic]
-    private static TypeFlags? _lastTypeFlags;
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal static bool IsOwnFast(Type specType, int shift)
-    {
-        var last = _lastTypeFlags;
-        return last is not null
-            && ReferenceEquals(last.Type, specType)
-            && ((Volatile.Read(ref last.MemberMask) >> shift) & StateMask) == StateOwn;
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal static TypeFlags GetOrAdd(Type specType)
-    {
-        var last = _lastTypeFlags;
-        if (last is not null && ReferenceEquals(last.Type, specType))
-        {
-            return last;
-        }
-
-        return GetOrAddSlow(specType);
-    }
-
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private static TypeFlags GetOrAddSlow(Type specType)
-    {
-        var entry = Cache.TryGetValue(specType, out var existing)
-            ? existing
-            : Cache.GetOrAdd(specType, static type => new TypeFlags(type));
-        _lastTypeFlags = entry;
-        return entry;
-    }
-
-    internal static int ReadState(TypeFlags flags, int shift)
-        => (Volatile.Read(ref flags.MemberMask) >> shift) & StateMask;
-
-    internal static void SetState(TypeFlags flags, int shift, int state)
-        => Interlocked.Or(ref flags.MemberMask, state << shift);
-
-    internal static bool TryResolveOwnCollection<TSpec, TItem>(
-        TSpec specification,
-        object concrete,
-        byte propertyId,
-        int shift,
-        Func<TSpec, IEnumerable<TItem>> interfaceGetter,
-        out IEnumerable<TItem>? fallback)
-    {
-        var flags = GetOrAdd(concrete.GetType());
-        var state = ReadState(flags, shift);
-        if (state == StateOwn)
-        {
-            fallback = null;
-            return true;
-        }
-
-        if (state == StateReimplemented)
-        {
-            fallback = interfaceGetter(specification);
-            return false;
-        }
-
-        var previousTarget = SpecificationProbeState.Target;
-        var previousProperty = SpecificationProbeState.Property;
-        SpecificationProbeState.Target = concrete;
-        SpecificationProbeState.Property = propertyId;
-        IEnumerable<TItem> probed;
-        try
-        {
-            probed = interfaceGetter(specification);
-        }
-        finally
-        {
-            SpecificationProbeState.Target = previousTarget;
-            SpecificationProbeState.Property = previousProperty;
-        }
-
-        if (ReferenceEquals(probed, ProbeSentinel<TItem>.Instance))
-        {
-            SetState(flags, shift, StateOwn);
-            fallback = null;
-            return true;
-        }
-
-        SetState(flags, shift, StateReimplemented);
-        fallback = probed;
-        return false;
     }
 }

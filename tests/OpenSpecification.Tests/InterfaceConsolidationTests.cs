@@ -164,15 +164,15 @@ public class InterfaceConsolidationTests
     }
 
     [Fact]
-    public void SubclassReimplementingTheInterfaceMembers_IsEvaluatedFromTheInterface()
+    public void BuiltInOrderingUsesTheBuilderEvenWhenTheInterfaceIsReimplemented()
     {
         string[] names = ["Z", "A", "A"];
         ISpecification<string, string> ordered = new ReimplementedOrdering();
         ISpecification<string, string> grouped = new ReimplementedGrouped();
         ISpecification<string> distinct = new ReimplementedDistinct();
 
-        InMemorySpecificationEvaluator.Default.Evaluate(names, ordered).Should().Equal("A", "A", "Z");
-        ordered.EvaluatePaged(names, new PagingFilter { Page = 1, PageSize = 2 }).Items.Should().Equal("A", "A");
+        InMemorySpecificationEvaluator.Default.Evaluate(names, ordered).Should().Equal("Z", "A", "A");
+        ordered.EvaluatePaged(names, new PagingFilter { Page = 1, PageSize = 2 }).Items.Should().Equal("Z", "A");
         InMemorySpecificationEvaluator.Default.Evaluate(names, distinct).Should().Equal("Z", "A");
         FluentActions.Invoking(() => InMemorySpecificationEvaluator.Default.Evaluate(names, grouped).ToList())
             .Should().Throw<NotSupportedException>().WithMessage("*ReimplementedGrouped*IsGrouped = true*");
@@ -204,7 +204,7 @@ public class InterfaceConsolidationTests
 
     private sealed class ReimplementedOrdering : Specification<string, string>, ISpecification<string, string>
     {
-        public ReimplementedOrdering() => Query.Select(x => x);
+        public ReimplementedOrdering() => Query.Select(x => x).OrderByDescending(x => x);
 
         IEnumerable<OrderExpressionInfo<string>> ISpecification<string, string>.ResultOrderExpressions
             => [OrderExpressionInfo<string>.Create(x => x, OrderTypeEnum.OrderBy)];

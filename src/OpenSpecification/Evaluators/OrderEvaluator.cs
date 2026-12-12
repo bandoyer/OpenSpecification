@@ -18,8 +18,9 @@ public class OrderEvaluator : IEvaluator, IInMemoryEvaluator
     /// <inheritdoc/>
     public IQueryable<T> GetQuery<T>(IQueryable<T> query, ISpecification<T> specification) where T : class
     {
-        if (Specification<T>.TryGetOwnOrderExpressions(specification, out var ownOrders, out var fallbackOrders))
+        if (specification is Specification<T> builtIn)
         {
+            var ownOrders = builtIn.OneOrManyOrderExpressions;
             if (ownOrders.IsEmpty) return query;
             if (ownOrders.SingleOrDefault is { } orderExpression)
             {
@@ -39,6 +40,7 @@ public class OrderEvaluator : IEvaluator, IInMemoryEvaluator
             return ApplyOrderList(query, ownOrders.List, specification);
         }
 
+        var fallbackOrders = specification.OrderExpressions;
         if (fallbackOrders is null) return query;
 
         IOrderedQueryable<T>? orderedQuery = null;
@@ -54,8 +56,9 @@ public class OrderEvaluator : IEvaluator, IInMemoryEvaluator
     /// <inheritdoc/>
     public IEnumerable<T> Evaluate<T>(IEnumerable<T> query, ISpecification<T> specification)
     {
-        if (Specification<T>.TryGetOwnOrderExpressions(specification, out var ownOrders, out var fallbackOrders))
+        if (specification is Specification<T> builtIn)
         {
+            var ownOrders = builtIn.OneOrManyOrderExpressions;
             if (ownOrders.IsEmpty) return query;
             if (ownOrders.SingleOrDefault is { } orderExpression)
             {
@@ -75,6 +78,7 @@ public class OrderEvaluator : IEvaluator, IInMemoryEvaluator
             return ApplyOrderList(query, ownOrders.List, specification);
         }
 
+        var fallbackOrders = specification.OrderExpressions;
         if (fallbackOrders is null) return query;
 
         IOrderedEnumerable<T>? orderedQuery = null;

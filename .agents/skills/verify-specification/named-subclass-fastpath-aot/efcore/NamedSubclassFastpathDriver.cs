@@ -2,16 +2,7 @@
 // 1. Named Specification<T> and Specification<T, TResult> subclasses: exact SQL, hydration, Describe(),
 //    HasItems == false, IgnoreQueryFiltersEvaluator, and zero T[1] OneOrMany<T>.GetValues allocations
 //    across all 8 collection properties on first evaluation and Describe().
-// 2. Lazy per-property sentinel probing: unrequested getters (OrderExpressions, IncludeExpressions,
-//    IncludeStrings) are never invoked during CriteriaOnly (CountAsync / AnyAsync).
-// 3. Explicit and implicit (: ISpecification<T> + new) re-implementations: partial re-impls, conditional
-//    base.* delegation, [] clear-to-empty, null! collections, throwing first-probe recovery (ThreadStatic
-//    restoration + Unknown bitmask preservation), single-pass ordering ownership, Query.ApplyCriteria,
-//    HasOwnOrdering paging checks, invalid whitespace IgnoredQueryFilters validation, and Items re-impls.
-// 4. Hybrid, cross-entity, and double-projection PostProcessingGuard, BulkSpecificationGuard (0 SQL /
-//    0 deletions), DistinctEvaluator, and Describe() fidelity.
-// 5. Concurrent multi-threaded first-use probing on fresh derived types across distinct properties.
-using System.Collections;
+// 2. Direct custom filter validation, projection guards and distinct semantics.
 using System.Data.Common;
 using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
@@ -46,10 +37,8 @@ try
 {
     await SeedAsync();
     await VerifyNamedSubclassParityAndZeroAllocAsync();
-    await VerifyLazyProbingAsync();
-    await VerifyReimplementationsAndFailurePathsAsync();
+    await VerifyCustomFilterValidationAsync();
     await VerifyGuardsDistinctAndHybridsAsync();
-    await VerifyConcurrentFirstUseProbingAsync();
 }
 finally
 {
@@ -257,129 +246,11 @@ long MeasureMedianFirstVsSecondDelta<TSpec>(Func<TSpec> factory, Action<TSpec> a
     return deltas[samples / 2];
 }
 
-async Task VerifyLazyProbingAsync()
+async Task VerifyCustomFilterValidationAsync()
 {
     await using var db = new FastpathDbContext(options);
     var repo = new FastpathRepository<Parent>(db);
-
-    var lazyEntity = new LazyThrowingUnusedGettersSpec();
-    var count = await repo.CountAsync(lazyEntity);
-    var any = await repo.AnyAsync(lazyEntity);
-    Check("lazy-probe-criteria-only-never-invokes-unused-getters",
-        count == 2 && any && lazyEntity.UnusedGetterCalls == 0,
-        $"count={count}, any={any}, unusedCalls={lazyEntity.UnusedGetterCalls}");
-
-    var lazyProj = new LazyThrowingProjectedSpec();
-    var projCount = await repo.CountAsync((ISpecification<Parent>)lazyProj);
-    Check("lazy-probe-upcast-projection-criteria-only-never-invokes-unused-getters",
-        projCount == 2 && lazyProj.UnusedGetterCalls == 0,
-        $"count={projCount}, unusedCalls={lazyProj.UnusedGetterCalls}");
-}
-
-async Task VerifyReimplementationsAndFailurePathsAsync()
-{
-    await using var db = new FastpathDbContext(options);
-    var repo = new FastpathRepository<Parent>(db);
-    var allRows = await db.Parents.IgnoreQueryFilters().AsNoTracking().OrderBy(p => p.Code).ToListAsync();
-
-    // 3a. Partial explicit re-implementation: OrderExpressions re-implemented, Where stays on own fast path
-    _ = new PartialReimplOrderOnlySpec().Describe();
-    var partial = new PartialReimplOrderOnlySpec();
-    var efPartial = (await repo.ListAsync(partial)).Select(p => p.Code).ToArray();
-    var memPartial = InMemorySpecificationEvaluator.Default.Evaluate(allRows.Where(p => !p.IsDeleted && p.TenantId == 1), partial).Select(p => p.Code).ToArray();
-    var partialWhereAllocDelta = MeasureMedianFirstVsSecondDelta(() => new PartialReimplOrderOnlySpec(), s => _ = WhereEvaluator.Instance.GetQuery(db.Parents, s));
-    Check("partial-reimpl-order-honored-and-where-zero-alloc",
-        efPartial.SequenceEqual([2, 1]) && memPartial.SequenceEqual([2, 1]) && partialWhereAllocDelta == 0,
-        $"ef=[{string.Join(",", efPartial)}], mem=[{string.Join(",", memPartial)}], whereDelta={partialWhereAllocDelta}");
-
-    // 3b. Implicit (: ISpecification<T> + public new) re-implementation
-    var implicitSpec = new ImplicitNewWhereSpec();
-    var efImplicit = (await repo.ListAsync(implicitSpec)).Select(p => p.Code).ToArray();
-    var memImplicit = InMemorySpecificationEvaluator.Default.Evaluate(allRows, implicitSpec).Select(p => p.Code).ToArray();
-    var validImplicit = implicitSpec.IsSatisfiedBy(allRows[1]) && !implicitSpec.IsSatisfiedBy(allRows[0]);
-    Check("implicit-new-reimpl-honored",
-        efImplicit.SequenceEqual([2]) && memImplicit.SequenceEqual([2]) && validImplicit && implicitSpec.Describe() == "ImplicitNewWhereSpec: Where(1)",
-        $"ef=[{string.Join(",", efImplicit)}], mem=[{string.Join(",", memImplicit)}], valid={validImplicit}, desc={implicitSpec.Describe()}");
-
-    // 3c. Conditional base.* delegation must NEVER falsely cache Own
-    var condBase = new ConditionalBaseWhereSpec { UseOverride = false };
-    var firstCondEf = (await repo.ListAsync(condBase)).Select(p => p.Code).ToArray();
-    condBase.UseOverride = true;
-    var secondCondEf = (await repo.ListAsync(condBase)).Select(p => p.Code).ToArray();
-    var secondCondMem = InMemorySpecificationEvaluator.Default.Evaluate(allRows, condBase).Select(p => p.Code).ToArray();
-    var appliedSpec = Specification.For<Parent>(q => q.ApplyCriteria(condBase));
-    var appliedEf = (await repo.ListAsync(appliedSpec)).Select(p => p.Code).ToArray();
-    Check("conditional-base-delegation-never-caches-own",
-        firstCondEf.SequenceEqual([1])
-        && secondCondEf.SequenceEqual([2])
-        && secondCondMem.SequenceEqual([2])
-        && appliedEf.SequenceEqual([2])
-        && condBase.IsSatisfiedBy(allRows[1])
-        && !condBase.IsSatisfiedBy(allRows[0]),
-        $"first=[{string.Join(",", firstCondEf)}], second=[{string.Join(",", secondCondEf)}], applied=[{string.Join(",", appliedEf)}]");
-
-    // 3d. Clear-to-empty [] and null! explicit re-implementations never falsely cache Own
-    var clearEmpty = new ReimplClearEmptyWhereSpec();
-    var clearEf = (await repo.ListAsync(clearEmpty)).Select(p => p.Code).ToArray();
-    var clearDesc = clearEmpty.Describe();
-    var nullCollections = new ReimplNullCollectionsSpec();
-    var nullDesc = nullCollections.Describe();
-    Check("clear-empty-and-null-reimpl-never-cache-own",
-        clearEf.SequenceEqual([1, 2]) && clearDesc == "ReimplClearEmptyWhereSpec: (empty)" && nullDesc == "ReimplNullCollectionsSpec: (empty)",
-        $"clearEf=[{string.Join(",", clearEf)}], clearDesc={clearDesc}, nullDesc={nullDesc}");
-
-    // 3e. Throwing explicit getter on first probe restores ThreadStatic state and leaves bitmask Unknown
-    var threwFirst = false;
-    var threwSecond = false;
-    try
-    {
-        _ = SpecificationEvaluator.Default.GetQuery(db.Parents, new ThrowingFirstProbeSpec());
-    }
-    catch (InvalidOperationException ex) when (ex.Message == "probe-boom")
-    {
-        threwFirst = true;
-    }
-
-    // Ordinary named subclass immediately after failed probe must work cleanly (probe state restored).
-    var afterThrowCodes = (await repo.ListAsync(new ActiveParentsNamedSpec())).Select(p => p.Code).ToArray();
-    try
-    {
-        _ = SpecificationEvaluator.Default.GetQuery(db.Parents, new ThrowingFirstProbeSpec());
-    }
-    catch (InvalidOperationException ex) when (ex.Message == "probe-boom")
-    {
-        threwSecond = true;
-    }
-    Check("throwing-first-probe-restores-state-and-keeps-unknown",
-        threwFirst && threwSecond && afterThrowCodes.SequenceEqual([1, 2]),
-        $"threwFirst={threwFirst}, threwSecond={threwSecond}, after=[{string.Join(",", afterThrowCodes)}]");
-
-    // 3f. Single-pass OrderExpressions & ResultOrderExpressions enumerated at most once (including HasOwnOrdering paging)
-    var filter = new PagingFilter { Page = 1, PageSize = 2 };
-    var singlePassEntity = new SinglePassReimplOrderSpec();
-    var spEntityPage = await repo.PagedListAsync(singlePassEntity, filter);
-    var singlePassResult = new SinglePassReimplResultOrderSpec();
-    var spResultPage = await repo.PagedListAsync(singlePassResult, filter);
-    var singlePassResultMem = new SinglePassReimplResultOrderSpec();
-    var spMemPage = InMemorySpecificationEvaluator.Default.EvaluatePaged(allRows.Where(p => !p.IsDeleted && p.TenantId == 1), singlePassResultMem, filter);
-    Check("single-pass-reimpl-ordering-enumerated-once",
-        spEntityPage.Items.SequenceEqual(["beta", "alpha"]) && singlePassEntity.OrderEnumerations == 1
-        && spResultPage.Items.SequenceEqual(["beta", "alpha"]) && singlePassResult.ResultOrderEnumerations == 1
-        && spMemPage.Items.SequenceEqual(["beta", "alpha"]) && singlePassResultMem.ResultOrderEnumerations == 1,
-        $"entityEnums={singlePassEntity.OrderEnumerations}, efResultEnums={singlePassResult.ResultOrderEnumerations}, memResultEnums={singlePassResultMem.ResultOrderEnumerations}");
-
-    // 3g. Invalid whitespace IgnoredQueryFilters on explicitly re-implemented and custom specs throws ArgumentException("specification") with 0 SQL
     sqlInterceptor.Reset();
-    var reimplBadFilterOk = false;
-    try
-    {
-        _ = await repo.ListAsync(new ReimplInvalidIgnoredFilterSpec());
-    }
-    catch (ArgumentException ex) when (ex.ParamName == "specification")
-    {
-        reimplBadFilterOk = true;
-    }
-
     var customBadFilterOk = false;
     try
     {
@@ -390,18 +261,8 @@ async Task VerifyReimplementationsAndFailurePathsAsync()
         customBadFilterOk = true;
     }
     Check("invalid-whitespace-ignored-query-filters-throws-zero-sql",
-        reimplBadFilterOk && customBadFilterOk && sqlInterceptor.Commands.Count == 0,
-        $"reimpl={reimplBadFilterOk}, custom={customBadFilterOk}, sql={sqlInterceptor.Commands.Count}");
-
-    // 3h. Explicit ISpecification<T>.Items re-implementations (custom, merging base.Items, null!)
-    var customItems = new ReimplCustomItemsSpec();
-    var mergingItems = new ReimplMergingItemsSpec();
-    var nullItems = new ReimplNullCollectionsSpec();
-    Check("reimpl-items-describe-parity",
-        customItems.Describe() == "ReimplCustomItemsSpec: Items(2)" && !customItems.HasItems
-        && mergingItems.Describe() == "ReimplMergingItemsSpec: Items(1)"
-        && nullItems.Describe() == "ReimplNullCollectionsSpec: (empty)",
-        $"custom={customItems.Describe()}, merging={mergingItems.Describe()}, null={nullItems.Describe()}");
+        customBadFilterOk && sqlInterceptor.Commands.Count == 0,
+        $"custom={customBadFilterOk}, sql={sqlInterceptor.Commands.Count}");
 }
 
 async Task VerifyGuardsDistinctAndHybridsAsync()
@@ -418,8 +279,10 @@ async Task VerifyGuardsDistinctAndHybridsAsync()
 #pragma warning restore OSPEC004
     var hybridPostThrew = await ThrowsAsync<NotSupportedException>(() => repo.CountAsync((ISpecification<Parent>)new HybridProjectionSpec(withPost: true)));
     var doublePostThrew = await ThrowsAsync<NotSupportedException>(() => repo.CountAsync((ISpecification<Parent>)new DoubleProjectionPostSpec()));
+#pragma warning disable OSPEC007 // Exercise the runtime bulk guards with upcast projections.
     var upcastBulkThrew = await ThrowsAsync<NotSupportedException>(() => repo.DeleteRangeAsync((ISpecification<Parent>)new SingleResultOrderNamedSpec()));
     var hybridBulkThrew = await ThrowsAsync<NotSupportedException>(() => repo.ExecuteDeleteAsync((ISpecification<Parent>)new HybridProjectionSpec(withPost: false)));
+#pragma warning restore OSPEC007
     var sqlAfterRejections = sqlInterceptor.Commands.Count;
 
     var crossEntity = new CrossEntityHybridSpec();
@@ -450,36 +313,6 @@ async Task VerifyGuardsDistinctAndHybridsAsync()
     Check("hybrid-describe-parity",
         hybridDesc == "HybridProjectionSpec: Where(1), Select, ResultOrderBy(1), PostProcessingAction(result)",
         $"desc={hybridDesc}");
-}
-
-async Task VerifyConcurrentFirstUseProbingAsync()
-{
-    await using var db = new FastpathDbContext(options);
-    var sampleRows = await db.Parents.AsNoTracking().OrderBy(p => p.Code).ToListAsync();
-
-    const int threads = 16;
-    using var barrier = new Barrier(threads);
-    var tasks = Enumerable.Range(0, threads).Select(i => Task.Run(() =>
-    {
-        barrier.SignalAndWait();
-        var named = new ConcurrentNamedSpec();
-        var evalNamed = InMemorySpecificationEvaluator.Default.Evaluate(sampleRows, named).Select(p => p.Code).ToArray();
-        var descNamed = named.Describe();
-
-        var partial = new ConcurrentPartialReimplSpec();
-        var evalPartial = InMemorySpecificationEvaluator.Default.Evaluate(sampleRows, partial).Select(p => p.Code).ToArray();
-        var descPartial = partial.Describe();
-
-        return evalNamed.SequenceEqual([1, 2])
-            && descNamed == "ConcurrentNamedSpec: Where(1), OrderBy(1), TagWith(1)"
-            && evalPartial.SequenceEqual([2, 1])
-            && descPartial == "ConcurrentPartialReimplSpec: Where(1), OrderBy(1)";
-    })).ToArray();
-
-    var results = await Task.WhenAll(tasks);
-    Check("concurrent-first-use-probing",
-        results.All(r => r),
-        $"passed={results.Count(r => r)}/{threads}");
 }
 
 static async Task<bool> ThrowsAsync<TException>(Func<Task> action) where TException : Exception
@@ -628,171 +461,6 @@ sealed class AllFiltersNamedSpec : Specification<Parent>
     }
 }
 
-sealed class LazyThrowingUnusedGettersSpec : Specification<Parent>, ISpecification<Parent>
-{
-    public int UnusedGetterCalls { get; private set; }
-
-    public LazyThrowingUnusedGettersSpec()
-    {
-        Query.Where(p => p.Code > 0);
-    }
-
-    IEnumerable<OrderExpressionInfo<Parent>> ISpecification<Parent>.OrderExpressions
-    {
-        get { UnusedGetterCalls++; throw new InvalidOperationException("OrderExpressions invoked eagerly"); }
-    }
-
-    IEnumerable<IncludeExpressionInfo<Parent>> ISpecification<Parent>.IncludeExpressions
-    {
-        get { UnusedGetterCalls++; throw new InvalidOperationException("IncludeExpressions invoked eagerly"); }
-    }
-
-    IEnumerable<string> ISpecification<Parent>.IncludeStrings
-    {
-        get { UnusedGetterCalls++; throw new InvalidOperationException("IncludeStrings invoked eagerly"); }
-    }
-}
-
-sealed class LazyThrowingProjectedSpec : Specification<Parent, string>, ISpecification<Parent>
-{
-    public int UnusedGetterCalls { get; private set; }
-
-    public LazyThrowingProjectedSpec()
-    {
-        Query.Where(p => p.Code > 0).Select(p => p.Name);
-    }
-
-    IEnumerable<OrderExpressionInfo<Parent>> ISpecification<Parent>.OrderExpressions
-    {
-        get { UnusedGetterCalls++; throw new InvalidOperationException("OrderExpressions invoked eagerly"); }
-    }
-
-    IEnumerable<IncludeExpressionInfo<Parent>> ISpecification<Parent>.IncludeExpressions
-    {
-        get { UnusedGetterCalls++; throw new InvalidOperationException("IncludeExpressions invoked eagerly"); }
-    }
-
-    IEnumerable<string> ISpecification<Parent>.IncludeStrings
-    {
-        get { UnusedGetterCalls++; throw new InvalidOperationException("IncludeStrings invoked eagerly"); }
-    }
-}
-
-sealed class PartialReimplOrderOnlySpec : Specification<Parent>, ISpecification<Parent>
-{
-    private static readonly OrderExpressionInfo<Parent>[] Desc =
-        [OrderExpressionInfo<Parent>.Create(p => p.Code, OrderTypeEnum.OrderByDescending)];
-
-    public PartialReimplOrderOnlySpec()
-    {
-        Query.Where(p => p.Code > 0).OrderBy(p => p.Code);
-    }
-
-    IEnumerable<OrderExpressionInfo<Parent>> ISpecification<Parent>.OrderExpressions => Desc;
-}
-
-sealed class ImplicitNewWhereSpec : Specification<Parent>, ISpecification<Parent>
-{
-    private static readonly WhereExpressionInfo<Parent>[] Override = [new(p => p.Code == 2)];
-
-    public ImplicitNewWhereSpec()
-    {
-        Query.Where(p => p.Code == 1);
-    }
-
-    public new IEnumerable<WhereExpressionInfo<Parent>> WhereExpressions => Override;
-}
-
-sealed class ConditionalBaseWhereSpec : Specification<Parent>, ISpecification<Parent>
-{
-    private static readonly WhereExpressionInfo<Parent>[] Override = [new(p => p.Code == 2)];
-    public bool UseOverride { get; set; }
-
-    public ConditionalBaseWhereSpec()
-    {
-        Query.Where(p => p.Code == 1);
-    }
-
-    IEnumerable<WhereExpressionInfo<Parent>> ISpecification<Parent>.WhereExpressions
-        => UseOverride ? Override : base.WhereExpressions;
-}
-
-sealed class ReimplClearEmptyWhereSpec : Specification<Parent>, ISpecification<Parent>
-{
-    public ReimplClearEmptyWhereSpec()
-    {
-        Query.Where(p => p.Code == 999);
-    }
-
-    IEnumerable<WhereExpressionInfo<Parent>> ISpecification<Parent>.WhereExpressions => [];
-}
-
-sealed class ReimplNullCollectionsSpec : Specification<Parent>, ISpecification<Parent>
-{
-    public ReimplNullCollectionsSpec()
-    {
-        Query.Where(p => p.Code == 999);
-    }
-
-    IEnumerable<WhereExpressionInfo<Parent>> ISpecification<Parent>.WhereExpressions => null!;
-    IEnumerable<SearchExpressionInfo<Parent>> ISpecification<Parent>.SearchCriterias => null!;
-    IEnumerable<IncludeExpressionInfo<Parent>> ISpecification<Parent>.IncludeExpressions => null!;
-    IEnumerable<string> ISpecification<Parent>.IncludeStrings => null!;
-    IEnumerable<OrderExpressionInfo<Parent>> ISpecification<Parent>.OrderExpressions => null!;
-    IEnumerable<string> ISpecification<Parent>.IgnoredQueryFilters => null!;
-    IEnumerable<string> ISpecification<Parent>.QueryTags => null!;
-    Dictionary<string, object> ISpecification<Parent>.Items => null!;
-}
-
-sealed class ThrowingFirstProbeSpec : Specification<Parent>, ISpecification<Parent>
-{
-    IEnumerable<WhereExpressionInfo<Parent>> ISpecification<Parent>.WhereExpressions
-        => throw new InvalidOperationException("probe-boom");
-}
-
-sealed class StrictSinglePassEnumerable<T>(params T[] items) : IEnumerable<T>
-{
-    public int Enumerations { get; private set; }
-
-    public IEnumerator<T> GetEnumerator()
-    {
-        Enumerations++;
-        if (Enumerations > 1)
-            throw new InvalidOperationException($"Enumerated {Enumerations} times.");
-
-        foreach (var item in items)
-            yield return item;
-    }
-
-    IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
-}
-
-sealed class SinglePassReimplOrderSpec : Specification<Parent, string>, ISpecification<Parent>
-{
-    private readonly StrictSinglePassEnumerable<OrderExpressionInfo<Parent>> _orders =
-        new(OrderExpressionInfo<Parent>.Create(p => p.Code, OrderTypeEnum.OrderByDescending));
-
-    public SinglePassReimplOrderSpec() => Query.Select(p => p.Name);
-    public int OrderEnumerations => _orders.Enumerations;
-    IEnumerable<OrderExpressionInfo<Parent>> ISpecification<Parent>.OrderExpressions => _orders;
-}
-
-sealed class SinglePassReimplResultOrderSpec : Specification<Parent, string>, ISpecification<Parent, string>
-{
-    private readonly StrictSinglePassEnumerable<OrderExpressionInfo<string>> _resultOrders =
-        new(OrderExpressionInfo<string>.Create(n => n, OrderTypeEnum.OrderByDescending));
-
-    public SinglePassReimplResultOrderSpec() => Query.Select(p => p.Name);
-    public int ResultOrderEnumerations => _resultOrders.Enumerations;
-    IEnumerable<OrderExpressionInfo<string>> ISpecification<Parent, string>.ResultOrderExpressions => _resultOrders;
-}
-
-sealed class ReimplInvalidIgnoredFilterSpec : Specification<Parent>, ISpecification<Parent>
-{
-    public ReimplInvalidIgnoredFilterSpec() => Query.IgnoreQueryFilters("SoftDelete");
-    IEnumerable<string> ISpecification<Parent>.IgnoredQueryFilters => ["SoftDelete", "   "];
-}
-
 sealed class CustomInvalidIgnoredFilterSpec : ISpecification<Parent>
 {
     public Dictionary<string, object> Items { get; } = [];
@@ -819,17 +487,6 @@ sealed class CustomInvalidIgnoredFilterSpec : ISpecification<Parent>
     public PagedResult<Parent> EvaluatePaged(IEnumerable<Parent> entities, IPagingFilter filter, PaginationSettings settings) => throw new NotImplementedException();
 }
 
-sealed class ReimplCustomItemsSpec : Specification<Parent>, ISpecification<Parent>
-{
-    private readonly Dictionary<string, object> _items = new() { ["a"] = 1, ["b"] = 2 };
-    Dictionary<string, object> ISpecification<Parent>.Items => _items;
-}
-
-sealed class ReimplMergingItemsSpec : Specification<Parent>, ISpecification<Parent>
-{
-    Dictionary<string, object> ISpecification<Parent>.Items => new(base.Items) { ["tenant"] = 1 };
-}
-
 sealed class NamedProjectionPostSpec : Specification<Parent, string>
 {
     public NamedProjectionPostSpec()
@@ -838,7 +495,9 @@ sealed class NamedProjectionPostSpec : Specification<Parent, string>
     }
 }
 
+#pragma warning disable OSPEC008 // Intentional hybrid fixture
 sealed class HybridProjectionSpec : Specification<Parent>, ISpecification<Parent, string>
+#pragma warning restore OSPEC008
 {
     private readonly bool _withPost;
 
@@ -860,7 +519,9 @@ sealed class HybridProjectionSpec : Specification<Parent>, ISpecification<Parent
     PagedResult<string> ISpecification<Parent, string>.EvaluatePaged(IEnumerable<Parent> entities, IPagingFilter filter, PaginationSettings settings) => InMemorySpecificationEvaluator.Default.EvaluatePaged(entities, this, filter, settings);
 }
 
+#pragma warning disable OSPEC008 // Intentional hybrid fixture
 sealed class DoubleProjectionPostSpec : Specification<Parent, string>, ISpecification<Parent, int>
+#pragma warning restore OSPEC008
 {
     public DoubleProjectionPostSpec() => Query.Select(p => p.Name);
 
@@ -876,7 +537,9 @@ sealed class DoubleProjectionPostSpec : Specification<Parent, string>, ISpecific
     PagedResult<int> ISpecification<Parent, int>.EvaluatePaged(IEnumerable<Parent> entities, IPagingFilter filter, PaginationSettings settings) => InMemorySpecificationEvaluator.Default.EvaluatePaged(entities, (ISpecification<Parent, int>)this, filter, settings);
 }
 
+#pragma warning disable OSPEC008 // Intentional hybrid fixture
 sealed class CrossEntityHybridSpec : Specification<Parent>, ISpecification<OtherRow, string>
+#pragma warning restore OSPEC008
 {
     public CrossEntityHybridSpec() => Query.Where(p => p.Code > 0);
 
@@ -924,7 +587,9 @@ sealed class NamedProjectionDistinctSpec : Specification<Parent, string>
     public NamedProjectionDistinctSpec() => Query.Select(p => p.Tag).Distinct();
 }
 
+#pragma warning disable OSPEC008 // Intentional hybrid fixture
 sealed class HybridDistinctProjectionSpec : Specification<Parent>, ISpecification<Parent, string>
+#pragma warning restore OSPEC008
 {
     public HybridDistinctProjectionSpec() => Query.Distinct();
 
@@ -940,7 +605,9 @@ sealed class HybridDistinctProjectionSpec : Specification<Parent>, ISpecificatio
     PagedResult<string> ISpecification<Parent, string>.EvaluatePaged(IEnumerable<Parent> entities, IPagingFilter filter, PaginationSettings settings) => InMemorySpecificationEvaluator.Default.EvaluatePaged(entities, this, filter, settings);
 }
 
+#pragma warning disable OSPEC008 // Intentional hybrid fixture
 sealed class CrossEntityHybridDistinctSpec : Specification<Parent>, ISpecification<OtherRow, string>
+#pragma warning restore OSPEC008
 {
     public CrossEntityHybridDistinctSpec() => Query.Distinct();
 
@@ -976,25 +643,4 @@ sealed class CrossEntityHybridDistinctSpec : Specification<Parent>, ISpecificati
     IEnumerable<string> ISpecification<OtherRow, string>.Evaluate(IEnumerable<OtherRow> entities) => [];
     PagedResult<string> ISpecification<OtherRow, string>.EvaluatePaged(IEnumerable<OtherRow> entities, IPagingFilter filter) => throw new NotImplementedException();
     PagedResult<string> ISpecification<OtherRow, string>.EvaluatePaged(IEnumerable<OtherRow> entities, IPagingFilter filter, PaginationSettings settings) => throw new NotImplementedException();
-}
-
-sealed class ConcurrentNamedSpec : Specification<Parent>
-{
-    public ConcurrentNamedSpec()
-    {
-        Query.Where(p => p.Code > 0).OrderBy(p => p.Code).TagWith("concurrent");
-    }
-}
-
-sealed class ConcurrentPartialReimplSpec : Specification<Parent>, ISpecification<Parent>
-{
-    private static readonly OrderExpressionInfo<Parent>[] Desc =
-        [OrderExpressionInfo<Parent>.Create(p => p.Code, OrderTypeEnum.OrderByDescending)];
-
-    public ConcurrentPartialReimplSpec()
-    {
-        Query.Where(p => p.Code > 0).OrderBy(p => p.Code);
-    }
-
-    IEnumerable<OrderExpressionInfo<Parent>> ISpecification<Parent>.OrderExpressions => Desc;
 }

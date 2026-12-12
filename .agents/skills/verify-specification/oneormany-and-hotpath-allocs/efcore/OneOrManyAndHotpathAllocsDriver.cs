@@ -3,13 +3,13 @@
 //    for all 8 Specification<T> / Specification<T, TResult> collection properties, plus 1->2 transition
 //    and clone isolation.
 // 2. IgnoreQueryFiltersEvaluator and EF Core RepositoryBase<T> on SQL Server for 0, 1 (repeated), 2+,
-//    parameterless precedence, custom ISpecification<T>, and explicitly re-implemented IgnoredQueryFilters
+//    parameterless precedence, and custom ISpecification<T>.IgnoredQueryFilters
 //    (including null/empty/whitespace key ArgumentException validation).
 // 3. OrderEvaluator (GetQuery and Evaluate) and EF Core SQL Server / InMemorySpecificationEvaluator
 //    for 0, 1, and 2+ order clauses, DuplicateOrderChainException, and 2-clause leading ThenBy ArgumentException.
 // 4. Builder_ApplyCriteria across EF Core SQL Server and InMemorySpecificationEvaluator for 0-Search
 //    (0/1/2+ Where, exact and named subclass), 1-Search, 2+-Search, self-application, custom ISpecification<T>,
-//    explicitly re-implemented WhereExpressions/SearchCriterias, null guards, and atomic int.MaxValue overflow.
+//    null guards, and atomic int.MaxValue overflow.
 using System.Collections;
 using System.Linq.Expressions;
 using System.Reflection;
@@ -312,23 +312,10 @@ async Task VerifyIgnoreQueryFiltersAsync()
     var customRows = await repo.ListAsync(customListSpec);
     Check("iqf-custom-valid", customRows.Count == 4, $"rows={customRows.Count}");
 
-    // Explicit ISpecification<T>.IgnoredQueryFilters re-implementation on Specification<T> subclass
-    var explicitSpec = new ExplicitIgnoredFiltersSpec(["MultiTenant"]);
-    var explicitSql = IgnoreQueryFiltersEvaluator.Instance.GetQuery(db.Items, explicitSpec).ToQueryString();
-    var expectedExplicitSql = db.Items.IgnoreQueryFilters(["MultiTenant"]).ToQueryString();
-    var explicitRows = await repo.ListAsync(explicitSpec);
-    Check("iqf-explicit-reimpl-valid",
-        explicitSql == expectedExplicitSql && explicitRows.Count == 4,
-        $"rows={explicitRows.Count}");
-
-    // Invalid keys on custom and explicitly re-implemented specs must throw ArgumentException(ParamName="specification")
     foreach (var (tag, badKey) in new[] { ("null", (string?)null), ("empty", ""), ("ws", "   ") })
     {
         AssertThrowsArgEx($"iqf-custom-invalid-{tag}",
             () => IgnoreQueryFiltersEvaluator.Instance.GetQuery(db.Items, new CustomIgnoredFiltersSpec(["SoftDelete", badKey!])),
-            "specification");
-        AssertThrowsArgEx($"iqf-explicit-invalid-{tag}",
-            () => IgnoreQueryFiltersEvaluator.Instance.GetQuery(db.Items, new ExplicitIgnoredFiltersSpec(["SoftDelete", badKey!])),
             "specification");
     }
 }
@@ -483,15 +470,6 @@ async Task VerifyApplyCriteriaAsync()
         efCustom.SequenceEqual(["Charlie"]) && composedCustom.SearchCriterias.Select(s => s.SearchGroup).SequenceEqual([2]),
         $"ef=[{string.Join(",", efCustom)}]");
 
-    // Explicit ISpecification<T>.WhereExpressions / SearchCriterias re-implementation on Specification<T> subclass
-    var explicitCriteria = new ExplicitCriteriaReimplSpec();
-    var composedExplicit = new Specification<CatalogItem>();
-    composedExplicit.Query.ApplyCriteria(explicitCriteria);
-    var efExplicit = (await repo.ListAsync(composedExplicit)).Select(x => x.Name).ToArray();
-    Check("apply-explicit-reimpl",
-        efExplicit.SequenceEqual(["Beta"]) && composedExplicit.SearchCriterias.Select(s => s.SearchGroup).SequenceEqual([2]),
-        $"ef=[{string.Join(",", efExplicit)}]");
-
     // Source isolation: mutating target after ApplyCriteria does not mutate source
     composed0.Query.Where(x => x.Code == "Z9");
     Check("apply-source-isolated",
@@ -593,26 +571,6 @@ sealed class Group1NonBetaSpec : Specification<CatalogItem>
     {
         Query.Where(x => x.Group == 1).Where(x => x.Name != "Charlie");
     }
-}
-
-sealed class ExplicitIgnoredFiltersSpec(IEnumerable<string> keys) : Specification<CatalogItem>, ISpecification<CatalogItem>
-{
-    IEnumerable<string> ISpecification<CatalogItem>.IgnoredQueryFilters => keys;
-}
-
-sealed class ExplicitCriteriaReimplSpec : Specification<CatalogItem>, ISpecification<CatalogItem>
-{
-    public ExplicitCriteriaReimplSpec()
-    {
-        // Deliberately populate base with a different Where so bypassing explicit re-implementation would fail.
-        Query.Where(x => x.Group == 999);
-    }
-
-    IEnumerable<WhereExpressionInfo<CatalogItem>> ISpecification<CatalogItem>.WhereExpressions
-        => [new WhereExpressionInfo<CatalogItem>(x => x.Group == 2)];
-
-    IEnumerable<SearchExpressionInfo<CatalogItem>> ISpecification<CatalogItem>.SearchCriterias
-        => [new SearchExpressionInfo<CatalogItem>(x => x.Name, "B%", 4)];
 }
 
 class CustomBaseSpec : ISpecification<CatalogItem>

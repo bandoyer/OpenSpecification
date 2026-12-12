@@ -169,22 +169,6 @@ public class SearchMemoryEvaluatorTests
         actual.Should().Equal(expected);
     }
 
-    [Fact]
-    public void ReimplementedSearchCriterias_EmptySingleMultiAndClear_HonorsInterface()
-    {
-        List<Customer> input =
-        [
-            new(1, "alpha", "x"),
-            new(2, "beta", "y"),
-            new(3, "gamma", "z"),
-        ];
-
-        _evaluator.Evaluate(input, new ReimplSearchEmptyBuilderSpec()).Should().Equal([input[2]]);
-        _evaluator.Evaluate(input, new ReimplSearchSingleBuilderSpec()).Should().Equal([input[2]]);
-        _evaluator.Evaluate(input, new ReimplSearchMultiBuilderSpec()).Should().Equal([input[2]]);
-        _evaluator.Evaluate(input, new ReimplSearchClearBuilderSpec()).Should().Equal(input);
-    }
-
     [Theory]
     [InlineData("[abc")]
     [InlineData("[]")]
@@ -221,31 +205,5 @@ public class SearchMemoryEvaluatorTests
 
         FluentActions.Invoking(() => deferredNonEmpty.ToList()).Should().Throw<InvalidSearchPatternException>();
         FluentActions.Invoking(() => deferredEmpty.ToList()).Should().Throw<InvalidSearchPatternException>();
-    }
-
-    private sealed class ReimplSearchEmptyBuilderSpec : Specification<Customer>, ISpecification<Customer>
-    {
-        IEnumerable<SearchExpressionInfo<Customer>> ISpecification<Customer>.SearchCriterias =>
-            [new(x => x.FirstName, "%gam%")];
-    }
-
-    private sealed class ReimplSearchSingleBuilderSpec : Specification<Customer>, ISpecification<Customer>
-    {
-        public ReimplSearchSingleBuilderSpec() => Query.Search(x => x.FirstName, "%alp%");
-        IEnumerable<SearchExpressionInfo<Customer>> ISpecification<Customer>.SearchCriterias =>
-            [new(x => x.FirstName, "%gam%")];
-    }
-
-    private sealed class ReimplSearchMultiBuilderSpec : Specification<Customer>, ISpecification<Customer>
-    {
-        public ReimplSearchMultiBuilderSpec() => Query.Search(x => x.FirstName, "%alp%", 1).Search(x => x.LastName, "%x%", 2);
-        IEnumerable<SearchExpressionInfo<Customer>> ISpecification<Customer>.SearchCriterias =>
-            [new(x => x.FirstName, "%gam%")];
-    }
-
-    private sealed class ReimplSearchClearBuilderSpec : Specification<Customer>, ISpecification<Customer>
-    {
-        public ReimplSearchClearBuilderSpec() => Query.Search(x => x.FirstName, "%alp%");
-        IEnumerable<SearchExpressionInfo<Customer>> ISpecification<Customer>.SearchCriterias => [];
     }
 }

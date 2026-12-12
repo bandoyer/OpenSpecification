@@ -16,11 +16,9 @@ public static class SpecificationExtensions
     /// On <paramref name="source"/>, <c>Distinct()</c> removes duplicate entities before projection; on the new projection
     /// specification it would remove duplicate projected values instead, so keeping it would merge rows that differ only
     /// in columns the projection drops. Call <c>Distinct()</c> on <paramref name="projectionSpec"/> to deduplicate the projected values.</para>
-    /// <para>When <paramref name="source"/> or <paramref name="projectionSpec"/> is a subclass that explicitly re-implements
-    /// <see cref="ISpecification{T}"/> or <see cref="ISpecification{T, TResult}"/> members, those interface values are copied onto
-    /// the returned specification. Because <c>IsGrouped</c> on the returned <see cref="Specification{T, TResult}"/> reflects whether
-    /// a <c>GroupBy</c> plan was configured through <c>Query.GroupBy(...)</c>, an explicit <c>IsGrouped =&gt; true</c> re-implementation
-    /// without a <c>GroupBy</c> plan is not preserved (evaluating such a specification directly is also unsupported).</para>
+    /// <para>Collections and items come from the built-in builder state, including on named subclasses.
+    /// Reimplementing a collection property on the specification interface does not change the copied clauses.
+    /// Configure the clauses through <c>Query</c> before composing specifications.</para>
     /// </remarks>
     /// <typeparam name="T">The type of the entity.</typeparam>
     /// <typeparam name="TResult">The type of the result.</typeparam>

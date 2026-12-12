@@ -9,7 +9,7 @@ Docs: [bandoyer.github.io/OpenSpecification](https://bandoyer.github.io/OpenSpec
 
 ## Define a specification
 
-Configure subclasses through `Query`. If you need custom getters, implement the specification interface directly. [OSPEC008](https://bandoyer.github.io/OpenSpecification/usage/analyzers.html#ospec008) warns about subclasses that replace inherited specification properties or add a projection interface. This release keeps their runtime behavior.
+Configure subclasses through `Query`. If you need custom getters, implement the specification interface directly. [OSPEC008](https://bandoyer.github.io/OpenSpecification/usage/analyzers.html#ospec008) warns about subclasses that replace inherited specification properties or add a projection interface. Built-in evaluators now use the builder collections. Migrate interface filters before upgrading to avoid reading or modifying unintended rows.
 
 ```csharp
 using OpenSpecification;

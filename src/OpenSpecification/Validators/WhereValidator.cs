@@ -17,8 +17,9 @@ public class WhereValidator : IValidator
     {
         ArgumentNullException.ThrowIfNull(specification);
 
-        if (Specification<T>.TryGetOwnWhereExpressions(specification, out var ownWhere, out var fallbackWhere))
+        if (specification is Specification<T> builtIn)
         {
+            var ownWhere = builtIn.OneOrManyWhereExpressions;
             if (ownWhere.IsEmpty) return true;
             if (ownWhere.SingleOrDefault is { } whereExpression)
             {
@@ -32,6 +33,7 @@ public class WhereValidator : IValidator
             return true;
         }
 
+        var fallbackWhere = specification.WhereExpressions;
         if (fallbackWhere is null) return true;
 
         foreach (var whereExpr in fallbackWhere)

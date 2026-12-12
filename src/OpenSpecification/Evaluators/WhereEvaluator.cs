@@ -18,8 +18,9 @@ public class WhereEvaluator : IEvaluator, IInMemoryEvaluator
     /// <inheritdoc/>
     public IQueryable<T> GetQuery<T>(IQueryable<T> query, ISpecification<T> specification) where T : class
     {
-        if (Specification<T>.TryGetOwnWhereExpressions(specification, out var ownWhere, out var fallbackWhere))
+        if (specification is Specification<T> builtIn)
         {
+            var ownWhere = builtIn.OneOrManyWhereExpressions;
             if (ownWhere.IsEmpty) return query;
             if (ownWhere.SingleOrDefault is { } whereExpression)
             {
@@ -33,6 +34,7 @@ public class WhereEvaluator : IEvaluator, IInMemoryEvaluator
             return query;
         }
 
+        var fallbackWhere = specification.WhereExpressions;
         if (fallbackWhere is null) return query;
 
         foreach (var whereExpression in fallbackWhere)
@@ -45,8 +47,9 @@ public class WhereEvaluator : IEvaluator, IInMemoryEvaluator
     /// <inheritdoc/>
     public IEnumerable<T> Evaluate<T>(IEnumerable<T> query, ISpecification<T> specification)
     {
-        if (Specification<T>.TryGetOwnWhereExpressions(specification, out var ownWhere, out var fallbackWhere))
+        if (specification is Specification<T> builtIn)
         {
+            var ownWhere = builtIn.OneOrManyWhereExpressions;
             if (ownWhere.IsEmpty) return query;
             if (ownWhere.SingleOrDefault is { } whereExpression)
             {
@@ -60,6 +63,7 @@ public class WhereEvaluator : IEvaluator, IInMemoryEvaluator
             return query;
         }
 
+        var fallbackWhere = specification.WhereExpressions;
         if (fallbackWhere is null) return query;
 
         foreach (var whereExpression in fallbackWhere)

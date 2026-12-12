@@ -6,44 +6,31 @@ internal static class ResultOrderHelper
         => !steps.IsEmpty;
 
     internal static bool HasOrdering<T, TResult>(ISpecification<T, TResult> specification)
-        => Specification<T, TResult>.TryGetOwnResultOrderExpressions(specification, out var own, out var fallback)
-            ? !own.IsEmpty
-            : fallback is not null && fallback.Any();
+        => specification is Specification<T, TResult> builtIn
+            ? !builtIn.OneOrManyResultOrderSteps.IsEmpty
+            : specification.ResultOrderExpressions?.Any() == true;
 
-    // The post-projection ordering comes from ISpecification<T, TResult>.ResultOrderExpressions, read once. A
-    // Specification<T, TResult> that doesn't re-implement it returns its own steps without copying them.
     internal static OneOrMany<OrderExpressionInfo<TResult>> GetSteps<T, TResult>(ISpecification<T, TResult> specification)
     {
-        if (Specification<T, TResult>.TryGetOwnResultOrderExpressions(specification, out var own, out var fallback))
-        {
-            return own;
-        }
-
-        if (fallback is null)
-        {
-            return default;
-        }
+        if (specification is Specification<T, TResult> builtIn) return builtIn.OneOrManyResultOrderSteps;
 
         var steps = new OneOrMany<OrderExpressionInfo<TResult>>();
-        foreach (var step in fallback)
+        if (specification.ResultOrderExpressions is { } expressions)
         {
-            steps.Add(step);
+            foreach (var step in expressions) steps.Add(step);
         }
 
         return steps;
     }
 
     internal static bool HasEntityOrdering<T>(ISpecification<T> specification)
-        => Specification<T>.TryGetOwnOrderExpressions(specification, out var own, out var fallback)
-            ? !own.IsEmpty
-            : fallback is not null && fallback.Any();
+        => specification is Specification<T> builtIn
+            ? !builtIn.OneOrManyOrderExpressions.IsEmpty
+            : specification.OrderExpressions?.Any() == true;
 
-    // True when both entity and post-projection ordering come from Specification<T, TResult>'s own OneOrMany
-    // storage (never a custom or explicitly re-implemented sequence), so re-validating them is O(1) and idempotent.
+    // Only built-in ordering can be inspected repeatedly without consuming a custom sequence.
     internal static bool HasOwnOrdering<T, TResult>(ISpecification<T, TResult> specification)
-        => specification is Specification<T, TResult> spec
-            && spec.UsesOwnOrderExpressions()
-            && spec.UsesOwnResultOrderExpressions();
+        => specification is Specification<T, TResult>;
 
     internal static bool HasEntityPaging<T>(ISpecification<T> specification)
         => specification.Skip >= 0 || specification.Take >= 0;
