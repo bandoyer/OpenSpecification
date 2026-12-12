@@ -76,8 +76,7 @@ public class SpecificationEvaluator : ISpecificationEvaluator
                 specification);
         }
 
-        if (specification.Selector is null && specification.SelectorMany is null) throw SpecificationErrors.SelectorNotFound(specification);
-        if (specification.Selector is not null && specification.SelectorMany is not null) throw SpecificationErrors.ConcurrentSelectors(specification);
+        specification.ValidateSelectors();
 
         var orderSteps = ResultOrderHelper.GetSteps(specification);
         var hasResultOrdering = ResultOrderHelper.HasOrdering(orderSteps);
@@ -91,11 +90,11 @@ public class SpecificationEvaluator : ISpecificationEvaluator
 
         query = GetQuery(query, (ISpecification<T>)specification);
 
-        var projected = specification.Selector is not null
-          ? query.Select(specification.Selector)
-          : query.SelectMany(specification.SelectorMany!);
+        var projected = specification.GetSelector() is { } selector
+          ? query.Select(selector)
+          : query.SelectMany(specification.GetSelectorMany()!);
 
-        return ResultOrderHelper.ApplyResultPaging(projected, specification.ResultSkip, specification.ResultTake);
+        return ResultOrderHelper.ApplyResultPaging(projected, specification.GetResultSkip(), specification.GetResultTake());
     }
 
     /// <inheritdoc/>

@@ -405,7 +405,7 @@ public class InMemoryRepositoryReadTests
     }
 
     [Fact]
-    public async Task PagedListAsync_ValidatesPageabilityOnce_WithPagedListAsyncOperationName_AndPreservesCustomEvaluatorOverride()
+    public async Task PagedListAsync_IgnoresInterfaceOverridesAndPreservesOperationNameAndCustomEvaluator()
     {
         var repository = new InMemoryRepository<City>(Cities());
         var filter = new PagingFilter { Page = 1, PageSize = 10 };
@@ -416,9 +416,9 @@ public class InMemoryRepositoryReadTests
         var projPage = await repository.PagedListAsync(projProbe, filter);
 
         entityPage.Items.Should().HaveCount(5);
-        entityProbe.PostProcessingReads.Should().Be(1);
+        entityProbe.PostProcessingReads.Should().Be(0);
         projPage.Items.Should().HaveCount(5);
-        projProbe.PostProcessingReads.Should().Be(1);
+        projProbe.PostProcessingReads.Should().Be(0);
 
         var postProcessed = new Specification<City>();
         postProcessed.Query.PostProcessingAction(xs => xs);

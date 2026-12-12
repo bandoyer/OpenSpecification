@@ -869,7 +869,7 @@ public class Repository_GroupByTests(TestFactory factory) : IntegrationTest(fact
     }
 
     [Fact]
-    public async Task GroupBy_WithResultSkipOrResultTake_ThrowsNotSupportedException_AcrossAllEfCorePaths()
+    public async Task GroupBy_IgnoresReimplementedResultPagingAcrossEfCorePaths()
     {
         await SeedCountriesAsync();
         var repo = new Repository<Country>(DbContext);
@@ -878,18 +878,13 @@ public class Repository_GroupByTests(TestFactory factory) : IntegrationTest(fact
         var takeZeroSpec = new GroupedCountryWithResultTakeZeroSpec();
         var skipZeroCustomOrderSpec = new GroupedCountryWithResultSkipZeroCustomOrderSpec();
 
-        await FluentActions.Awaiting(() => repo.ListAsync(takeZeroSpec))
-            .Should().ThrowAsync<NotSupportedException>().WithMessage("*GroupedCountryWithResultTakeZeroSpec*");
-        await FluentActions.Awaiting(() => repo.CountAsync(takeZeroSpec))
-            .Should().ThrowAsync<NotSupportedException>().WithMessage("*GroupedCountryWithResultTakeZeroSpec*");
-        await FluentActions.Awaiting(() => repo.AnyAsync(takeZeroSpec))
-            .Should().ThrowAsync<NotSupportedException>().WithMessage("*GroupedCountryWithResultTakeZeroSpec*");
-        await FluentActions.Awaiting(() => repo.PagedListAsync(takeZeroSpec, filter))
-            .Should().ThrowAsync<NotSupportedException>().WithMessage("*GroupedCountryWithResultTakeZeroSpec*");
-        await FluentActions.Awaiting(() => repo.PagedListAsync(skipZeroCustomOrderSpec, filter))
-            .Should().ThrowAsync<NotSupportedException>().WithMessage("*GroupedCountryWithResultSkipZeroCustomOrderSpec*");
-        await FluentActions.Awaiting(() => DbContext.Countries.ToPagedListAsync(skipZeroCustomOrderSpec, filter))
-            .Should().ThrowAsync<NotSupportedException>().WithMessage("*GroupedCountryWithResultSkipZeroCustomOrderSpec*");
+        string[] expected = ["Grp-A", "Grp-B", "Other"];
+        (await repo.ListAsync(takeZeroSpec)).Should().BeEquivalentTo(expected);
+        (await repo.CountAsync(takeZeroSpec)).Should().Be(3);
+        (await repo.AnyAsync(takeZeroSpec)).Should().BeTrue();
+        (await repo.PagedListAsync(takeZeroSpec, filter)).Items.Should().BeEquivalentTo(expected);
+        (await repo.PagedListAsync(skipZeroCustomOrderSpec, filter)).Items.Should().BeEquivalentTo(expected);
+        (await DbContext.Countries.ToPagedListAsync(skipZeroCustomOrderSpec, filter)).Items.Should().BeEquivalentTo(expected);
     }
 
     private sealed class GroupedCountryWithResultTakeZeroSpec : Specification<Country, string?>, ISpecification<Country, string?>

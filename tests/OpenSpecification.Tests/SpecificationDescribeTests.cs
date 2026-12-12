@@ -136,7 +136,7 @@ public class SpecificationDescribeTests
     }
 
     [Fact]
-    public void Describe_ShowsConcurrentSelectOrSelectManyOnGroupedSpec_AndExplicitIsGroupedTrue()
+    public void Describe_ShowsOnlyBuilderSelectorsAndGrouping()
     {
         var groupedAndSelect = new Specification<Customer, string>();
         groupedAndSelect.Query.Select(c => c.Name);
@@ -151,8 +151,8 @@ public class SpecificationDescribeTests
 
         groupedAndSelect.Describe().Should().Be("Specification<Customer, String>: GroupBy(Select), Select");
         groupedAndSelectMany.Describe().Should().Be("Specification<Customer, Order>: GroupBy(Select), SelectMany");
-        reimplGroupedAndSelect.Describe().Should().Be("ReimplGroupedWithSelectSpec: GroupBy(Select), Select");
-        reimplIsGroupedOnly.Describe().Should().Be("ReimplIsGroupedOnlySpec: GroupBy");
+        reimplGroupedAndSelect.Describe().Should().Be("ReimplGroupedWithSelectSpec: GroupBy(Select)");
+        reimplIsGroupedOnly.Describe().Should().Be("ReimplIsGroupedOnlySpec: (empty)");
     }
 
     private sealed class ReimplGroupedWithSelectSpec : Specification<Customer, string>, ISpecification<Customer, string>
@@ -222,7 +222,7 @@ public class SpecificationDescribeTests
         customProjUpcast.Describe().Should().Be(expectedProjected);
 
         customGrouped.Describe().Should().Be("CustomGroupedSpec: GroupBy");
-        hybrid.Describe().Should().Be("HybridEntityProjectedSpec: Where(1), Select, ResultOrderBy(1), ResultTake(3), PostProcessingAction(result)");
+        hybrid.Describe().Should().Be("HybridEntityProjectedSpec: Where(1)");
     }
 
     [Fact]
@@ -257,8 +257,8 @@ public class SpecificationDescribeTests
         var disposableEnumerable = new DisposableCountableEnumerable<OrderExpressionInfo<string>>(
             OrderExpressionInfo<string>.Create(s => s, OrderTypeEnum.OrderBy),
             OrderExpressionInfo<string>.Create(s => s.Length, OrderTypeEnum.ThenBy));
-        ISpecification<Customer> customProjectedDisposable = new CustomProjectedDisposableSeqSpec(disposableEnumerable);
-        customProjectedDisposable.Describe().Should().Be("CustomProjectedDisposableSeqSpec: Select, ResultOrderBy(2)");
+        ISpecification<Customer> customProjectedDisposable = new CustomOrdersSpec<string>(disposableEnumerable);
+        customProjectedDisposable.Describe().Should().Be("CustomOrdersSpec<String>: Select, ResultOrderBy(2)");
         disposableEnumerable.DisposeCalls.Should().Be(1);
 
         // Where-backed ResultOrderExpressions has no cheap non-enumerated count and still reports exact filtered count.
@@ -273,26 +273,26 @@ public class SpecificationDescribeTests
     }
 
     [Fact]
-    public void Describe_HybridProjection_CountsDeclaredOrderExpressionView_OverInheritedEnumerables()
+    public void Describe_CustomProjection_CountsDeclaredOrderExpressionView_OverInheritedEnumerables()
     {
-        var intLabelHybrid = new HybridOrdersSpec<string>(new OrdersWithIntLabels<string>(
+        ISpecification<Customer> intLabelSpec = new CustomOrdersSpec<string>(new OrdersWithIntLabels<string>(
             OrderExpressionInfo<string>.Create(s => s, OrderTypeEnum.OrderBy)));
-        ((ISpecification<Customer, string>)intLabelHybrid).ResultOrderExpressions.Count().Should().Be(1);
-        intLabelHybrid.Describe().Should().Be("HybridOrdersSpec<String>: Select, ResultOrderBy(1)");
+        ((ISpecification<Customer, string>)intLabelSpec).ResultOrderExpressions.Count().Should().Be(1);
+        intLabelSpec.Describe().Should().Be("CustomOrdersSpec<String>: Select, ResultOrderBy(1)");
 
-        var stringLabelHybrid = new HybridOrdersSpec<string>(new OrdersWithStringLabels<string>(
+        ISpecification<Customer> stringLabelSpec = new CustomOrdersSpec<string>(new OrdersWithStringLabels<string>(
             OrderExpressionInfo<string>.Create(s => s, OrderTypeEnum.OrderBy)));
-        ((ISpecification<Customer, string>)stringLabelHybrid).ResultOrderExpressions.Count().Should().Be(1);
-        stringLabelHybrid.Describe().Should().Be("HybridOrdersSpec<String>: Select, ResultOrderBy(1)");
+        ((ISpecification<Customer, string>)stringLabelSpec).ResultOrderExpressions.Count().Should().Be(1);
+        stringLabelSpec.Describe().Should().Be("CustomOrdersSpec<String>: Select, ResultOrderBy(1)");
 
-        var valueResultHybrid = new HybridOrdersSpec<int>(new OrdersWithIntLabels<int>(
+        ISpecification<Customer> valueResultSpec = new CustomOrdersSpec<int>(new OrdersWithIntLabels<int>(
             OrderExpressionInfo<int>.Create(i => i, OrderTypeEnum.OrderBy)));
-        ((ISpecification<Customer, int>)valueResultHybrid).ResultOrderExpressions.Count().Should().Be(1);
-        valueResultHybrid.Describe().Should().Be("HybridOrdersSpec<Int32>: Select, ResultOrderBy(1)");
+        ((ISpecification<Customer, int>)valueResultSpec).ResultOrderExpressions.Count().Should().Be(1);
+        valueResultSpec.Describe().Should().Be("CustomOrdersSpec<Int32>: Select, ResultOrderBy(1)");
 
         var nonGenericCollection = new NonGenericCountOnlyOrders<string>(2);
-        var collectionHybrid = new HybridOrdersSpec<string>(nonGenericCollection);
-        collectionHybrid.Describe().Should().Be("HybridOrdersSpec<String>: Select, ResultOrderBy(2)");
+        ISpecification<Customer> collectionSpec = new CustomOrdersSpec<string>(nonGenericCollection);
+        collectionSpec.Describe().Should().Be("CustomOrdersSpec<String>: Select, ResultOrderBy(2)");
         nonGenericCollection.GetEnumeratorCalls.Should().Be(0);
     }
 
@@ -550,13 +550,13 @@ public class SpecificationDescribeTests
         OpenSpecification.Paging.PagedResult<Customer> ISpecification<Customer>.EvaluatePaged(IEnumerable<Customer> entities, OpenSpecification.Paging.IPagingFilter filter, OpenSpecification.Paging.PaginationSettings settings) => throw new NotImplementedException();
     }
 
-    private sealed class CustomProjectedDisposableSeqSpec(IEnumerable<OrderExpressionInfo<string>> resultOrders) : ISpecification<Customer, string>
+    private sealed class CustomOrdersSpec<TResult>(IEnumerable<OrderExpressionInfo<TResult>> resultOrders) : ISpecification<Customer, TResult>
     {
-        public Expression<Func<Customer, string>>? Selector => c => c.Name;
-        public Expression<Func<Customer, IEnumerable<string>>>? SelectorMany => null;
-        public Func<IEnumerable<string>, IEnumerable<string>>? PostProcessingAction => null;
+        public Expression<Func<Customer, TResult>>? Selector => _ => default!;
+        public Expression<Func<Customer, IEnumerable<TResult>>>? SelectorMany => null;
+        public Func<IEnumerable<TResult>, IEnumerable<TResult>>? PostProcessingAction => null;
         Func<IEnumerable<Customer>, IEnumerable<Customer>>? ISpecification<Customer>.PostProcessingAction => null;
-        public IEnumerable<OrderExpressionInfo<string>> ResultOrderExpressions => resultOrders;
+        public IEnumerable<OrderExpressionInfo<TResult>> ResultOrderExpressions => resultOrders;
         public int ResultSkip => -1;
         public int ResultTake => -1;
         public bool IsGrouped => false;
@@ -577,11 +577,11 @@ public class SpecificationDescribeTests
         public bool IgnoreAutoIncludes => false;
         public IEnumerable<string> IgnoredQueryFilters => [];
         public bool IsDistinct => false;
-        public IEnumerable<string> Evaluate(IEnumerable<Customer> entities) => [];
+        public IEnumerable<TResult> Evaluate(IEnumerable<Customer> entities) => [];
         IEnumerable<Customer> ISpecification<Customer>.Evaluate(IEnumerable<Customer> entities) => entities;
         public bool IsSatisfiedBy(Customer entity) => true;
-        public OpenSpecification.Paging.PagedResult<string> EvaluatePaged(IEnumerable<Customer> entities, OpenSpecification.Paging.IPagingFilter filter) => throw new NotImplementedException();
-        public OpenSpecification.Paging.PagedResult<string> EvaluatePaged(IEnumerable<Customer> entities, OpenSpecification.Paging.IPagingFilter filter, OpenSpecification.Paging.PaginationSettings settings) => throw new NotImplementedException();
+        public OpenSpecification.Paging.PagedResult<TResult> EvaluatePaged(IEnumerable<Customer> entities, OpenSpecification.Paging.IPagingFilter filter) => throw new NotImplementedException();
+        public OpenSpecification.Paging.PagedResult<TResult> EvaluatePaged(IEnumerable<Customer> entities, OpenSpecification.Paging.IPagingFilter filter, OpenSpecification.Paging.PaginationSettings settings) => throw new NotImplementedException();
         OpenSpecification.Paging.PagedResult<Customer> ISpecification<Customer>.EvaluatePaged(IEnumerable<Customer> entities, OpenSpecification.Paging.IPagingFilter filter) => throw new NotImplementedException();
         OpenSpecification.Paging.PagedResult<Customer> ISpecification<Customer>.EvaluatePaged(IEnumerable<Customer> entities, OpenSpecification.Paging.IPagingFilter filter, OpenSpecification.Paging.PaginationSettings settings) => throw new NotImplementedException();
     }
@@ -712,21 +712,6 @@ public class SpecificationDescribeTests
         public new IEnumerable<string> Evaluate(IEnumerable<Customer> entities) => [];
         public new OpenSpecification.Paging.PagedResult<string> EvaluatePaged(IEnumerable<Customer> entities, OpenSpecification.Paging.IPagingFilter filter) => throw new NotImplementedException();
         public new OpenSpecification.Paging.PagedResult<string> EvaluatePaged(IEnumerable<Customer> entities, OpenSpecification.Paging.IPagingFilter filter, OpenSpecification.Paging.PaginationSettings settings) => throw new NotImplementedException();
-    }
-
-    private sealed class HybridOrdersSpec<TResult>(IEnumerable<OrderExpressionInfo<TResult>> orders)
-        : Specification<Customer>, ISpecification<Customer, TResult>
-    {
-        public Expression<Func<Customer, TResult>>? Selector => _ => default!;
-        public Expression<Func<Customer, IEnumerable<TResult>>>? SelectorMany => null;
-        public IEnumerable<OrderExpressionInfo<TResult>> ResultOrderExpressions => orders;
-        public bool IsGrouped => false;
-        public int ResultSkip => -1;
-        public int ResultTake => -1;
-        public new Func<IEnumerable<TResult>, IEnumerable<TResult>>? PostProcessingAction => null;
-        public new IEnumerable<TResult> Evaluate(IEnumerable<Customer> entities) => [];
-        public new OpenSpecification.Paging.PagedResult<TResult> EvaluatePaged(IEnumerable<Customer> entities, OpenSpecification.Paging.IPagingFilter filter) => throw new NotImplementedException();
-        public new OpenSpecification.Paging.PagedResult<TResult> EvaluatePaged(IEnumerable<Customer> entities, OpenSpecification.Paging.IPagingFilter filter, OpenSpecification.Paging.PaginationSettings settings) => throw new NotImplementedException();
     }
 
     private class IntLabelsBase : IEnumerable<int>

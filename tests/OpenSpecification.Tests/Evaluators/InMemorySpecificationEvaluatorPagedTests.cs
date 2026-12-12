@@ -430,18 +430,10 @@ public class InMemorySpecificationEvaluatorPagedTests
         var okResult = resultSkipZero.EvaluatePaged([new(1, "A", "xy", "G1"), new(2, "B", "xy", "G2")], filter);
         okResult.Items.Should().Equal("A", "B");
 
-        var groupedWithInterfaceResultTakeZero = new GroupedWithExplicitResultTakeZeroSpec();
-        var unenumeratedSource = new SinglePassEnumerable<Customer>([new(1, "A", "xy", "G1")]);
-        FluentActions.Invoking(() => groupedWithInterfaceResultTakeZero.EvaluatePaged(unenumeratedSource, filter))
-            .Should().Throw<NotSupportedException>()
-            .WithMessage("*GroupedWithExplicitResultTakeZeroSpec*");
-        unenumeratedSource.EnumerationCount.Should().Be(0);
-
-        var groupedWithInterfaceResultSkipZeroCustomOrder = new GroupedWithExplicitResultSkipZeroCustomOrderSpec();
-        FluentActions.Invoking(() => groupedWithInterfaceResultSkipZeroCustomOrder.EvaluatePaged(unenumeratedSource, filter))
-            .Should().Throw<NotSupportedException>()
-            .WithMessage("*GroupedWithExplicitResultSkipZeroCustomOrderSpec*");
-        unenumeratedSource.EnumerationCount.Should().Be(0);
+        new GroupedWithExplicitResultTakeZeroSpec().EvaluatePaged([new(1, "A", "xy", "G1")], filter)
+            .Items.Should().Equal("G1");
+        new GroupedWithExplicitResultSkipZeroCustomOrderSpec().EvaluatePaged([new(1, "A", "xy", "G1")], filter)
+            .Items.Should().Equal("G1");
     }
 
     private sealed class GroupedWithExplicitResultTakeZeroSpec : Specification<Customer, string>, ISpecification<Customer, string>

@@ -417,9 +417,16 @@ internal static class GroupByHelper
 {
     internal static IGroupByPlan<T, TResult>? GetPlan<T, TResult>(ISpecification<T, TResult> specification)
     {
-        if (specification is Specification<T, TResult> { GroupByPlan: { } plan })
+        if (specification is Specification<T, TResult> builtIn)
         {
-            return plan;
+            return builtIn.GroupByPlan;
+        }
+
+        if (specification is Specification<T>)
+        {
+            throw SpecificationErrors.NotSupported(specification,
+                "adds a projection interface to an entity specification",
+                "Derive from Specification<T, TResult> and use Query.Select or implement ISpecification<T, TResult> directly.");
         }
 
         if (specification.IsGrouped)
@@ -455,7 +462,7 @@ internal static class GroupByHelper
 
     private static void ValidateBeforeResultOrder<T, TResult>(ISpecification<T, TResult> specification, IGroupByPlan<T, TResult> plan)
     {
-        if (specification.Selector is not null || specification.SelectorMany is not null)
+        if (specification.GetSelector() is not null || specification.GetSelectorMany() is not null)
             throw SpecificationErrors.ConcurrentSelectors(specification);
 
         if (!plan.HasResultSelector)
@@ -464,7 +471,7 @@ internal static class GroupByHelper
         if (ResultOrderHelper.HasEntityOrdering(specification))
             throw SpecificationErrors.NotSupported(specification, "orders entities before GroupBy", "Remove entity OrderBy from the specification.");
 
-        if (specification.Skip >= 0 || specification.Take >= 0)
+        if (specification.GetSkip() >= 0 || specification.GetTake() >= 0)
             throw SpecificationErrors.NotSupported(specification, "applies entity Skip or Take before GroupBy", "Remove entity Skip and Take from the specification.");
 
         if (ResultOrderHelper.HasResultPaging(specification))

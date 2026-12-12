@@ -289,9 +289,7 @@ public abstract class RepositoryBase<[DynamicallyAccessedMembers(EfCoreTrimAnnot
         ArgumentNullException.ThrowIfNull(specification);
         var queryResult = await ApplySpecification(specification).ToListAsync(cancellationToken).ConfigureAwait(false);
 
-        return specification.PostProcessingAction is null
-            ? queryResult
-            : specification.PostProcessingAction(queryResult).AsList();
+        return specification.GetAction() is { } action ? action(queryResult).AsList() : queryResult;
     }
 
     /// <inheritdoc/>
@@ -302,9 +300,7 @@ public abstract class RepositoryBase<[DynamicallyAccessedMembers(EfCoreTrimAnnot
 
         var queryResult = await ApplySpecification(specification).ToListAsync(cancellationToken).ConfigureAwait(false);
 
-        return specification.PostProcessingAction is null
-            ? queryResult
-            : specification.PostProcessingAction(queryResult).AsList();
+        return specification.GetAction() is { } action ? action(queryResult).AsList() : queryResult;
     }
 
     /// <inheritdoc/>

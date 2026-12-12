@@ -19,7 +19,7 @@ public class AsNoTrackingEvaluator : IEvaluator
     /// <inheritdoc/>
     public IQueryable<T> GetQuery<T>(IQueryable<T> query, ISpecification<T> specification) where T : class
     {
-        if (specification.AsNoTracking)
+        if (specification is Specification<T> spec ? spec.AsNoTracking : specification.AsNoTracking)
         {
             query = query.AsNoTracking();
         }

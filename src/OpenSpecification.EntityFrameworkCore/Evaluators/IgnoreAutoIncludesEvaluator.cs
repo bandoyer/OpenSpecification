@@ -19,7 +19,7 @@ public class IgnoreAutoIncludesEvaluator : IEvaluator
     /// <inheritdoc/>
     public IQueryable<T> GetQuery<T>(IQueryable<T> query, ISpecification<T> specification) where T : class
     {
-        if (specification.IgnoreAutoIncludes)
+        if (specification is Specification<T> spec ? spec.IgnoreAutoIncludes : specification.IgnoreAutoIncludes)
         {
             query = query.IgnoreAutoIncludes();
         }

@@ -189,7 +189,7 @@ public class SpecificationExtensionsTests
     }
 
     [Fact]
-    public void WithProjectionOf_CopiesExplicitlyReimplementedResultSkipAndResultTake()
+    public void WithProjectionOf_IgnoresReimplementedResultSkipAndResultTake()
     {
         List<Person> people =
         [
@@ -200,11 +200,11 @@ public class SpecificationExtensionsTests
         var projection = new ReimplementedResultPagingSpec();
         var composed = new Specification<Person>().WithProjectionOf(projection);
 
-        composed.ResultSkip.Should().Be(1);
-        composed.ResultTake.Should().Be(0);
-        composed.Evaluate(people).Should().BeEmpty();
-        FluentActions.Invoking(() => composed.Query.Select(x => x.Name).Skip(2)).Should().Throw<DuplicateSkipException>();
-        FluentActions.Invoking(() => composed.Query.Select(x => x.Name).Take(2)).Should().Throw<DuplicateTakeException>();
+        composed.ResultSkip.Should().Be(-1);
+        composed.ResultTake.Should().Be(-1);
+        composed.Evaluate(people).Should().Equal("A", "B");
+        composed.Query.Select(x => x.Name).Skip(1).Take(1);
+        composed.Evaluate(people).Should().Equal("B");
     }
 
     [Fact]
@@ -236,17 +236,14 @@ public class SpecificationExtensionsTests
     }
 
     [Fact]
-    public void WithProjectionOf_ClearsReimplementedSkip()
+    public void WithProjectionOf_PreservesBuilderSkipAndItsDuplicateGuard()
     {
-        // Explicit Skip => -1 overriding base Query.Skip(5) must clear Skip and not emit Skip(-1) in Describe().
-        var clearedSource = new ReimplementedClearedSkipSourceSpec();
-        var plainProj = new Specification<Person, string>();
-        plainProj.Query.Select(p => p.Name);
-        var clearedComposed = clearedSource.WithProjectionOf(plainProj);
-        clearedComposed.Skip.Should().Be(-1);
-        clearedComposed.Describe().Should().Be("Specification<Person, String>: Select");
-        clearedComposed.Query.Skip(1);
-        clearedComposed.Skip.Should().Be(1);
+        var source = new ReimplementedClearedSkipSourceSpec();
+        var composed = source.WithProjectionOf(Specification.For<Person, string>(q => q.Select(p => p.Name)));
+
+        composed.Skip.Should().Be(5);
+        composed.Describe().Should().Be("Specification<Person, String>: Skip(5), Select");
+        FluentActions.Invoking(() => composed.Query.Skip(1)).Should().Throw<DuplicateSkipException>();
     }
 
     private sealed class ReimplementedClearedSkipSourceSpec : Specification<Person>, ISpecification<Person>

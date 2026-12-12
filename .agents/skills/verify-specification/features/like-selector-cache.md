@@ -14,7 +14,7 @@ Each ID is a label the driver prints after `PASS` or `FAIL`.
 - `like-no-regex`: `OpenSpecification.dll` references no `System.Text.RegularExpressions`, and `SqlLikeOption2` is gone.
 - `projection-*`: `Select`, `SelectMany`, each plain, with `Distinct()` and with post-projection `OrderBy`/`ThenBy`, evaluated 3 times through `Evaluate` and `EvaluatePaged` (page 2 of 4), equal LINQ's results every time.
 - `selector-reassigned` / `selectormany-reassigned`: calling `spec.Query.Select(...)` or `SelectMany(...)` again after evaluating makes the next `Evaluate` and `EvaluatePaged` use the new selector.
-- `selector-reimplemented` / `selectormany-reimplemented`: a `Specification<T, TResult>` subclass that re-implements `ISpecification<T, TResult>.Selector` or `SelectorMany` gets its own selector's results on every call.
+- `selector-reimplemented` and `selectormany-reimplemented` use the builder selector on repeated execution, even when a subclass supplies a conflicting selector through the interface.
 
 The compile-once behaviour itself isn't visible to a consumer; the unit tests check the cached delegate instance, and the run's BenchmarkDotNet workload shows its cost.
 
@@ -43,7 +43,7 @@ Recipes:
 
   `verify build` ends `build: exit 0`. `verify run` prints `PASS` on every line and ends `like-selector-cache: ALL PASS`.
 
-- **Merge-base comparison.** Run the same driver on `$B` (it compiles there): every `projection-*`, `selector*` and `like-invalid` line passes on both, while `like-oracle`, `like-fixed-*`, `like-pathological`, `like-null` and `like-no-regex` fail on the merge base. Diff the two outputs.
+- For comparisons with a revision that predates the retirement of hybrid specifications, build the archived driver from each revision. The two reimplemented-selector cases intentionally changed behavior.
 
 ## Gotchas
 

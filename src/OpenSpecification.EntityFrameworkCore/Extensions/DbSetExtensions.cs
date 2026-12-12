@@ -26,9 +26,7 @@ public static class DbSetExtensions
         ArgumentNullException.ThrowIfNull(specification);
         var result = await SpecificationEvaluator.Default.GetQuery(source, specification).ToListAsync(cancellationToken).ConfigureAwait(false);
 
-        return specification.PostProcessingAction is null
-            ? result
-            : specification.PostProcessingAction(result).AsList();
+        return specification.GetAction() is { } action ? action(result).AsList() : result;
     }
 
     /// <summary>
@@ -51,9 +49,7 @@ public static class DbSetExtensions
 
         var result = await SpecificationEvaluator.Default.GetQuery(source, specification).ToListAsync(cancellationToken).ConfigureAwait(false);
 
-        return specification.PostProcessingAction is null
-            ? result
-            : specification.PostProcessingAction(result).AsList();
+        return specification.GetAction() is { } action ? action(result).AsList() : result;
     }
 
     /// <summary>
@@ -73,9 +69,7 @@ public static class DbSetExtensions
         ArgumentNullException.ThrowIfNull(specification);
         var result = await SpecificationEvaluator.Default.GetQuery(source, specification).ToListAsync(cancellationToken).ConfigureAwait(false);
 
-        return specification.PostProcessingAction is null
-            ? result
-            : specification.PostProcessingAction(result);
+        return specification.GetAction() is { } action ? action(result) : result;
     }
 
     /// <summary>
@@ -98,9 +92,7 @@ public static class DbSetExtensions
 
         var result = await SpecificationEvaluator.Default.GetQuery(source, specification).ToListAsync(cancellationToken).ConfigureAwait(false);
 
-        return specification.PostProcessingAction is null
-            ? result
-            : specification.PostProcessingAction(result);
+        return specification.GetAction() is { } action ? action(result) : result;
     }
 
     /// <summary>

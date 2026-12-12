@@ -20,13 +20,10 @@ public class IgnoreQueryFiltersEvaluator : IEvaluator
     /// <inheritdoc/>
     public IQueryable<T> GetQuery<T>(IQueryable<T> query, ISpecification<T> specification) where T : class
     {
-        if (specification.IgnoreQueryFilters)
-        {
-            return query.IgnoreQueryFilters();
-        }
-
         if (specification is Specification<T> builtIn)
         {
+            if (builtIn.IgnoreQueryFilters) return query.IgnoreQueryFilters();
+
             var ownFilters = builtIn.OneOrManyIgnoredQueryFilters;
             if (ownFilters.IsEmpty)
             {
@@ -37,6 +34,8 @@ public class IgnoreQueryFiltersEvaluator : IEvaluator
                 ? (IReadOnlyCollection<string>)builtIn.IgnoredQueryFilters
                 : ownFilters.List);
         }
+
+        if (specification.IgnoreQueryFilters) return query.IgnoreQueryFilters();
 
         if (specification.IgnoredQueryFilters is { } filterKeys)
         {

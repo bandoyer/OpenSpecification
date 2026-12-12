@@ -1,5 +1,4 @@
-﻿using System.Collections;
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using OpenSpecification.Paging;
@@ -48,6 +47,8 @@ public class Specification<T, TResult> : Specification<T>, ISpecification<T, TRe
 
     internal override bool HasResultTake => _hasResultTake;
 
+    internal override bool IsExactBuiltInType => GetType() == typeof(Specification<T, TResult>);
+
     internal void SetResultSkip(int skip)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(skip);
@@ -64,24 +65,18 @@ public class Specification<T, TResult> : Specification<T>, ISpecification<T, TRe
         ResultTake = take;
     }
 
-    internal void CopyResultPagingFrom(Specification<T, TResult> source)
+    internal void CopyProjectionFrom(Specification<T, TResult> source)
     {
-        if (source.IsExactBuiltInType)
-        {
-            _hasResultSkip = source._hasResultSkip;
-            ResultSkip = source.ResultSkip;
-            _hasResultTake = source._hasResultTake;
-            ResultTake = source.ResultTake;
-            return;
-        }
-
-        ISpecification<T, TResult> sourceInterface = source;
-        var resultSkip = sourceInterface.ResultSkip;
-        var resultTake = sourceInterface.ResultTake;
-        _hasResultSkip = resultSkip >= 0;
-        ResultSkip = resultSkip;
-        _hasResultTake = resultTake >= 0;
-        ResultTake = resultTake;
+        Selector = source.Selector;
+        SelectorMany = source.SelectorMany;
+        PostProcessingAction = source.PostProcessingAction;
+        IsDistinct = source.IsDistinct;
+        GroupByPlan = source.GroupByPlan?.Clone();
+        _resultOrderSteps = source._resultOrderSteps.Clone();
+        _hasResultSkip = source._hasResultSkip;
+        _hasResultTake = source._hasResultTake;
+        ResultSkip = source.ResultSkip;
+        ResultTake = source.ResultTake;
     }
 
     /// <inheritdoc/>
@@ -96,102 +91,38 @@ public class Specification<T, TResult> : Specification<T>, ISpecification<T, TRe
         _resultOrderSteps.Add(OrderExpressionInfo<TResult>.Create(keySelector, orderType));
     }
 
-    internal Func<T, TResult> CompileSelector(Expression<Func<T, TResult>> selector)
+    internal Func<T, TResult> CompileSelector() => Compile(Selector!, ref _compiledSelector);
+
+    internal Func<T, IEnumerable<TResult>> CompileSelectorMany() => Compile(SelectorMany!, ref _compiledSelectorMany);
+
+    private static TDelegate Compile<TDelegate>(Expression<TDelegate> selector, ref Tuple<Expression<TDelegate>, TDelegate>? cache)
+        where TDelegate : Delegate
     {
-        var cached = _compiledSelector;
+        var cached = cache;
         if (cached is not null && ReferenceEquals(cached.Item1, selector))
         {
             return cached.Item2;
         }
 
         var compiled = selector.Compile();
-        _compiledSelector = Tuple.Create(selector, compiled);
+        cache = Tuple.Create(selector, compiled);
         return compiled;
     }
 
-    internal Func<T, IEnumerable<TResult>> CompileSelectorMany(Expression<Func<T, IEnumerable<TResult>>> selector)
+    internal override void DescribeQuery(SpecificationDescription description)
     {
-        var cached = _compiledSelectorMany;
-        if (cached is not null && ReferenceEquals(cached.Item1, selector))
-        {
-            return cached.Item2;
-        }
-
-        var compiled = selector.Compile();
-        _compiledSelectorMany = Tuple.Create(selector, compiled);
-        return compiled;
+        description.Count("Skip", Skip, HasSkip);
+        description.Count("Take", Take, HasTake);
+        GroupByPlan?.Describe(description);
+        description.Flag("Select", Selector is not null);
+        description.Flag("SelectMany", SelectorMany is not null);
+        description.Flag("Distinct", IsDistinct);
+        description.Count("ResultOrderBy", _resultOrderSteps.Count);
+        description.Count("ResultSkip", ResultSkip, _hasResultSkip);
+        description.Count("ResultTake", ResultTake, _hasResultTake);
+        description.Flag("PostProcessingAction(entity)", base.PostProcessingAction is not null);
+        description.Flag("PostProcessingAction(result)", PostProcessingAction is not null);
     }
-
-    internal OneOrMany<OrderExpressionInfo<TResult>> CloneResultOrderSteps() => _resultOrderSteps.Clone();
-
-    internal void SetResultOrderSteps(OneOrMany<OrderExpressionInfo<TResult>> steps)
-    {
-        _resultOrderSteps = steps;
-    }
-
-    internal override bool IsProjection => true;
-
-    internal override bool IsExactBuiltInType => GetType() == typeof(Specification<T, TResult>);
-
-    internal override void DescribeProjection(SpecificationDescription description)
-    {
-        if (IsExactBuiltInType)
-        {
-            if (GroupByPlan is { } exactPlan)
-            {
-                exactPlan.Describe(description);
-            }
-
-            description.Flag("Select", Selector is not null);
-            description.Flag("SelectMany", SelectorMany is not null);
-            return;
-        }
-
-        ISpecification<T, TResult> iface = this;
-        if (GroupByPlan is { } plan)
-        {
-            plan.Describe(description);
-        }
-        else
-        {
-            description.Flag("GroupBy", iface.IsGrouped);
-        }
-
-        description.Flag("Select", iface.Selector is not null);
-        description.Flag("SelectMany", iface.SelectorMany is not null);
-    }
-
-    internal override void DescribeResultOrdering(SpecificationDescription description)
-        => description.Count("ResultOrderBy", _resultOrderSteps.Count);
-
-    internal override void DescribeResultPaging(SpecificationDescription description)
-    {
-        if (IsExactBuiltInType)
-        {
-            description.Count("ResultSkip", ResultSkip, _hasResultSkip);
-            description.Count("ResultTake", ResultTake, _hasResultTake);
-            return;
-        }
-
-        ISpecification<T, TResult> iface = this;
-        var resultSkip = iface.ResultSkip;
-        var resultTake = iface.ResultTake;
-        description.Count("ResultSkip", resultSkip, resultSkip >= 0);
-        description.Count("ResultTake", resultTake, resultTake >= 0);
-    }
-
-    internal override void DescribeResultPostProcessing(SpecificationDescription description)
-    {
-        var hasPostProcessing = IsExactBuiltInType
-            ? PostProcessingAction is not null
-            : ((ISpecification<T, TResult>)this).PostProcessingAction is not null;
-        description.Flag("PostProcessingAction(result)", hasPostProcessing);
-    }
-
-    internal override bool HasPostProcessingAction
-        => ((ISpecification<T, TResult>)this).PostProcessingAction is not null
-            || PostProcessingAction is not null
-            || base.HasPostProcessingAction;
 
     /// <inheritdoc/>
     public new virtual IEnumerable<TResult> Evaluate(IEnumerable<T> entities)
@@ -383,10 +314,6 @@ public class Specification<T> : ISpecification<T>
     /// <inheritdoc/>
     public bool IsDistinct { get; internal set; } = false;
 
-    internal virtual bool IsProjection => false;
-
-    internal virtual bool IsExactBuiltInType => GetType() == typeof(Specification<T>);
-
     /// <summary>
     /// Returns a one-line summary of the clauses this specification defines, for logs, test failure messages and the
     /// debugger, such as <c>OrdersByCustomerSpec: Where(2), Search(1), Include(1), ThenInclude(1), OrderBy(2), Skip(10), Take(20), AsNoTracking, TagWith(1)</c>.
@@ -424,15 +351,14 @@ public class Specification<T> : ISpecification<T>
         description.Count("IncludeString", _includeStrings.Count);
         description.Count("OrderBy", _orderExpressions.Count);
 
-        if (IsExactBuiltInType)
-        {
-            DescribeOwn(description);
-        }
-        else
-        {
-            DescribeViaInterface(description);
-        }
-
+        DescribeQuery(description);
+        description.Flag("AsTracking", AsTracking);
+        description.Flag("AsNoTracking", AsNoTracking);
+        description.Flag("AsNoTrackingWithIdentityResolution", AsNoTrackingWithIdentityResolution);
+        description.Flag("AsSplitQuery", AsSplitQuery);
+        description.Flag("IgnoreQueryFilters", IgnoreQueryFilters);
+        description.Count("IgnoreQueryFilters", OneOrManyIgnoredQueryFilters.Count);
+        description.Flag("IgnoreAutoIncludes", IgnoreAutoIncludes);
         description.Count("TagWith", OneOrManyQueryTags.Count);
         description.Count("Items", _items?.Count ?? 0);
 
@@ -444,72 +370,12 @@ public class Specification<T> : ISpecification<T>
         return builder.ToString();
     }
 
-    private void DescribeOwn(SpecificationDescription description)
+    internal virtual void DescribeQuery(SpecificationDescription description)
     {
-        if (IsProjection)
-        {
-            description.Count("Skip", Skip, _hasSkip);
-            description.Count("Take", Take, _hasTake);
-            DescribeProjection(description);
-            description.Flag("Distinct", IsDistinct);
-            DescribeResultOrdering(description);
-            DescribeResultPaging(description);
-        }
-        else
-        {
-            description.Flag("Distinct", IsDistinct);
-            description.Count("Skip", Skip, _hasSkip);
-            description.Count("Take", Take, _hasTake);
-        }
+        description.Flag("Distinct", IsDistinct);
+        description.Count("Skip", Skip, _hasSkip);
+        description.Count("Take", Take, _hasTake);
         description.Flag("PostProcessingAction(entity)", PostProcessingAction is not null);
-        DescribeResultPostProcessing(description);
-        description.Flag("AsTracking", AsTracking);
-        description.Flag("AsNoTracking", AsNoTracking);
-        description.Flag("AsNoTrackingWithIdentityResolution", AsNoTrackingWithIdentityResolution);
-        description.Flag("AsSplitQuery", AsSplitQuery);
-        description.Flag("IgnoreQueryFilters", IgnoreQueryFilters);
-        description.Count("IgnoreQueryFilters", OneOrManyIgnoredQueryFilters.Count);
-        description.Flag("IgnoreAutoIncludes", IgnoreAutoIncludes);
-    }
-
-    private void DescribeViaInterface(SpecificationDescription description)
-    {
-        ISpecification<T> iface = this;
-
-        var skip = iface.Skip;
-        var take = iface.Take;
-        var isDistinct = iface.IsDistinct;
-
-        if (IsProjection)
-        {
-            description.Count("Skip", skip, skip >= 0);
-            description.Count("Take", take, take >= 0);
-            DescribeProjection(description);
-            description.Flag("Distinct", isDistinct);
-            DescribeResultOrdering(description);
-            DescribeResultPaging(description);
-            description.Flag("PostProcessingAction(entity)", iface.PostProcessingAction is not null);
-            DescribeResultPostProcessing(description);
-        }
-        else if (ProjectionTypeCache<T>.GetProjectionDescribeProperties(GetType()) is { } hybridProjection)
-        {
-            DescribeCustomProjectionSection(description, this, hybridProjection, skip, take, isDistinct);
-        }
-        else
-        {
-            description.Flag("Distinct", isDistinct);
-            description.Count("Skip", skip, skip >= 0);
-            description.Count("Take", take, take >= 0);
-            description.Flag("PostProcessingAction(entity)", iface.PostProcessingAction is not null);
-        }
-
-        description.Flag("AsTracking", iface.AsTracking);
-        description.Flag("AsNoTracking", iface.AsNoTracking);
-        description.Flag("AsNoTrackingWithIdentityResolution", iface.AsNoTrackingWithIdentityResolution);
-        description.Flag("AsSplitQuery", iface.AsSplitQuery);
-        description.Flag("IgnoreQueryFilters", iface.IgnoreQueryFilters);
-        description.Count("IgnoreQueryFilters", OneOrManyIgnoredQueryFilters.Count);
-        description.Flag("IgnoreAutoIncludes", iface.IgnoreAutoIncludes);
     }
 
     internal static string DescribeCustom(ISpecification<T> specification)
@@ -523,21 +389,7 @@ public class Specification<T> : ISpecification<T>
         description.Count("IncludeString", CountSequence(specification.IncludeStrings));
         description.Count("OrderBy", CountSequence(specification.OrderExpressions));
 
-        var skip = specification.Skip;
-        var take = specification.Take;
-        var isDistinct = specification.IsDistinct;
-
-        if (ProjectionTypeCache<T>.GetProjectionDescribeProperties(specification.GetType()) is { } projection)
-        {
-            DescribeCustomProjectionSection(description, specification, projection, skip, take, isDistinct);
-        }
-        else
-        {
-            description.Flag("Distinct", isDistinct);
-            description.Count("Skip", skip, skip >= 0);
-            description.Count("Take", take, take >= 0);
-            description.Flag("PostProcessingAction(entity)", specification.PostProcessingAction is not null);
-        }
+        specification.DescribeCustomQuery(description);
 
         description.Flag("AsTracking", specification.AsTracking);
         description.Flag("AsNoTracking", specification.AsNoTracking);
@@ -555,31 +407,6 @@ public class Specification<T> : ISpecification<T>
         }
 
         return builder.ToString();
-    }
-
-    private static void DescribeCustomProjectionSection(
-        SpecificationDescription description,
-        ISpecification<T> specification,
-        ProjectionDescribeProperties projection,
-        int skip,
-        int take,
-        bool isDistinct)
-    {
-        description.Count("Skip", skip, skip >= 0);
-        description.Count("Take", take, take >= 0);
-        description.Flag("GroupBy", projection.IsGrouped.GetValue(specification) is true);
-        description.Flag("Select", projection.Selector.GetValue(specification) is not null);
-        description.Flag("SelectMany", projection.SelectorMany.GetValue(specification) is not null);
-        description.Flag("Distinct", isDistinct);
-        description.Count("ResultOrderBy", CountUntypedSequence(projection.ResultOrderExpressions.GetValue(specification)));
-
-        var resultSkip = projection.ResultSkip.GetValue(specification) is int rs ? rs : -1;
-        var resultTake = projection.ResultTake.GetValue(specification) is int rt ? rt : -1;
-        description.Count("ResultSkip", resultSkip, resultSkip >= 0);
-        description.Count("ResultTake", resultTake, resultTake >= 0);
-
-        description.Flag("PostProcessingAction(entity)", specification.PostProcessingAction is not null);
-        description.Flag("PostProcessingAction(result)", projection.PostProcessingAction.GetValue(specification) is not null);
     }
 
     private static void DescribeIncludes(SpecificationDescription description, IEnumerable<IncludeExpressionInfo<T>>? includeExpressions)
@@ -600,17 +427,6 @@ public class Specification<T> : ISpecification<T>
         description.Count("Include", totalIncludes - thenIncludes);
         description.Count("ThenInclude", thenIncludes);
     }
-
-    private static int CountUntypedSequence(object? sequence)
-        => sequence switch
-        {
-            null => 0,
-            IReadOnlyCollection<IOrderExpressionInfo> readOnlyCollection => readOnlyCollection.Count,
-            IEnumerable<IOrderExpressionInfo> enumerable => enumerable.Count(),
-            ICollection nonGenericCollection => nonGenericCollection.Count,
-            IEnumerable enumerable => enumerable.Cast<object?>().Count(),
-            _ => 0,
-        };
 
     private static int CountThenIncludes(OneOrMany<IncludeExpressionInfo<T>> includeExpressions)
     {
@@ -633,26 +449,8 @@ public class Specification<T> : ISpecification<T>
         return count;
     }
 
-    private protected static int CountSequence<TItem>(IEnumerable<TItem>? sequence)
+    private static int CountSequence<TItem>(IEnumerable<TItem>? sequence)
         => sequence is null ? 0 : sequence.TryGetNonEnumeratedCount(out var count) ? count : sequence.Count();
-
-    internal virtual void DescribeProjection(SpecificationDescription description)
-    {
-    }
-
-    internal virtual void DescribeResultOrdering(SpecificationDescription description)
-    {
-    }
-
-    internal virtual void DescribeResultPaging(SpecificationDescription description)
-    {
-    }
-
-    internal virtual void DescribeResultPostProcessing(SpecificationDescription description)
-    {
-    }
-
-    internal virtual bool HasPostProcessingAction => PostProcessingAction is not null;
 
     /// <inheritdoc/>
     public Dictionary<string, object> Items => _items ??= [];
@@ -725,6 +523,9 @@ public class Specification<T> : ISpecification<T>
         => _queryMetadata is QueryMetadata metadata
             ? metadata.IgnoredQueryFilters
             : default;
+
+    // The released EF Core 12.0.0 IgnoreQueryFiltersEvaluator calls this getter.
+    internal virtual bool IsExactBuiltInType => GetType() == typeof(Specification<T>);
 
     // These signatures are also used by the released EF Core 12.0.0 provider.
     // Named and inline specifications both own their builder collections.
@@ -838,40 +639,18 @@ public class Specification<T> : ISpecification<T>
 
     private static void CopyState(Specification<T> source, Specification<T> target)
     {
-        if (source.IsExactBuiltInType)
-        {
-            target.PostProcessingAction = source.PostProcessingAction;
-            target._hasTake = source._hasTake;
-            target._hasSkip = source._hasSkip;
-            target.Take = source.Take;
-            target.Skip = source.Skip;
-            target.IgnoreAutoIncludes = source.IgnoreAutoIncludes;
-            target.IgnoreQueryFilters = source.IgnoreQueryFilters;
-            target.AsSplitQuery = source.AsSplitQuery;
-            target.AsNoTracking = source.AsNoTracking;
-            target.AsTracking = source.AsTracking;
-            target.AsNoTrackingWithIdentityResolution = source.AsNoTrackingWithIdentityResolution;
-            target.IsDistinct = source.IsDistinct;
-        }
-        else
-        {
-            ISpecification<T> sourceInterface = source;
-            target.PostProcessingAction = sourceInterface.PostProcessingAction;
-            var take = sourceInterface.Take;
-            var skip = sourceInterface.Skip;
-            target._hasTake = take >= 0;
-            target._hasSkip = skip >= 0;
-            target.Take = take;
-            target.Skip = skip;
-            target.IgnoreAutoIncludes = sourceInterface.IgnoreAutoIncludes;
-            target.IgnoreQueryFilters = sourceInterface.IgnoreQueryFilters;
-            target.AsSplitQuery = sourceInterface.AsSplitQuery;
-            target.AsNoTracking = sourceInterface.AsNoTracking;
-            target.AsTracking = sourceInterface.AsTracking;
-            target.AsNoTrackingWithIdentityResolution = sourceInterface.AsNoTrackingWithIdentityResolution;
-            target.IsDistinct = sourceInterface.IsDistinct;
-        }
-
+        target.PostProcessingAction = source.PostProcessingAction;
+        target._hasTake = source._hasTake;
+        target._hasSkip = source._hasSkip;
+        target.Take = source.Take;
+        target.Skip = source.Skip;
+        target.IgnoreAutoIncludes = source.IgnoreAutoIncludes;
+        target.IgnoreQueryFilters = source.IgnoreQueryFilters;
+        target.AsSplitQuery = source.AsSplitQuery;
+        target.AsNoTracking = source.AsNoTracking;
+        target.AsTracking = source.AsTracking;
+        target.AsNoTrackingWithIdentityResolution = source.AsNoTrackingWithIdentityResolution;
+        target.IsDistinct = source.IsDistinct;
         target._whereExpressions = source._whereExpressions.Clone();
         target._searchExpressions = source._searchExpressions.Clone();
         target._orderExpressions = source._orderExpressions.Clone();

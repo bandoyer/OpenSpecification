@@ -12,7 +12,7 @@ internal static class PagingExtensions
         PostProcessingGuard.EnsureNotSet(specification, operationName);
 
         // The values PaginationEvaluator applies.
-        if (specification.Skip > 0 || specification.Take >= 0)
+        if (specification.GetSkip() > 0 || specification.GetTake() >= 0)
             throw SpecificationErrors.PagedWithSkipOrTake(specification);
     }
 
@@ -28,7 +28,7 @@ internal static class PagingExtensions
         {
             var hasResultPaging = ResultOrderHelper.HasResultPaging(specification);
             var willThrowGroupPaging = plan.Skip > 0 || plan.Take >= 0;
-            if (willThrowGroupPaging || hasResultPaging || specification.Skip >= 0 || specification.Take >= 0 || ResultOrderHelper.HasOwnOrdering(specification))
+            if (willThrowGroupPaging || hasResultPaging || specification.GetSkip() >= 0 || specification.GetTake() >= 0 || ResultOrderHelper.HasOwnOrdering(specification))
             {
                 GroupByHelper.Validate(specification, plan);
             }
@@ -39,13 +39,10 @@ internal static class PagingExtensions
             return;
         }
 
-        if (specification.Selector is null && specification.SelectorMany is null)
-            throw SpecificationErrors.SelectorNotFound(specification);
-        if (specification.Selector is not null && specification.SelectorMany is not null)
-            throw SpecificationErrors.ConcurrentSelectors(specification);
+        specification.ValidateSelectors();
 
-        var willThrowPaging = specification.Skip > 0 || specification.Take >= 0 || specification.ResultSkip > 0 || specification.ResultTake >= 0;
-        if (willThrowPaging || (specification.Skip == 0 && ResultOrderHelper.HasOwnOrdering(specification)))
+        var willThrowPaging = specification.GetSkip() > 0 || specification.GetTake() >= 0 || specification.GetResultSkip() > 0 || specification.GetResultTake() >= 0;
+        if (willThrowPaging || (specification.GetSkip() == 0 && ResultOrderHelper.HasOwnOrdering(specification)))
         {
             ResultOrderHelper.ValidateNonGroupedProjection(specification);
         }

@@ -19,14 +19,16 @@ public class PaginationEvaluator : IEvaluator, IInMemoryEvaluator
     public IQueryable<T> GetQuery<T>(IQueryable<T> query, ISpecification<T> specification) where T : class
     {
         // If skip is 0, avoid adding to the IQueryable. It will generate more optimized SQL that way.
-        if (specification.Skip > 0)
+        var skip = specification.GetSkip();
+        if (skip > 0)
         {
-            query = query.Skip(specification.Skip);
+            query = query.Skip(skip);
         }
 
-        if (specification.Take >= 0)
+        var take = specification.GetTake();
+        if (take >= 0)
         {
-            query = query.Take(specification.Take);
+            query = query.Take(take);
         }
 
         return query;
@@ -35,14 +37,16 @@ public class PaginationEvaluator : IEvaluator, IInMemoryEvaluator
     /// <inheritdoc/>
     public IEnumerable<T> Evaluate<T>(IEnumerable<T> query, ISpecification<T> specification)
     {
-        if (specification.Skip > 0)
+        var skip = specification.GetSkip();
+        if (skip > 0)
         {
-            query = query.Skip(specification.Skip);
+            query = query.Skip(skip);
         }
 
-        if (specification.Take >= 0)
+        var take = specification.GetTake();
+        if (take >= 0)
         {
-            query = query.Take(specification.Take);
+            query = query.Take(take);
         }
 
         return query;

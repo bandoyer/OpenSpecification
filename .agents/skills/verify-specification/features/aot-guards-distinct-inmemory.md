@@ -1,17 +1,17 @@
-# AOT-clean guards, DistinctEvaluator cross-entity/hybrid fixes, and in-memory grouped Count/Any
+# Projection guards, distinct queries and grouped counts under NativeAOT
 
-Since #183, `OpenSpecification` caches projection-interface inspection per `(specType, typeof(T))` across `PostProcessingGuard`, `BulkSpecificationGuard`, and `DistinctEvaluator` (short-circuiting exact `Specification<T>` and `Specification<T, TResult>` without reflection), fixes `DistinctEvaluator` on cross-entity (`ISpecification<T>, ISpecification<TOther, TResult>`) and hybrid (`Specification<T>, ISpecification<T, TResult>`) specifications, replaces `criteria.AsQueryable()` in `InMemorySpecificationEvaluator.CountProjected`/`AnyProjected` with compiled in-memory `IGroupByPlan<T, TResult>.Count`/`Any` methods, and compiles with zero `IL2026`, `IL2070`, `IL2075`, and `IL3050` warnings under trim and NativeAOT analyzers.
+The closed projection interface identifies the projected entity and result type after an upcast. The guards and `DistinctEvaluator` use this information without inspecting runtime metadata. Grouped count and existence checks use the in-memory group plan.
 
 ## Sub-features
 
 - `trim-aot-publish`: `OpenSpecification` builds cleanly with `<IsTrimmable>true</IsTrimmable>` and `<IsAotCompatible>true</IsAotCompatible>` (with `IL2xxx`/`IL3xxx` treated as errors in `src/`), and `tests/aot-publish.sh` publishes and runs real NativeAOT (`PublishAot=true`) and trimmed JIT (`PublishTrimmed=true`, `SelfContained=true`, `TrimmerSingleWarn=false`) consumers on `net10.0` and `net11.0` with zero `IL*` warnings.
-- `distinct-cross-entity-and-hybrid`: `DistinctEvaluator` applies entity `Distinct()` for `CrossEntityCustomSpec` and `CrossEntityHybridSpec` evaluated as `ISpecification<Customer>`, and skips entity `Distinct()` for `HybridProjectionPostSpec` (deduplicating once post-projection), across both In-Memory and EF Core SQL Server.
-- `guards-parity`: `PostProcessingGuard` and `BulkSpecificationGuard` fail fast with `NotSupportedException` (0 SQL, 0 enumerations, 0 deletions) for named, upcast, custom, and hybrid projections/post-processing actions while allowing cross-entity specs on the non-projection entity.
+- The distinct queries apply entity `Distinct()` when the projection targets a different entity. A direct custom projection deduplicates only after projecting, both in memory and on SQL Server.
+- The bulk and post-processing guards reject unsupported operations before SQL, enumeration or deletion. The tests include upcasts, a builder action hidden by an interface property, and projections for a different entity.
 - `inmemory-grouped-count-any`: `InMemoryRepository<T>` grouped `CountAsync`, `AnyAsync`, and `PagedListAsync` match EF Core `RepositoryBase<T>` across non-distinct, distinct (including colliding projected values), single/multiple `Having`, all-filtered `Having`, ignored group `Skip`/`Take`, empty sources, selector non-invocation on non-distinct `CountAsync`/`AnyAsync`, and invalid grouped spec fail-fast, with zero `AsQueryable()` calls in `InMemorySpecificationEvaluator.cs`.
 
 ## How to get to it (user POV)
 
-- Use named `Specification<T>` / `Specification<T, TResult>`, custom, hybrid, or cross-entity specifications with `Distinct()`, `PostProcessingAction`, `RepositoryBase<T>`, `InMemoryRepository<T>`, or `InMemorySpecificationEvaluator`.
+- Use builder specifications and direct custom implementations with `Distinct()`, `PostProcessingAction`, `RepositoryBase<T>`, `InMemoryRepository<T>` or `InMemorySpecificationEvaluator`.
 - Run grouped `CountAsync`, `AnyAsync`, and `PagedListAsync` on `InMemoryRepository<T>`.
 - Build `OpenSpecification` with trim and NativeAOT analyzers enabled.
 
@@ -19,7 +19,7 @@ Since #183, `OpenSpecification` caches projection-interface inspection per `(spe
 
 Preconditions:
 
-- `verify doctor` passes.
+- Use the driver and library from the same revision. The driver includes deliberate OSPEC008 migration cases.
 - `T` is a tree from `verify tree <commit>` at #183 or later, and `S` is `.agents/skills/verify-specification/aot-guards-distinct-inmemory`.
 
 - **EF Core and In-Memory self-checking driver (`net11.0`):**

@@ -271,25 +271,6 @@ public sealed class HybridSpec : Specification<Item>, ISpecification<Item, strin
     PagedResult<string> ISpecification<Item, string>.EvaluatePaged(IEnumerable<Item> entities, IPagingFilter filter, PaginationSettings settings) => InMemorySpecificationEvaluator.Default.EvaluatePaged(entities, this, filter, settings);
 }
 
-public sealed class HybridDistinctSpec : Specification<Item>, ISpecification<Item, string>
-{
-    public HybridDistinctSpec()
-    {
-        Query.Distinct();
-    }
-
-    Expression<Func<Item, string>>? ISpecification<Item, string>.Selector => x => x.Tag;
-    Expression<Func<Item, IEnumerable<string>>>? ISpecification<Item, string>.SelectorMany => null;
-    Func<IEnumerable<string>, IEnumerable<string>>? ISpecification<Item, string>.PostProcessingAction => null;
-    IEnumerable<OrderExpressionInfo<string>> ISpecification<Item, string>.ResultOrderExpressions => [];
-    int ISpecification<Item, string>.ResultSkip => -1;
-    int ISpecification<Item, string>.ResultTake => -1;
-    bool ISpecification<Item, string>.IsGrouped => false;
-    IEnumerable<string> ISpecification<Item, string>.Evaluate(IEnumerable<Item> entities) => InMemorySpecificationEvaluator.Default.Evaluate(entities, this);
-    PagedResult<string> ISpecification<Item, string>.EvaluatePaged(IEnumerable<Item> entities, IPagingFilter filter) => InMemorySpecificationEvaluator.Default.EvaluatePaged(entities, this, filter);
-    PagedResult<string> ISpecification<Item, string>.EvaluatePaged(IEnumerable<Item> entities, IPagingFilter filter, PaginationSettings settings) => InMemorySpecificationEvaluator.Default.EvaluatePaged(entities, this, filter, settings);
-}
-
 public sealed class CrossEntityCustomSpec : CustomSpec<Item>, ISpecification<OtherEntity, string>
 {
     Dictionary<string, object> ISpecification<OtherEntity>.Items => new();
@@ -403,7 +384,7 @@ public static class Program
             s.Items["tenant"] = 1;
             return $"{empty}|{hadItems}|{((ISpecification<Item>)s).Describe()}";
         });
-        CheckEqual("hybrid Describe()", "HybridSpec: Select, ResultOrderBy(2)", () => new HybridSpec().Describe());
+        CheckEqual("Describe() ignores an added projection interface", "HybridSpec: (empty)", () => new HybridSpec().Describe());
         CheckEqual("custom entity CountOnly Describe()", "CustomSpec<Item>: Where(2), TagWith(1), Items(2)", () =>
             ((ISpecification<Item>)new CustomSpec<Item>
             {
@@ -449,6 +430,9 @@ public static class Program
         projPostSpec.Query.Select(x => x.Name).PostProcessingAction(xs => xs);
         await CheckThrowsAsync<NotSupportedException>("PostProcessingGuard CountAsync upcast projection", () => repo.CountAsync((ISpecification<Item>)projPostSpec));
 
+        ISpecification<Item> customPost = new CustomSpec<Item, int> { Selector = x => x.Id, PostProcessingAction = xs => xs };
+        await CheckThrowsAsync<NotSupportedException>("PostProcessingGuard CountAsync upcast custom value projection", () => repo.CountAsync(customPost));
+
         var hybridPostSpec = new HybridSpec { ProjectedPostAction = xs => xs };
         await CheckThrowsAsync<NotSupportedException>("PostProcessingGuard CountAsync hybrid projection", () => repo.CountAsync((ISpecification<Item>)hybridPostSpec));
 
@@ -464,7 +448,7 @@ public static class Program
         var deleted = await repo.DeleteRangeAsync(crossEntityDelete);
         Check("BulkSpecificationGuard allows cross-entity spec", deleted == 1 && await repo.CountAsync() == 3);
 
-        // 4. DistinctEvaluator (entity cross-entity, named projection, hybrid projection)
+        // 4. DistinctEvaluator (entity cross-entity, named projection, custom projection)
         var duplicateRef = new Item { Id = 10, Name = "dup", Tag = "aa" };
         var crossDistinct = new CrossEntityCustomSpec { IsDistinct = true };
         var distinctEntities = InMemorySpecificationEvaluator.Default.Evaluate([duplicateRef, duplicateRef], crossDistinct).ToList();
@@ -473,8 +457,8 @@ public static class Program
         var distinctNamed = InMemorySpecificationEvaluator.Default.Evaluate(seed, new DistinctProjSpec()).ToList();
         Check("DistinctEvaluator named projection Distinct", string.Join(",", distinctNamed) == "aa,ab,ba");
 
-        var distinctHybrid = InMemorySpecificationEvaluator.Default.Evaluate(seed, (ISpecification<Item, string>)new HybridDistinctSpec()).ToList();
-        Check("DistinctEvaluator hybrid projection Distinct", distinctHybrid.Count == 3);
+        var distinctCustom = InMemorySpecificationEvaluator.Default.Evaluate(seed, new CustomSpec<Item, string> { Selector = x => x.Tag, IsDistinct = true }).ToList();
+        Check("DistinctEvaluator custom projection Distinct", string.Join(",", distinctCustom.Order()) == "aa,ab,ba");
 
         // 5. InMemorySpecificationEvaluator + InMemoryRepository<T> (grouped Count/Any/Paged + convention keys + cancellation)
         var groupedRepo = new InMemoryRepository<Item>(seed);

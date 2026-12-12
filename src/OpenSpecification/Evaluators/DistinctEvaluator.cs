@@ -25,8 +25,8 @@ public class DistinctEvaluator : IEvaluator, IInMemoryEvaluator
         => ShouldApplyEntityDistinct(specification) ? query.Distinct() : query;
 
     internal static bool IsDistinctSpecification<T>(ISpecification<T> specification)
-        => specification.IsDistinct;
+        => specification is Specification<T> builtIn ? builtIn.IsDistinct : specification.IsDistinct;
 
     private static bool ShouldApplyEntityDistinct<T>(ISpecification<T> specification)
-        => specification.IsDistinct && !ProjectionTypeCache<T>.IsProjection(specification);
+        => IsDistinctSpecification(specification) && !specification.IsProjection;
 }

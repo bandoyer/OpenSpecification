@@ -164,7 +164,7 @@ public class InterfaceConsolidationTests
     }
 
     [Fact]
-    public void BuiltInOrderingUsesTheBuilderEvenWhenTheInterfaceIsReimplemented()
+    public void BuiltInQueriesUseTheBuilderEvenWhenTheInterfaceIsReimplemented()
     {
         string[] names = ["Z", "A", "A"];
         ISpecification<string, string> ordered = new ReimplementedOrdering();
@@ -173,9 +173,8 @@ public class InterfaceConsolidationTests
 
         InMemorySpecificationEvaluator.Default.Evaluate(names, ordered).Should().Equal("Z", "A", "A");
         ordered.EvaluatePaged(names, new PagingFilter { Page = 1, PageSize = 2 }).Items.Should().Equal("Z", "A");
-        InMemorySpecificationEvaluator.Default.Evaluate(names, distinct).Should().Equal("Z", "A");
-        FluentActions.Invoking(() => InMemorySpecificationEvaluator.Default.Evaluate(names, grouped).ToList())
-            .Should().Throw<NotSupportedException>().WithMessage("*ReimplementedGrouped*IsGrouped = true*");
+        InMemorySpecificationEvaluator.Default.Evaluate(names, distinct).Should().Equal(names);
+        InMemorySpecificationEvaluator.Default.Evaluate(names, grouped).Should().Equal(names);
     }
 
     [Fact]

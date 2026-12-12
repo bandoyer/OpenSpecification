@@ -1,6 +1,6 @@
 // Self-checking EF Core + In-Memory verification driver for #183:
-// 1. DistinctEvaluator on cross-entity (CrossEntityCustomSpec, CrossEntityHybridSpec) and hybrid
-//    (HybridProjectionPostSpec) specifications across In-Memory and EF Core SQL Server.
+// 1. DistinctEvaluator on cross-entity (CrossEntityCustomSpec, CrossEntityHybridSpec) and direct custom
+//    (CustomProjectionPostSpec) specifications across In-Memory and EF Core SQL Server.
 // 2. PostProcessingGuard and BulkSpecificationGuard parity across named Specification<T>, upcast
 //    Specification<T, TResult>, custom, hybrid, and cross-entity specifications (0 SQL, 0 enumerations, 0 deletions).
 // 3. InMemoryRepository<T> grouped CountAsync, AnyAsync, and PagedListAsync parity with EF Core RepositoryBase<T>
@@ -124,18 +124,18 @@ async Task VerifyDistinctCrossEntityAndHybridAsync()
     var crossHybridExpr = DistinctEvaluator.Instance.GetQuery(duplicatedInMemory.AsQueryable(), crossHybrid).Expression.ToString();
     Check("distinct-cross-hybrid-getquery-expr", crossHybridExpr.Contains(".Distinct()", StringComparison.Ordinal), crossHybridExpr);
 
-    // 3. HybridProjectionPostSpec: Specification<Customer>, ISpecification<Customer, string> with IsDistinct=true
-    var hybridProj = new HybridProjectionPostSpec(isDistinct: true, hasProjectionPostProcessing: false);
-    var hybridUpcastInMem = DistinctEvaluator.Instance.Evaluate(duplicatedInMemory, (ISpecification<Customer>)hybridProj).ToList();
-    Check("distinct-hybrid-proj-skips-entity-inmemory", hybridUpcastInMem.Count == 3, $"count={hybridUpcastInMem.Count}");
+    // 3. Direct ISpecification<Customer, string> with IsDistinct=true
+    var customProj = new CustomProjectionPostSpec { IsDistinct = true, PostProcessingAction = null };
+    var customUpcastInMem = DistinctEvaluator.Instance.Evaluate(duplicatedInMemory, (ISpecification<Customer>)customProj).ToList();
+    Check("distinct-custom-proj-skips-entity-inmemory", customUpcastInMem.Count == 3, $"count={customUpcastInMem.Count}");
 
-    var hybridUpcastExpr = DistinctEvaluator.Instance.GetQuery(duplicatedInMemory.AsQueryable(), (ISpecification<Customer>)hybridProj).Expression.ToString();
-    Check("distinct-hybrid-proj-skips-entity-getquery-expr", !hybridUpcastExpr.Contains(".Distinct()", StringComparison.Ordinal), hybridUpcastExpr);
+    var customUpcastExpr = DistinctEvaluator.Instance.GetQuery(duplicatedInMemory.AsQueryable(), (ISpecification<Customer>)customProj).Expression.ToString();
+    Check("distinct-custom-proj-skips-entity-getquery-expr", !customUpcastExpr.Contains(".Distinct()", StringComparison.Ordinal), customUpcastExpr);
 
-    var hybridProjectedInMem = InMemorySpecificationEvaluator.Default.Evaluate(duplicatedInMemory, (ISpecification<Customer, string>)hybridProj).ToList();
-    Check("distinct-hybrid-proj-post-projection-inmemory",
-        hybridProjectedInMem.SequenceEqual(["Ada", "Grace"]),
-        $"items=[{string.Join(",", hybridProjectedInMem)}]");
+    var customProjectedInMem = InMemorySpecificationEvaluator.Default.Evaluate(duplicatedInMemory, (ISpecification<Customer, string>)customProj).ToList();
+    Check("distinct-custom-proj-post-projection-inmemory",
+        customProjectedInMem.SequenceEqual(["Ada", "Grace"]),
+        $"items=[{string.Join(",", customProjectedInMem)}]");
 
     // 4. EF Core SQL Server checks
     await using var db = new AuditDbContext(options);
@@ -145,14 +145,14 @@ async Task VerifyDistinctCrossEntityAndHybridAsync()
     var crossHybridSql = SpecificationEvaluator.Default.GetQuery(db.Customers.AsQueryable(), (ISpecification<Customer>)crossHybrid).ToQueryString();
     Check("distinct-cross-hybrid-sql", crossHybridSql.Contains("SELECT DISTINCT", StringComparison.OrdinalIgnoreCase), "SQL contains SELECT DISTINCT");
 
-    var hybridEntitySql = SpecificationEvaluator.Default.GetQuery(db.Customers.AsQueryable(), (ISpecification<Customer>)hybridProj).ToQueryString();
-    Check("distinct-hybrid-proj-upcast-no-entity-distinct-sql", !hybridEntitySql.Contains("SELECT DISTINCT", StringComparison.OrdinalIgnoreCase), "Upcast SQL omits entity DISTINCT");
+    var customEntitySql = SpecificationEvaluator.Default.GetQuery(db.Customers.AsQueryable(), (ISpecification<Customer>)customProj).ToQueryString();
+    Check("distinct-custom-proj-upcast-no-entity-distinct-sql", !customEntitySql.Contains("SELECT DISTINCT", StringComparison.OrdinalIgnoreCase), "Upcast SQL omits entity DISTINCT");
 
-    var hybridProjectedSql = SpecificationEvaluator.Default.GetQuery(db.Customers.AsQueryable(), (ISpecification<Customer, string>)hybridProj).ToQueryString();
-    var hybridProjectedRows = await SpecificationEvaluator.Default.GetQuery(db.Customers.AsQueryable(), (ISpecification<Customer, string>)hybridProj).OrderBy(x => x).ToListAsync();
-    Check("distinct-hybrid-proj-sql-and-rows",
-        hybridProjectedSql.Contains("SELECT DISTINCT", StringComparison.OrdinalIgnoreCase) && hybridProjectedRows.SequenceEqual(["Ada", "Grace"]),
-        $"rows=[{string.Join(",", hybridProjectedRows)}]");
+    var customProjectedSql = SpecificationEvaluator.Default.GetQuery(db.Customers.AsQueryable(), (ISpecification<Customer, string>)customProj).ToQueryString();
+    var customProjectedRows = await SpecificationEvaluator.Default.GetQuery(db.Customers.AsQueryable(), (ISpecification<Customer, string>)customProj).OrderBy(x => x).ToListAsync();
+    Check("distinct-custom-proj-sql-and-rows",
+        customProjectedSql.Contains("SELECT DISTINCT", StringComparison.OrdinalIgnoreCase) && customProjectedRows.SequenceEqual(["Ada", "Grace"]),
+        $"rows=[{string.Join(",", customProjectedRows)}]");
 }
 
 async Task VerifyGuardsParityAsync()
@@ -164,7 +164,6 @@ async Task VerifyGuardsParityAsync()
     var namedProjOk = new NamedProjectionSpec();
     var namedProjPost = new NamedProjectionPostSpec();
     var reimplProjPost = new ReimplementedProjectionPostSpec();
-    var dualProjPost = new DoubleProjectionPostSpec();
     var customProjPost = new CustomProjectionPostSpec();
     var hybridProjPost = new HybridProjectionPostSpec(isDistinct: false, hasProjectionPostProcessing: true);
     var hybridProjNoPost = new HybridProjectionPostSpec(isDistinct: false, hasProjectionPostProcessing: false);
@@ -194,7 +193,6 @@ async Task VerifyGuardsParityAsync()
     AssertEvaluatePagedThrows("guard-evalpaged-named-entity-post", namedEntityPost, nameof(NamedEntityPostSpec));
     AssertEvaluatePagedThrows("guard-evalpaged-upcast-named-proj-post", namedProjPost, nameof(NamedProjectionPostSpec));
     AssertEvaluatePagedThrows("guard-evalpaged-upcast-reimpl-proj-post", reimplProjPost, nameof(ReimplementedProjectionPostSpec));
-    AssertEvaluatePagedThrows("guard-evalpaged-upcast-dual-proj-post", dualProjPost, nameof(DoubleProjectionPostSpec));
     AssertEvaluatePagedThrows("guard-evalpaged-upcast-custom-proj-post", customProjPost, nameof(CustomProjectionPostSpec));
     AssertEvaluatePagedThrows("guard-evalpaged-upcast-hybrid-proj-post", hybridProjPost, nameof(HybridProjectionPostSpec));
 
@@ -234,25 +232,31 @@ async Task VerifyGuardsParityAsync()
 
     await AssertThrowsZeroSqlAsync("guard-inmem-count-hybrid-post", () => memRepo.CountAsync((ISpecification<Customer>)hybridProjPost), nameof(HybridProjectionPostSpec), false);
     await AssertThrowsZeroSqlAsync("guard-inmem-any-custom-post", () => memRepo.AnyAsync((ISpecification<Customer>)customProjPost), nameof(CustomProjectionPostSpec), false);
+#pragma warning disable OSPEC004 // Verify the runtime rejects post-processing before reading any rows.
     await AssertThrowsZeroSqlAsync("guard-inmem-first-upcast-proj-post", () => memRepo.FirstOrDefaultAsync((ISpecification<Customer>)namedProjPost), nameof(NamedProjectionPostSpec), false);
     await AssertThrowsZeroSqlAsync("guard-inmem-count-reimpl-proj-post", () => memRepo.CountAsync((ISpecification<Customer>)reimplProjPost), nameof(ReimplementedProjectionPostSpec), false);
-    await AssertThrowsZeroSqlAsync("guard-inmem-count-dual-proj-post", () => memRepo.CountAsync((ISpecification<Customer>)dualProjPost), nameof(DoubleProjectionPostSpec), false);
+#pragma warning restore OSPEC004
+#pragma warning disable OSPEC007 // Exercise the runtime bulk guards with upcast projections.
     await AssertThrowsZeroSqlAsync("guard-inmem-bulk-delete-hybrid-nopost", () => memRepo.DeleteRangeAsync((ISpecification<Customer>)hybridProjNoPost), nameof(HybridProjectionPostSpec), false);
     await AssertThrowsZeroSqlAsync("guard-inmem-bulk-execdelete-named-proj", () => memRepo.ExecuteDeleteAsync((ISpecification<Customer>)namedProjOk), nameof(NamedProjectionSpec), false);
+#pragma warning restore OSPEC007
     Check("guard-inmem-no-deletions-after-rejected-bulk", (await memRepo.CountAsync()) == 1, $"remaining={await memRepo.CountAsync()}");
 
     // EF Core RepositoryBase<Customer> fail-fast with 0 SQL and 0 deletions
     await using (var db = new AuditDbContext(options))
     {
         var repo = new CustomerRepository(db);
+#pragma warning disable OSPEC004 // Verify the runtime rejects post-processing before sending SQL.
         await AssertThrowsZeroSqlAsync("guard-ef-first-named-entity-post", () => repo.FirstOrDefaultAsync(namedEntityPost), nameof(NamedEntityPostSpec), true);
         await AssertThrowsZeroSqlAsync("guard-ef-count-upcast-proj-post", () => repo.CountAsync((ISpecification<Customer>)namedProjPost), nameof(NamedProjectionPostSpec), true);
         await AssertThrowsZeroSqlAsync("guard-ef-count-reimpl-proj-post", () => repo.CountAsync((ISpecification<Customer>)reimplProjPost), nameof(ReimplementedProjectionPostSpec), true);
-        await AssertThrowsZeroSqlAsync("guard-ef-count-dual-proj-post", () => repo.CountAsync((ISpecification<Customer>)dualProjPost), nameof(DoubleProjectionPostSpec), true);
+#pragma warning restore OSPEC004
         await AssertThrowsZeroSqlAsync("guard-ef-any-custom-post", () => repo.AnyAsync((ISpecification<Customer>)customProjPost), nameof(CustomProjectionPostSpec), true);
         await AssertThrowsZeroSqlAsync("guard-ef-any-hybrid-post", () => repo.AnyAsync((ISpecification<Customer>)hybridProjPost), nameof(HybridProjectionPostSpec), true);
+#pragma warning disable OSPEC007 // Exercise the runtime bulk guards with upcast projections.
         await AssertThrowsZeroSqlAsync("guard-ef-execdelete-hybrid-nopost", () => repo.ExecuteDeleteAsync((ISpecification<Customer>)hybridProjNoPost), nameof(HybridProjectionPostSpec), true);
         await AssertThrowsZeroSqlAsync("guard-ef-deleterange-named-proj", () => repo.DeleteRangeAsync((ISpecification<Customer>)namedProjOk), nameof(NamedProjectionSpec), true);
+#pragma warning restore OSPEC007
 
         // Cross-entity specs succeed on Customer queries and bulk ops
         Check("guard-ef-cross-custom-count-ok", (await repo.CountAsync((ISpecification<Customer>)crossCustom)) == 3, "cross-custom count=3");
@@ -524,41 +528,25 @@ sealed class NamedProjectionPostSpec : Specification<Customer, string>
     }
 }
 
+#pragma warning disable OSPEC008 // Intentional hybrid fixture
 sealed class ReimplementedProjectionPostSpec : Specification<Customer, string>, ISpecification<Customer, string>
+#pragma warning restore OSPEC008
 {
     public ReimplementedProjectionPostSpec()
     {
         Query.Select(c => c.Name);
+        Query.PostProcessingAction(items => items.Reverse());
     }
 
     Func<IEnumerable<string>, IEnumerable<string>>? ISpecification<Customer, string>.PostProcessingAction
-        => items => items.Reverse();
-}
-
-sealed class DoubleProjectionPostSpec : Specification<Customer, string>, ISpecification<Customer, int>
-{
-    public DoubleProjectionPostSpec()
-    {
-        Query.Select(c => c.Name);
-    }
-
-    Expression<Func<Customer, int>>? ISpecification<Customer, int>.Selector => c => c.Id;
-    Expression<Func<Customer, IEnumerable<int>>>? ISpecification<Customer, int>.SelectorMany => null;
-    Func<IEnumerable<int>, IEnumerable<int>>? ISpecification<Customer, int>.PostProcessingAction => items => items.Reverse();
-    IEnumerable<int> ISpecification<Customer, int>.Evaluate(IEnumerable<Customer> entities) => entities.Select(c => c.Id);
-    IEnumerable<OrderExpressionInfo<int>> ISpecification<Customer, int>.ResultOrderExpressions => [];
-    int ISpecification<Customer, int>.ResultSkip => -1;
-    int ISpecification<Customer, int>.ResultTake => -1;
-    bool ISpecification<Customer, int>.IsGrouped => false;
-    PagedResult<int> ISpecification<Customer, int>.EvaluatePaged(IEnumerable<Customer> entities, IPagingFilter filter) => throw new NotImplementedException();
-    PagedResult<int> ISpecification<Customer, int>.EvaluatePaged(IEnumerable<Customer> entities, IPagingFilter filter, PaginationSettings settings) => throw new NotImplementedException();
+        => null;
 }
 
 sealed class CustomProjectionPostSpec : ISpecification<Customer, string>
 {
     public Expression<Func<Customer, string>>? Selector => c => c.Name;
     public Expression<Func<Customer, IEnumerable<string>>>? SelectorMany => null;
-    public Func<IEnumerable<string>, IEnumerable<string>>? PostProcessingAction => items => items.Reverse();
+    public Func<IEnumerable<string>, IEnumerable<string>>? PostProcessingAction { get; init; } = items => items.Reverse();
     Func<IEnumerable<Customer>, IEnumerable<Customer>>? ISpecification<Customer>.PostProcessingAction => null;
     public Dictionary<string, object> Items { get; } = [];
     public IEnumerable<WhereExpressionInfo<Customer>> WhereExpressions => [];
@@ -578,7 +566,7 @@ sealed class CustomProjectionPostSpec : ISpecification<Customer, string>
     public IEnumerable<Customer> Evaluate(IEnumerable<Customer> entities) => entities;
     IEnumerable<string> ISpecification<Customer, string>.Evaluate(IEnumerable<Customer> entities) => entities.Select(c => c.Name);
     public bool IsSatisfiedBy(Customer entity) => true;
-    public bool IsDistinct => false;
+    public bool IsDistinct { get; init; }
     public IEnumerable<string> IgnoredQueryFilters => [];
     public IEnumerable<OrderExpressionInfo<string>> ResultOrderExpressions => [];
     public int ResultSkip => -1;
@@ -635,7 +623,9 @@ sealed class CrossEntityCustomSpec(bool isDistinct, bool hasProductPostProcessin
     PagedResult<string> ISpecification<Product, string>.EvaluatePaged(IEnumerable<Product> entities, IPagingFilter filter, PaginationSettings settings) => throw new NotImplementedException();
 }
 
+#pragma warning disable OSPEC008 // Intentional hybrid fixture
 sealed class HybridProjectionPostSpec : Specification<Customer>, ISpecification<Customer, string>
+#pragma warning restore OSPEC008
 {
     private readonly bool _hasProjectionPostProcessing;
 
@@ -661,7 +651,9 @@ sealed class HybridProjectionPostSpec : Specification<Customer>, ISpecification<
     PagedResult<string> ISpecification<Customer, string>.EvaluatePaged(IEnumerable<Customer> entities, IPagingFilter filter, PaginationSettings settings) => throw new NotImplementedException();
 }
 
+#pragma warning disable OSPEC008 // Intentional hybrid fixture
 sealed class CrossEntityHybridSpec : Specification<Customer>, ISpecification<Product, string>
+#pragma warning restore OSPEC008
 {
     private readonly bool _hasProductPostProcessing;
 

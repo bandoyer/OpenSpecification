@@ -136,11 +136,11 @@ public class DistinctEvaluatorTests
 
         var evaluated = _evaluator.Evaluate(input, (ISpecification<Customer>)spec).ToList();
         var query = _evaluator.GetQuery(input.AsQueryable(), (ISpecification<Customer>)spec);
-        var projected = InMemorySpecificationEvaluator.Default.Evaluate(input, (ISpecification<Customer, string>)spec).ToList();
+        Action project = () => InMemorySpecificationEvaluator.Default.Evaluate(input, (ISpecification<Customer, string>)spec);
 
         evaluated.Should().HaveCount(3);
         query.Expression.ToString().Should().NotContain(".Distinct()");
-        projected.Should().Equal(["A"]);
+        project.Should().Throw<NotSupportedException>().WithMessage("*projection interface*");
     }
 
     private class CustomEntityDistinctSpec(bool isDistinct) : ISpecification<Customer>

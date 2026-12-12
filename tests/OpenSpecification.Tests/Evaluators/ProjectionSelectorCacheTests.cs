@@ -117,23 +117,25 @@ public class ProjectionSelectorCacheTests
     }
 
     [Fact]
-    public void Evaluate_UsesReimplementedInterfaceSelector_OnEveryCall()
+    public void Evaluate_UsesTheBuilderSelectorEvenWhenTheInterfaceIsReimplemented()
     {
         var spec = new ReimplementedSelectorSpec();
+        FluentActions.Invoking(() => spec.Evaluate(_people)).Should().Throw<SelectorNotFoundException>();
 
-        spec.Evaluate(_people).Should().Equal("ANN", "BOB", "CID");
-        spec.Evaluate(_people).Should().Equal("ANN", "BOB", "CID");
-        spec.EvaluatePaged(_people, new PagingFilter { Page = 2, PageSize = 2 }).Items.Should().Equal("CID");
+        spec.Query.Select(x => x.Name);
+        spec.Evaluate(_people).Should().Equal("ann", "bob", "cid");
+        spec.EvaluatePaged(_people, new PagingFilter { Page = 2, PageSize = 2 }).Items.Should().Equal("cid");
     }
 
     [Fact]
-    public void Evaluate_UsesReimplementedInterfaceSelectorMany_OnEveryCall()
+    public void Evaluate_UsesTheBuilderSelectorManyEvenWhenTheInterfaceIsReimplemented()
     {
         var spec = new ReimplementedSelectorManySpec();
+        FluentActions.Invoking(() => spec.Evaluate(_people)).Should().Throw<SelectorNotFoundException>();
 
-        spec.Evaluate(_people).Should().Equal("a!", "b!", "c!", "d!", "e!");
-        spec.Evaluate(_people).Should().Equal("a!", "b!", "c!", "d!", "e!");
-        spec.EvaluatePaged(_people, new PagingFilter { Page = 1, PageSize = 2 }).Items.Should().Equal("a!", "b!");
+        spec.Query.SelectMany(x => x.Tags);
+        spec.Evaluate(_people).Should().Equal("a", "b", "c", "d", "e");
+        spec.EvaluatePaged(_people, new PagingFilter { Page = 1, PageSize = 2 }).Items.Should().Equal("a", "b");
     }
 
     private sealed class ReimplementedSelectorSpec : Specification<Person, string>, ISpecification<Person, string>

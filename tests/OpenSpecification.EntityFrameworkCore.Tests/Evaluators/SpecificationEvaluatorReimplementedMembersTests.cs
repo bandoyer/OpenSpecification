@@ -19,25 +19,25 @@ public class SpecificationEvaluatorReimplementedMembersTests(TestFactory factory
     }
 
     [Fact]
-    public async Task ReimplementedIsDistinct_DeduplicatesAndCountsTheProjectedRows()
+    public async Task ReimplementedIsDistinct_LeavesTheBuilderProjectionUnchanged()
     {
         await SeedNamesAsync();
         var repo = new Repository<Country>(DbContext);
         var spec = new ReimplementedDistinct();
 
-        (await repo.ListAsync(spec)).Should().BeEquivalentTo(["A", "Z"]);
-        (await repo.CountAsync(spec)).Should().Be(2);
+        (await repo.ListAsync(spec)).Should().BeEquivalentTo(["A", "A", "Z"]);
+        (await repo.CountAsync(spec)).Should().Be(3);
     }
 
     [Fact]
-    public async Task ReimplementedIsGroupedTrue_ThrowsNotSupportedException()
+    public async Task ReimplementedIsGrouped_LeavesTheBuilderProjectionUnchanged()
     {
+        await SeedNamesAsync();
         var repo = new Repository<Country>(DbContext);
+        var spec = new ReimplementedGrouped();
 
-        await FluentActions.Awaiting(() => repo.ListAsync(new ReimplementedGrouped()))
-            .Should().ThrowAsync<NotSupportedException>().WithMessage("*ReimplementedGrouped*IsGrouped = true*");
-        await FluentActions.Awaiting(() => repo.CountAsync(new ReimplementedGrouped()))
-            .Should().ThrowAsync<NotSupportedException>().WithMessage("*ReimplementedGrouped*IsGrouped = true*");
+        (await repo.ListAsync(spec)).Should().BeEquivalentTo(["A", "A", "Z"]);
+        (await repo.CountAsync(spec)).Should().Be(3);
     }
 
     [Fact]

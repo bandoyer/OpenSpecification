@@ -19,7 +19,7 @@ public class AsSplitQueryEvaluator : IEvaluator
     /// <inheritdoc/>
     public IQueryable<T> GetQuery<T>(IQueryable<T> query, ISpecification<T> specification) where T : class
     {
-        if (specification.AsSplitQuery)
+        if (specification is Specification<T> spec ? spec.AsSplitQuery : specification.AsSplitQuery)
         {
             query = query.AsSplitQuery();
         }
