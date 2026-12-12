@@ -19,7 +19,9 @@ internal sealed class SpecificationDescription(StringBuilder builder, bool neste
 
     public void Count(string name, int count) => Count(name, count, count > 0);
 
-    public void Count(string name, int value, bool isSet)
+    internal void Page(string name, int value) => Count(name, value, value >= 0);
+
+    private void Count(string name, int value, bool isSet)
     {
         if (!isSet) return;
         Separate();
@@ -50,8 +52,6 @@ internal sealed class SpecificationDescription(StringBuilder builder, bool neste
         Flag("PostProcessingAction(entity)", ((ISpecification<T>)specification).PostProcessingAction is not null);
         Flag("PostProcessingAction(result)", specification.PostProcessingAction is not null);
     }
-
-    private void Page(string name, int value) => Count(name, value, value >= 0);
 
     private void Separate()
     {

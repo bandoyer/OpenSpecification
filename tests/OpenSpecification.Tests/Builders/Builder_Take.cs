@@ -69,6 +69,17 @@ public class Builder_Take
     }
 
     [Fact]
+    public void ThrowsDuplicateTakeException_GivenZeroTake()
+    {
+        var spec = new Specification<Customer>();
+        spec.Query.Take(0);
+        FluentActions.Invoking(() => spec.Query.Take(-1))
+            .Should().Throw<ArgumentOutOfRangeException>().WithParameterName("take");
+        FluentActions.Invoking(() => spec.Query.Take(1)).Should().Throw<DuplicateTakeException>();
+        spec.Take.Should().Be(0);
+    }
+
+    [Fact]
     public void ThrowsArgumentOutOfRangeExceptionAtomically_GivenNegativeTakeWhenConditionIsTrue()
     {
         var spec1 = new Specification<Customer>();

@@ -34,34 +34,29 @@ public class Specification<T, TResult> : Specification<T>, ISpecification<T, TRe
     /// <inheritdoc/>
     public IEnumerable<OrderExpressionInfo<TResult>> ResultOrderExpressions => _resultOrderSteps.Values;
 
-    private bool _hasResultSkip;
-    private bool _hasResultTake;
+    /// <inheritdoc/>
+    public int ResultSkip { get; private set; } = -1;
 
     /// <inheritdoc/>
-    public int ResultSkip { get; internal set; } = -1;
+    public int ResultTake { get; private set; } = -1;
 
-    /// <inheritdoc/>
-    public int ResultTake { get; internal set; } = -1;
+    internal override bool HasResultSkip => ResultSkip >= 0;
 
-    internal override bool HasResultSkip => _hasResultSkip;
-
-    internal override bool HasResultTake => _hasResultTake;
+    internal override bool HasResultTake => ResultTake >= 0;
 
     internal override bool IsExactBuiltInType => GetType() == typeof(Specification<T, TResult>);
 
     internal void SetResultSkip(int skip)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(skip);
-        if (_hasResultSkip || HasSkip) throw SpecificationErrors.DuplicateSkip(this);
-        _hasResultSkip = true;
+        if (HasResultSkip || HasSkip) throw SpecificationErrors.DuplicateSkip(this);
         ResultSkip = skip;
     }
 
     internal void SetResultTake(int take)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(take);
-        if (_hasResultTake || HasTake) throw SpecificationErrors.DuplicateTake(this);
-        _hasResultTake = true;
+        if (HasResultTake || HasTake) throw SpecificationErrors.DuplicateTake(this);
         ResultTake = take;
     }
 
@@ -73,8 +68,6 @@ public class Specification<T, TResult> : Specification<T>, ISpecification<T, TRe
         IsDistinct = source.IsDistinct;
         GroupByPlan = source.GroupByPlan?.Clone();
         _resultOrderSteps = source._resultOrderSteps.Clone();
-        _hasResultSkip = source._hasResultSkip;
-        _hasResultTake = source._hasResultTake;
         ResultSkip = source.ResultSkip;
         ResultTake = source.ResultTake;
     }
@@ -111,15 +104,15 @@ public class Specification<T, TResult> : Specification<T>, ISpecification<T, TRe
 
     internal override void DescribeQuery(SpecificationDescription description)
     {
-        description.Count("Skip", Skip, HasSkip);
-        description.Count("Take", Take, HasTake);
+        description.Page("Skip", Skip);
+        description.Page("Take", Take);
         GroupByPlan?.Describe(description);
         description.Flag("Select", Selector is not null);
         description.Flag("SelectMany", SelectorMany is not null);
         description.Flag("Distinct", IsDistinct);
         description.Count("ResultOrderBy", _resultOrderSteps.Count);
-        description.Count("ResultSkip", ResultSkip, _hasResultSkip);
-        description.Count("ResultTake", ResultTake, _hasResultTake);
+        description.Page("ResultSkip", ResultSkip);
+        description.Page("ResultTake", ResultTake);
         description.Flag("PostProcessingAction(entity)", base.PostProcessingAction is not null);
         description.Flag("PostProcessingAction(result)", PostProcessingAction is not null);
     }
@@ -261,17 +254,14 @@ public class Specification<T> : ISpecification<T>
     /// <inheritdoc/>
     public Func<IEnumerable<T>, IEnumerable<T>>? PostProcessingAction { get; internal set; }
 
-    private bool _hasTake;
-    private bool _hasSkip;
+    /// <inheritdoc/>
+    public int Take { get; private set; } = -1;
 
     /// <inheritdoc/>
-    public int Take { get; internal set; } = -1;
+    public int Skip { get; private set; } = -1;
 
-    /// <inheritdoc/>
-    public int Skip { get; internal set; } = -1;
-
-    internal bool HasTake => _hasTake;
-    internal bool HasSkip => _hasSkip;
+    internal bool HasTake => Take >= 0;
+    internal bool HasSkip => Skip >= 0;
 
     internal virtual bool HasResultTake => false;
     internal virtual bool HasResultSkip => false;
@@ -279,16 +269,14 @@ public class Specification<T> : ISpecification<T>
     internal void SetTake(int take)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(take);
-        if (_hasTake || HasResultTake) throw SpecificationErrors.DuplicateTake(this);
-        _hasTake = true;
+        if (HasTake || HasResultTake) throw SpecificationErrors.DuplicateTake(this);
         Take = take;
     }
 
     internal void SetSkip(int skip)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(skip);
-        if (_hasSkip || HasResultSkip) throw SpecificationErrors.DuplicateSkip(this);
-        _hasSkip = true;
+        if (HasSkip || HasResultSkip) throw SpecificationErrors.DuplicateSkip(this);
         Skip = skip;
     }
 
@@ -373,8 +361,8 @@ public class Specification<T> : ISpecification<T>
     internal virtual void DescribeQuery(SpecificationDescription description)
     {
         description.Flag("Distinct", IsDistinct);
-        description.Count("Skip", Skip, _hasSkip);
-        description.Count("Take", Take, _hasTake);
+        description.Page("Skip", Skip);
+        description.Page("Take", Take);
         description.Flag("PostProcessingAction(entity)", PostProcessingAction is not null);
     }
 
@@ -640,8 +628,6 @@ public class Specification<T> : ISpecification<T>
     private static void CopyState(Specification<T> source, Specification<T> target)
     {
         target.PostProcessingAction = source.PostProcessingAction;
-        target._hasTake = source._hasTake;
-        target._hasSkip = source._hasSkip;
         target.Take = source.Take;
         target.Skip = source.Skip;
         target.IgnoreAutoIncludes = source.IgnoreAutoIncludes;

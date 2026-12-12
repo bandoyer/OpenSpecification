@@ -69,6 +69,17 @@ public class Builder_Skip
     }
 
     [Fact]
+    public void ThrowsDuplicateSkipException_GivenZeroSkip()
+    {
+        var spec = new Specification<Customer>();
+        spec.Query.Skip(0);
+        FluentActions.Invoking(() => spec.Query.Skip(-1))
+            .Should().Throw<ArgumentOutOfRangeException>().WithParameterName("skip");
+        FluentActions.Invoking(() => spec.Query.Skip(1)).Should().Throw<DuplicateSkipException>();
+        spec.Skip.Should().Be(0);
+    }
+
+    [Fact]
     public void ThrowsArgumentOutOfRangeExceptionAtomically_GivenNegativeSkipWhenConditionIsTrue()
     {
         var spec1 = new Specification<Customer>();
