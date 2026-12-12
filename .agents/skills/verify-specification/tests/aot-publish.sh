@@ -174,8 +174,7 @@ public sealed class GroupedSelectorCounterSpec : Specification<Item, string>
 
 public sealed class ReimplItemsSpec : Specification<Item>, ISpecification<Item>
 {
-    private readonly Dictionary<string, object> _mine = new() { ["a"] = 1, ["b"] = 2 };
-    Dictionary<string, object> ISpecification<Item>.Items => _mine;
+    Dictionary<string, object> ISpecification<Item>.Items => throw new InvalidOperationException("Read legacy Items");
 }
 
 public sealed class CountOnly<TItem>(int count) : ICollection<TItem>
@@ -198,13 +197,13 @@ public sealed class ReadOnlyCountOnly<TItem>(int count) : IReadOnlyCollection<TI
     IEnumerator IEnumerable.GetEnumerator() => throw new InvalidOperationException("ENUMERATED");
 }
 
-public sealed class LazyPartialReimplSpec : Specification<Item>, ISpecification<Item>
+public sealed class BuilderOrderSpec : Specification<Item>, ISpecification<Item>
 {
     public int OrderCalls { get; private set; }
 
-    public LazyPartialReimplSpec()
+    public BuilderOrderSpec()
     {
-        Query.Where(x => x.Id > 1);
+        Query.Where(x => x.Id > 1).OrderBy(x => x.Name);
     }
 
     IEnumerable<OrderExpressionInfo<Item>> ISpecification<Item>.OrderExpressions
@@ -396,20 +395,21 @@ public static class Program
         CheckEqual("ordinary subclass Describe()", "SubSpec: Where(1)", () => new SubSpec().Describe());
         CheckEqual("ordinary subclass Describe() via ISpecification<Item>", "SubSpec: Where(1)", () => ((ISpecification<Item>)new SubSpec()).Describe());
         CheckEqual("projected subclass Describe()", "ProjSub: Select, ResultOrderBy(1), ResultSkip(1), ResultTake(2)", () => new ProjSub().Describe());
-        CheckEqual("explicit ISpecification<Item>.Items Describe() keeps base Items non-null", "ReimplItemsSpec: Items(2)|False|True", () =>
+        CheckEqual("Describe() reads only built-in items", "ReimplItemsSpec: (empty)|False|ReimplItemsSpec: Items(1)", () =>
         {
             var s = new ReimplItemsSpec();
-            var d = s.Describe();
-            var hasBefore = s.HasItems;
-            var baseNotNull = s.Items is not null;
-            return $"{d}|{hasBefore}|{baseNotNull}";
+            var empty = s.Describe();
+            var hadItems = s.HasItems;
+            s.Items["tenant"] = 1;
+            return $"{empty}|{hadItems}|{((ISpecification<Item>)s).Describe()}";
         });
         CheckEqual("hybrid Describe()", "HybridSpec: Select, ResultOrderBy(2)", () => new HybridSpec().Describe());
-        CheckEqual("custom entity CountOnly Describe()", "CustomSpec<Item>: Where(2), TagWith(1)", () =>
+        CheckEqual("custom entity CountOnly Describe()", "CustomSpec<Item>: Where(2), TagWith(1), Items(2)", () =>
             ((ISpecification<Item>)new CustomSpec<Item>
             {
                 WhereExpressions = new CountOnly<WhereExpressionInfo<Item>>(2),
                 QueryTags = new CountOnly<string>(1),
+                Items = new() { ["a"] = 1, ["b"] = 2 },
             }).Describe());
         CheckEqual("custom projected ReadOnlyCountOnly Describe() zero-enum", "CustomSpec<Item, String>: Select, ResultOrderBy(2)", () =>
             ((ISpecification<Item>)new CustomSpec<Item, string>
@@ -501,14 +501,20 @@ public static class Program
         await CheckThrowsAsync<OperationCanceledException>("InMemoryRepository CountAsync observes cancellation", () => groupedRepo.CountAsync(new SubSpec(), canceled));
         await CheckThrowsAsync<OperationCanceledException>("InMemoryRepository PagedListAsync observes cancellation", () => groupedRepo.PagedListAsync(new SubSpec(), new PagingFilter(), canceled));
 
-        // 6. Lazy sentinel-probing & partial explicit re-implementation under NativeAOT
-        var lazySpec = new LazyPartialReimplSpec();
-        var lazyCount = await groupedRepo.CountAsync(lazySpec);
-        var lazyCallsAfterCount = lazySpec.OrderCalls;
-        var lazyList = await groupedRepo.ListAsync(lazySpec);
-        Check("NativeAOT lazy sentinel probe skips unrequested OrderExpressions on CountAsync and honors reimpl on ListAsync",
-            lazyCount == 3 && lazyCallsAfterCount == 0 && lazyList.Select(x => x.Id).SequenceEqual([4, 3, 2]) && lazySpec.OrderCalls == 1,
-            $"count={lazyCount}, callsAfterCount={lazyCallsAfterCount}, ids=[{string.Join(",", lazyList.Select(x => x.Id))}], callsAfterList={lazySpec.OrderCalls}");
+        // 6. Builder order differs from both the input order and the legacy getter's descending IDs.
+        var builtIn = new BuilderOrderSpec();
+        var count = await groupedRepo.CountAsync(builtIn);
+        var ordered = await groupedRepo.ListAsync(builtIn);
+        Check("Named specification uses builder ordering without reading the legacy getter",
+            count == 3 && ordered.Select(x => x.Id).SequenceEqual([2, 4, 3]) && builtIn.OrderCalls == 0,
+            $"count={count}, ids=[{string.Join(",", ordered.Select(x => x.Id))}], getter calls={builtIn.OrderCalls}");
+
+        var customOrder = new CustomSpec<Item>
+        {
+            OrderExpressions = [OrderExpressionInfo<Item>.Create(x => x.Id, OrderTypeEnum.OrderByDescending)]
+        };
+        var customRows = await groupedRepo.ListAsync(customOrder);
+        Check("Direct custom specification supplies ordering", customRows.Select(x => x.Id).SequenceEqual([4, 3, 2, 1]));
 
         Console.WriteLine(_failures == 0 ? "aot-publish: ALL PASS" : $"aot-publish: {_failures} FAILED");
         return _failures == 0 ? 0 : 1;
