@@ -25,7 +25,7 @@ internal static class Descriptors
         "OSPEC003",
         "Paged query on a specification that sets Skip or Take",
         "Specification '{0}' sets {1}, so {2} throws ArgumentException. Remove Skip and Take from the specification and pass an IPagingFilter to {2}.",
-        "PagedListAsync, ToPagedListAsync and EvaluatePaged take the page from the IPagingFilter and throw ArgumentException for a specification that sets Skip or Take, including a group Skip or Take.");
+        "PagedListAsync, ToPagedListAsync and EvaluatePaged take the page from the IPagingFilter and reject a positive Skip or any Take, including group and result paging.");
 
     public static readonly DiagnosticDescriptor PostProcessingNotSupported = Create(
         "OSPEC004",

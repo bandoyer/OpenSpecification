@@ -74,6 +74,11 @@ public class EarlyReturnGuard : Specification<Product>
     }
 }
 
+public class OffsetSpec : Specification<Product>
+{
+    public OffsetSpec(int offset) => Query.Skip(offset);
+}
+
 public class SkipZeroSpec : Specification<Product>
 {
     public SkipZeroSpec() => Query.Skip(0);
@@ -257,6 +262,7 @@ public static class QuietProbes
         await repository.PagedListAsync(new ConstantCondition(), Filters.FirstPage); // PROBE quiet-constant-condition: none
         await repository.PagedListAsync(new EarlyReturnGuard(flag), Filters.FirstPage); // PROBE quiet-early-return: none
         await repository.PagedListAsync(new SkipZeroSpec(), Filters.FirstPage); // PROBE quiet-skip-zero: none
+        await repository.PagedListAsync(new OffsetSpec(0), Filters.FirstPage); // PROBE quiet-parameterized-offset: none
         await repository.PagedListAsync(new PrimarySafeDerived(flag), Filters.FirstPage); // PROBE quiet-primary-safe: none
         ISpecification<Product> upcastGroup = new QuietGroupTake();
         await repository.PagedListAsync(upcastGroup, Filters.FirstPage); // PROBE quiet-upcast-group-paged: none

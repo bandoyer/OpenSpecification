@@ -4,6 +4,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Diagnostics;
 using OpenSpecification.Analyzers;
+using Xunit;
 
 namespace Tests;
 
@@ -58,6 +59,7 @@ public static partial class AnalyzerHarness
         var diagnostics = await compilation
             .WithAnalyzers([new SpecificationAnalyzer()])
             .GetAnalyzerDiagnosticsAsync();
+        Assert.DoesNotContain(diagnostics, d => d.Id == "AD0001");
         return diagnostics.Where(d => d.Id.StartsWith("OSPEC", StringComparison.Ordinal)).ToImmutableArray();
     }
 

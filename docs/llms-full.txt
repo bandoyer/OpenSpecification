@@ -1434,18 +1434,22 @@ Source: https://bandoyer.github.io/OpenSpecification/usage/analyzers.html
 
 Some specifications compile but throw the first time a query evaluates them. The `OpenSpecification` package carries a Roslyn analyzer, `OpenSpecification.Analyzers`, that reports these as build warnings, so `dotnet build` and your IDE show them before anything runs. A project gets it with the package, directly or through `OpenSpecification.EntityFrameworkCore`; there is nothing else to install. It needs the C# compiler from the .NET 9.0.300 SDK, Visual Studio 2022 17.14 or later, which every .NET 10 and 11 SDK includes.
 
-The analyzer reads only what always runs:
+The analyzer looks for unconditional builder calls in your specification constructors and `Specification.For(...)` lambdas. It skips calls under a branch, loop, or `try`, calls after an early return or `goto`, and overloads with a `bool condition` argument, even a constant one. In `Query.Where(..., flag).Take(10)`, the condition guards only `Where`. The `Take` always runs. A validation guard that throws also leaves later calls unconditional for every successfully constructed instance.
 
-- the constructors of a class deriving from `Specification<T>` or `Specification<T, TResult>`, in your own project;
-- the lambda passed to `Specification.For<T>(q => ...)` or `Specification.For<T, TResult>(q => ...)`.
+## How far the analyzer looks
 
-A call with a `bool condition` argument, even a constant one, a call under an `if`, `switch`, loop or `try`, a call after an early `return` or `goto`, a call in a helper method, and a `Query` handed to other code never make a rule fire, since the analyzer can't tell whether they run. Parameter-validation `throw` guards (such as `if (x is null) throw ...` or `?? throw ...`) do not suppress warnings on unconditional calls that follow them, because a throwing path never returns a specification. A condition guards only its own call: in `Query.Where(..., flag).Take(10)`, the `Take` always runs and counts. For `OSPEC003` and `OSPEC004`, a specification held as an `ISpecification<T>` parameter or reassigned variable, or declared in another assembly, isn't checked where it's executed; single-assignment local variables initialized from `Specification.For(...)`, `new Spec(...)`, or `WithProjectionOf(...)` within the same method body are checked. `OSPEC007` checks type-level projection interfaces (`ISpecification<T, TResult>`), so it also covers typed parameters, custom implementations, and cross-assembly projection specifications. Execution-site rules (`OSPEC003`, `OSPEC004`, and `OSPEC007`) match only OpenSpecification and EF Core repository (`IReadRepositoryBase<T>` / `IRepositoryBase<T>`), evaluator (`IInMemorySpecificationEvaluator`), specification (`Evaluate` / `EvaluatePaged`), and `DbSetExtensions` types (and their implementations/subclasses), so unrelated user service or extension methods with matching names stay silent.
+- Constructor chains follow the initializer chosen by the compiler. If an implicit `base()` has no binding, the analyzer follows it only when exactly one accessible constructor accepts zero arguments.
+- At a query call, OSPEC003 and OSPEC004 recognize direct construction, inline specifications, and a local initialized once in the same method. If only the concrete type is known, the rule uses clauses shared by every constructor in the current compilation.
+- For `source.WithProjectionOf(projection)`, each input can itself be a local. The analyzer uses entity clauses from the source and projection or group clauses from the projection. It stops at a nested composition and keeps any known clauses from the other input.
+- The analyzer does not chase chains of local aliases. Reassignment, passing a local by reference, or other uncertain uses can prevent it from using the initializer. OSPEC007 can still recognize a projection from the type alone, including across assemblies.
+
+Execution checks apply to OpenSpecification repositories, evaluators, specification methods, and EF Core `DbSetExtensions`. Unrelated services with matching method names stay quiet. Runtime checks still apply when the analyzer cannot determine what will run.
 
 | Rule | Warns when | Throws at run time |
 |---|---|---|
 | [OSPEC001](#ospec001) | A projection specification never calls `Select`, `SelectMany`, `GroupBy(...).Select(...)` or `GroupBy(key, result)` | `SelectorNotFoundException` |
 | [OSPEC002](#ospec002) | Entity or group ordering/paging conflicts with `Distinct()`, post-projection ordering/paging, or `GroupBy` | `NotSupportedException` |
-| [OSPEC003](#ospec003) | A specification that sets `Skip` or `Take` is passed to a paged query | `ArgumentException` |
+| [OSPEC003](#ospec003) | A specification with a known positive `Skip` or a `Take` is passed to a paged query | `ArgumentException` |
 | [OSPEC004](#ospec004) | A specification with `PostProcessingAction` is passed to a path that doesn't apply it | `NotSupportedException` |
 | [OSPEC005](#ospec005) | `Skip`, `Take`, `GroupBy` or a primary `OrderBy` is called twice | `Duplicate*Exception` |
 | [OSPEC006](#ospec006) | One specification combines `Select`, `SelectMany`, or `GroupBy` | `ConcurrentSelectorsException` |
@@ -1469,7 +1473,9 @@ public class Categories : Specification<Product, string> // OSPEC001
 }
 ```
 
-Fix: add the projection, `Query.Select(p => p.Name)`, or for a grouped specification chain `.Select(g => g.Key)` or use `Query.GroupBy(p => p.Category, g => g.Key)`. In a multi-constructor `Specification<T, TResult>` subclass, each non-chaining callable constructor that omits a selector is reported individually (private helper constructors chained by a selector-setting constructor, and `protected` constructors on unsealed classes, stay silent). The rule also stays silent for an abstract class, a class deriving from a base class of your own, a class implementing `ISpecification<T, TResult>.Selector` or `SelectorMany` outside `Specification<T, TResult>`, a class whose static member configures `Query` on an instance of that class (such as a static factory method), and a class that hands `Query`, a grouped builder, or `this` (including via `this.ExtensionMethod(...)`) to other code.
+Add a selector such as `Query.Select(p => p.Name)`. For grouping, chain `.Select(g => g.Key)` or use `Query.GroupBy(p => p.Category, g => g.Key)`.
+
+The rule checks inline specifications and concrete classes derived directly from `Specification<T, TResult>`. It can flag a single constructor that omits a selector even when another supplies one. A direct private helper that only filters still leaves the selector missing. If another helper, a delegate, a factory on the same class, or code receiving `this` or `Query` might supply a selector, the rule stays quiet. It also respects custom implementations of `Selector` and `SelectorMany`.
 
 ## OSPEC002
 
@@ -1482,8 +1488,6 @@ Fix: add the projection, `Query.Select(p => p.Name)`, or for a grouped specifica
 - entity `Skip` or `Take` (including `Skip(0)`) before `GroupBy`;
 - group `OrderBy`/`OrderByDescending` (`GroupBy(...).OrderBy(...)`) with `Distinct()`;
 - group `OrderBy`/`OrderByDescending` with post-select `OrderBy`/`OrderByDescending` (`GroupBy(...).Select(...).OrderBy(...)`).
-
-The rule follows `this(...)`, `base(...)`, implicit `base()`, and C# 12 primary-constructor `base(...)` chains.
 
 ```csharp
 public class CheapNames : Specification<Product, string>
@@ -1500,7 +1504,7 @@ Fix: order or slice after the projection (`Query.Select(p => p.Name).Distinct().
 
 ## OSPEC003
 
-**Paged query on a specification that sets `Skip` or `Take`.** `PagedListAsync`, `ToPagedListAsync` and `EvaluatePaged` take the page from the `IPagingFilter` and throw `ArgumentException` for a specification that sets `Skip` or `Take`, a post-projection or group `Skip` or `Take` included on projection paged calls.
+**Fixed paging conflicts with an external page.** `PagedListAsync`, `ToPagedListAsync` and `EvaluatePaged` take the page from the `IPagingFilter`. A positive offset or any valid limit, including `Take(0)`, conflicts with that page.
 
 ```csharp
 public class FirstTen : Specification<Product>
@@ -1511,7 +1515,9 @@ public class FirstTen : Specification<Product>
 var page = await repository.PagedListAsync(new FirstTen(), filter); // OSPEC003
 ```
 
-Fix: remove `Skip` and `Take` from the specification and set the page through the `IPagingFilter`. The rule checks a specification created in the call, a `Specification.For` call, a `WithProjectionOf` composition (entity `Skip`/`Take` from `source`; post-projection or group `Skip`/`Take` from `projectionSpec`), a single-assignment local variable initialized from any of those within the same method body, or a variable of a specification class of your own whose every constructor sets `Skip` or `Take`, following `this(...)`, `base(...)`, implicit `base()`, and C# 12 primary-constructor `base(...)` initializers. A constant `Skip(0)` inside the specification doesn't count, since a paged query accepts it; however, an unconditional parameterized `Query.Skip(skip)` conservatively warns even when a call site passes literal `0` (such as `new OffsetSpec(0)`), because constructor analysis is independent of call-site argument values—use `Query.Skip(skip, skip > 0)` or omit `Skip` on specifications used with paged queries. When a projection specification with only a group or post-projection `Skip`/`Take` is upcast to `ISpecification<T>` and passed to an entity paged call, the rule stays silent because entity paging checks only entity `Skip`/`Take`.
+Remove fixed paging and set the page through the `IPagingFilter`. For projection calls this includes group and result paging. Entity calls only check entity paging.
+
+`Skip(0)` is legal here. The analyzer warns about `Skip` only for a known positive constant. If a constructor calls `Query.Skip(offset)`, the analyzer stays quiet even for `new OffsetSpec(5)`. It does not substitute constructor arguments. A positive value still fails at runtime. Negative constants fail when building the specification, before the paged query runs. Duplicate and conflicting clauses still count `Skip(0)` and parameterized offsets.
 
 ## OSPEC004
 
@@ -1526,7 +1532,7 @@ public class Reversed : Specification<Product>
 var count = await repository.CountAsync(new Reversed()); // OSPEC004
 ```
 
-Fix: remove the `PostProcessingAction` (express a filter in `Where`), move an entity-level action to a projection-level one, or call `ListAsync`, `ToListAsync`, `ToEnumerableAsync` or `Evaluate`. The rule checks direct creations, `Specification.For` calls, `WithProjectionOf` compositions (entity-level `PostProcessingAction` from `source`; projection-level `PostProcessingAction` and `GroupBy` from `projectionSpec`), single-assignment locals initialized from any of those, and concrete specification variables (following `this(...)`, `base(...)`, implicit `base()`, and C# 12 primary-constructor `base(...)` chains). It matches only OpenSpecification and EF Core repository (`IReadRepositoryBase<T>` / `IRepositoryBase<T>`, including `RepositoryBase<T>`, `ContextFactoryRepositoryBase<TEntity, TContext>`, `InMemoryRepository<T>`, and implementations/subclasses), evaluator (`IInMemorySpecificationEvaluator` and implementations/subclasses), specification (`Evaluate` / `EvaluatePaged`), and `DbSetExtensions` methods—unrelated user service or extension methods with the same names are ignored.
+Express filtering in `Where`, move an entity-level action to the projection when appropriate, or use a supported list or evaluation method. For `WithProjectionOf`, the source supplies the entity action and the projection supplies the result action and grouping.
 
 ## OSPEC005
 
@@ -1575,7 +1581,7 @@ public class ProductNames : Specification<Product, string>
 await repository.ExecuteDeleteAsync(new ProductNames()); // OSPEC007
 ```
 
-Fix: pass an entity specification (`ISpecification<T>`) instead of a projection specification. The rule checks `Specification<T, TResult>` subclasses, `Specification.For<T, TResult>`, `WithProjectionOf`, typed `ISpecification<T, TResult>` variables and parameters (including custom implementations, constrained generic type parameters, and cross-assembly types), explicit casts, and single-assignment locals, across `IRepositoryBase<T>` (`RepositoryBase<T>`, `ContextFactoryRepositoryBase<TEntity, TContext>`, `InMemoryRepository<T>`, and implementations/subclasses) and `DbSetExtensions`. Entity specifications, `DeleteRangeAsync(IEnumerable<T>)`, reassigned locals, cross-entity specifications (`Specification<T>, ISpecification<TOther, TResult>`), and unrelated user service methods stay silent.
+Pass an entity specification. The rule checks the projection interface for the entity being modified. This includes custom implementations, typed parameters, casts and constrained generic parameters. If a local is declared as `ISpecification<T>`, the rule can recognize a projection in its initializer. A projection for another entity type and the `DeleteRangeAsync(IEnumerable<T>)` overload stay quiet.
 
 ## Turning a rule off or up
 

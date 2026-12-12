@@ -91,160 +91,64 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
         ProjectedTake = 8,
         GroupSkip = 16,
         GroupTake = 32,
-        MixedPaging = 64,
-        AnyPostProcessing = 128,
-        EntityPostProcessing = 256,
-        ProjectionPostProcessing = 512,
-        Grouped = 1024,
+        AnyPostProcessing = 64,
+        EntityPostProcessing = 128,
+        ProjectionPostProcessing = 256,
+        Grouped = 512,
         EntityPaging = Skip | Take,
         ProjectionPaging = ProjectedSkip | ProjectedTake | GroupSkip | GroupTake,
-        Paging = EntityPaging | ProjectionPaging | MixedPaging,
+        Paging = EntityPaging | ProjectionPaging,
     }
 
-    private readonly struct DiagnosticSink
+    // Inspect a method body once, on demand. A null entry means we cannot rely on the
+    // initializer, even if the declaration appears later in the operation walk.
+    private sealed class BodyLocalState
     {
-        private readonly OperationAnalysisContext _context;
-        private readonly Action<Diagnostic>? _report;
+        private readonly Dictionary<ILocalSymbol, IOperation?> _initializers = new(SymbolEqualityComparer.Default);
 
-        public DiagnosticSink(OperationAnalysisContext context)
+        public BodyLocalState(IOperation root)
         {
-            _context = context;
-            _report = null;
-        }
-
-        public DiagnosticSink(Action<Diagnostic> report)
-        {
-            _context = default;
-            _report = report;
-        }
-
-        public void Report(Diagnostic diagnostic)
-        {
-            if (_report is not null)
+            foreach (var operation in root.DescendantsAndSelf())
             {
-                _report(diagnostic);
+                if (operation is IVariableDeclaratorOperation { Symbol.IsRef: false } declarator
+                    && !_initializers.ContainsKey(declarator.Symbol))
+                {
+                    _initializers[declarator.Symbol] = declarator.Initializer?.Value
+                        ?? (declarator.Parent as IVariableDeclarationOperation)?.Initializer?.Value;
+                }
+                else if (operation is ILocalReferenceOperation reference && !IsOrdinaryRead(reference))
+                {
+                    _initializers[reference.Local] = null;
+                }
             }
-            else
-            {
-                _context.ReportDiagnostic(diagnostic);
-            }
-        }
-    }
-
-    // Per-executable-body local variable table built lazily on the first triggering execution call in a single O(N)
-    // walk of the body's IOperation blocks, giving O(1) single-assignment lookup for every subsequent call in the body.
-    internal sealed class BodyLocalState
-    {
-        private readonly Dictionary<ILocalSymbol, IOperation> _initializers;
-        private readonly HashSet<ILocalSymbol> _writtenLocals;
-
-        private BodyLocalState(Dictionary<ILocalSymbol, IOperation> initializers, HashSet<ILocalSymbol> writtenLocals)
-        {
-            _initializers = initializers;
-            _writtenLocals = writtenLocals;
         }
 
         public IOperation? TryGetSingleAssignmentInitializer(ILocalSymbol local)
-            => !_writtenLocals.Contains(local) && _initializers.TryGetValue(local, out var initializer)
-                ? initializer
-                : null;
+            => _initializers.TryGetValue(local, out var initializer) ? initializer : null;
 
-        public static BodyLocalState Analyze(IOperation root)
-        {
-            var initializers = new Dictionary<ILocalSymbol, IOperation>(SymbolEqualityComparer.Default);
-            var writtenLocals = new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default);
-
-            foreach (var operation in root.DescendantsAndSelf())
-            {
-                if (operation is IVariableDeclaratorOperation declarator)
-                {
-                    if (!declarator.Symbol.IsRef)
-                    {
-                        var init = declarator.Initializer?.Value
-                            ?? (declarator.Parent is IVariableDeclarationOperation decl ? decl.Initializer?.Value : null);
-                        if (init is not null)
-                        {
-                            initializers[declarator.Symbol] = init;
-                        }
-                    }
-                }
-                else if (operation is ILocalReferenceOperation reference && IsMutableUse(reference))
-                {
-                    writtenLocals.Add(reference.Local);
-                }
-            }
-
-            return new BodyLocalState(initializers, writtenLocals);
-        }
-
-        private static bool IsMutableUse(ILocalReferenceOperation reference)
+        private static bool IsOrdinaryRead(ILocalReferenceOperation reference)
         {
             IOperation current = reference;
-            while (true)
+            while (current.Parent is IConversionOperation conversion)
             {
-                var parent = current.Parent;
-                if (parent is ITupleOperation or IConditionalOperation { IsRef: true })
-                {
-                    current = parent;
-                    continue;
-                }
-
-                if (UnwrapParentheses(current.Syntax.Parent) is RefExpressionSyntax)
-                {
-                    return parent is not IVariableInitializerOperation
-                    {
-                        Parent: IVariableDeclaratorOperation { Symbol: { IsRef: true, RefKind: RefKind.RefReadOnly } }
-                    };
-                }
-
-                if (parent is IConversionOperation conversion
-                    && (conversion.Parent is ITupleOperation
-                        || (conversion.Parent is IAssignmentOperation convAssign && ReferenceEquals(convAssign.Target, conversion))))
-                {
-                    current = conversion;
-                    continue;
-                }
-
-                switch (parent)
-                {
-                    case IAssignmentOperation assignment when ReferenceEquals(assignment.Target, current):
-                    case ISimpleAssignmentOperation { IsRef: true }:
-                    case IIncrementOrDecrementOperation:
-                    case IAddressOfOperation:
-                    case IInvalidOperation:
-                        return true;
-                    case IArgumentOperation argument:
-                        return argument.Parameter?.RefKind is RefKind.Ref or RefKind.Out
-                            || (argument.Parameter is null
-                                && argument.Syntax is ArgumentSyntax { RefKindKeyword.RawKind: (int)SyntaxKind.RefKeyword or (int)SyntaxKind.OutKeyword });
-                    case IDynamicInvocationOperation or IDynamicObjectCreationOperation or IDynamicIndexerAccessOperation:
-                        return UnwrapParentheses(current.Syntax.Parent) is ArgumentSyntax
-                        {
-                            RefKindKeyword.RawKind: (int)SyntaxKind.RefKeyword or (int)SyntaxKind.OutKeyword
-                        };
-                    case IVariableInitializerOperation { Parent: IVariableDeclaratorOperation { Symbol: { IsRef: true, RefKind: not RefKind.RefReadOnly } } }:
-                        return true;
-                    default:
-                        return false;
-                }
-            }
-        }
-
-        private static SyntaxNode? UnwrapParentheses(SyntaxNode? node)
-        {
-            while (node is ParenthesizedExpressionSyntax)
-            {
-                node = node.Parent;
+                current = conversion;
             }
 
-            return node;
+            return current.Parent switch
+            {
+                IArgumentOperation { Parameter.RefKind: RefKind.None } => true,
+                IInvocationOperation call => ReferenceEquals(call.Instance, current),
+                IMemberReferenceOperation member => ReferenceEquals(member.Instance, current),
+                IVariableInitializerOperation { Parent: IVariableDeclaratorOperation { Symbol.IsRef: false } } => true,
+                _ => false,
+            };
         }
     }
 
     internal sealed class CompilationAnalysis
     {
         private static readonly ConditionalWeakTable<IOperation, BodyLocalState>.CreateValueCallback AnalyzeBodyCallback =
-            static root => BodyLocalState.Analyze(root);
+            static root => new BodyLocalState(root);
 
         private readonly Compilation _compilation;
         private readonly KnownSymbols _symbols;
@@ -301,7 +205,7 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
                 return;
             }
 
-            AnalyzeExecution(invocation, new DiagnosticSink(context));
+            AnalyzeExecution(invocation, in context);
         }
 
         // OSPEC001, 002, 005 and 006 for a Specification.For lambda.
@@ -350,7 +254,7 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
         // instance; they count toward a duplicate here, and report their own duplicates on their own constructors.
         private static void AnalyzeRoot(Root root, string name, bool isProjection, Action<Diagnostic> report, IReadOnlyList<BuilderCall> chained)
         {
-            var calls = root.Unconditional.ToList();
+            var calls = root.Calls;
             ReportDuplicates(chained, calls, name, report);
 
             if (!isProjection)
@@ -367,7 +271,7 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
 
         // OSPEC006: any two distinct selector families among Select, SelectMany and GroupBy, including across chained
         // constructors (reported only when this constructor calls a conflicting selector).
-        private static void ReportConcurrentSelectors(IReadOnlyList<BuilderCall> chained, List<BuilderCall> calls, string name, Action<Diagnostic> report)
+        private static void ReportConcurrentSelectors(IReadOnlyList<BuilderCall> chained, IReadOnlyList<BuilderCall> calls, string name, Action<Diagnostic> report)
         {
             BuilderCall? first = null;
             foreach (var call in chained)
@@ -400,7 +304,7 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
 
         // OSPEC002: ordering, paging and GroupBy combinations that throw NotSupportedException at evaluation, including
         // across chained constructors (reported only when this constructor contributes to the conflict).
-        private static void ReportOrderAndGroupConflicts(IReadOnlyList<BuilderCall> chained, List<BuilderCall> calls, string name, Action<Diagnostic> report)
+        private static void ReportOrderAndGroupConflicts(IReadOnlyList<BuilderCall> chained, IReadOnlyList<BuilderCall> calls, string name, Action<Diagnostic> report)
         {
             var ownGroupBy = calls.FirstOrDefault(static call => call is { Name: "GroupBy", Stage: Stage.Entity });
             var chainedGroupBy = chained.FirstOrDefault(static call => call is { Name: "GroupBy", Stage: Stage.Entity });
@@ -577,7 +481,7 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
         }
 
         // OSPEC005: the second unconditional Skip, Take, GroupBy or primary OrderBy chain of one root.
-        private static void ReportDuplicates(IReadOnlyList<BuilderCall> chained, List<BuilderCall> calls, string name, Action<Diagnostic> report)
+        private static void ReportDuplicates(IReadOnlyList<BuilderCall> chained, IReadOnlyList<BuilderCall> calls, string name, Action<Diagnostic> report)
         {
             var seen = new HashSet<string>();
             foreach (var call in chained)
@@ -643,7 +547,7 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
             {
                 if (RootOf(chain[i]) is { } root)
                 {
-                    calls.AddRange(root.Unconditional);
+                    calls.AddRange(root.Calls);
                 }
             }
 
@@ -701,125 +605,30 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
             return DefaultBaseConstructor(constructor.ContainingType, constructor.ContainingType.BaseType);
         }
 
-        // Resolves the base constructor C# implicitly invokes for a 0-argument base() call in the declaring type's
-        // accessibility context, applying C# 13 [OverloadResolutionPriority] first and then C#'s 0-argument betterness
-        // tiers: exact parameterless -> all optional -> expanded params without omitted optionals -> expanded params
-        // with omitted optionals.
+        // Roslyn did not bind an initializer. Only follow an implicit base() if there is
+        // one possible accessible target. Overload ranking belongs to the compiler.
         private IMethodSymbol? DefaultBaseConstructor(INamedTypeSymbol derivedType, INamedTypeSymbol? baseType)
         {
-            if (baseType is null)
-            {
-                return null;
-            }
+            if (baseType is null) return null;
 
-            var bestPriority = int.MinValue;
-            var bestTier = int.MaxValue;
-            IMethodSymbol? winner = null;
-            var winnerCount = 0;
-
+            IMethodSymbol? target = null;
             foreach (var candidate in baseType.InstanceConstructors)
             {
-                if (candidate.IsStatic || !_compilation.IsSymbolAccessibleWithin(candidate, derivedType))
+                if (candidate.Parameters.All(static p => p.IsOptional || p.IsParams)
+                    && _compilation.IsSymbolAccessibleWithin(candidate, derivedType))
                 {
-                    continue;
-                }
-
-                var tier = ZeroArgConstructorTier(candidate);
-                if (tier < 0)
-                {
-                    continue;
-                }
-
-                var priority = OverloadResolutionPriority(candidate);
-                if (priority > bestPriority || (priority == bestPriority && tier < bestTier))
-                {
-                    bestPriority = priority;
-                    bestTier = tier;
-                    winner = candidate;
-                    winnerCount = 1;
-                }
-                else if (priority == bestPriority && tier == bestTier)
-                {
-                    winnerCount++;
+                    if (target is not null) return null;
+                    target = candidate;
                 }
             }
 
-            return winnerCount == 1 ? winner : null;
-        }
-
-        private static int ZeroArgConstructorTier(IMethodSymbol candidate)
-        {
-            var parameters = candidate.Parameters;
-            if (parameters.IsEmpty)
-            {
-                return 0;
-            }
-
-            if (parameters.All(static p => p.IsOptional))
-            {
-                return 1;
-            }
-
-            var last = parameters[parameters.Length - 1];
-            if (!last.IsParams)
-            {
-                return -1;
-            }
-
-            if (parameters.Length == 1)
-            {
-                return 2;
-            }
-
-            for (var i = 0; i < parameters.Length - 1; i++)
-            {
-                if (!parameters[i].IsOptional)
-                {
-                    return -1;
-                }
-            }
-
-            return 3;
-        }
-
-        private static int OverloadResolutionPriority(IMethodSymbol method)
-        {
-            foreach (var attribute in method.GetAttributes())
-            {
-                if (attribute.AttributeClass is
-                    {
-                        Name: "OverloadResolutionPriorityAttribute",
-                        ContainingNamespace:
-                        {
-                            Name: "CompilerServices",
-                            ContainingNamespace:
-                            {
-                                Name: "Runtime",
-                                ContainingNamespace:
-                                {
-                                    Name: "System",
-                                    ContainingNamespace.IsGlobalNamespace: true,
-                                },
-                            },
-                        },
-                    }
-                    && attribute.ConstructorArguments.Length == 1
-                    && attribute.ConstructorArguments[0].Value is int priority)
-                {
-                    return priority;
-                }
-            }
-
-            return 0;
+            return target;
         }
 
         // OSPEC003, 004 and 007: a specification passed to an OpenSpecification or EF Core repository, evaluator,
         // DbSetExtensions, or specification execution method. Unrelated user service methods with the same names are
         // ignored.
-        internal void AnalyzeExecution(IInvocationOperation invocation, Action<Diagnostic> report)
-            => AnalyzeExecution(invocation, new DiagnosticSink(report));
-
-        private void AnalyzeExecution(IInvocationOperation invocation, in DiagnosticSink sink)
+        private void AnalyzeExecution(IInvocationOperation invocation, in OperationAnalysisContext context)
         {
             var method = invocation.TargetMethod.Name;
             var kind = ClassifyExecutionMethod(method);
@@ -841,7 +650,7 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
                     instance,
                     isProjectionCall,
                     entityType: null,
-                    in sink);
+                    in context);
                 return;
             }
 
@@ -870,7 +679,7 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
                         argument.Value,
                         _symbols.IsProjectionInterface(paramType),
                         entityType: paramType.TypeArguments.Length > 0 ? paramType.TypeArguments[0] : null,
-                        in sink);
+                        in context);
                 }
             }
         }
@@ -882,7 +691,7 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
             IOperation value,
             bool isProjectionParameter,
             ITypeSymbol? entityType,
-            in DiagnosticSink sink)
+            in OperationAnalysisContext context)
         {
             var paged = (kind & ExecutionKind.Paged) != 0;
             var rejectsPostProcessing = (kind & ExecutionKind.RejectsPostProcessing) != 0;
@@ -903,10 +712,10 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
             if (bulk && !isProjectionParameter && entityType is not null
                 && FindKnownProjection(value, entityType) is { } projectionName)
             {
-                sink.Report(Diagnostic.Create(Descriptors.BulkProjectionNotSupported, location, projectionName, method));
+                context.ReportDiagnostic(Diagnostic.Create(Descriptors.BulkProjectionNotSupported, location, projectionName, method));
             }
 
-            if (TrapsOf(value, visitedLocals: null) is not { } found || found.Traps == Traps.None)
+            if (TrapsOf(value) is not { } found || found.Traps == Traps.None)
             {
                 return;
             }
@@ -916,12 +725,12 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
             var relevantPaging = traps & (isProjectionParameter ? Traps.Paging : Traps.EntityPaging);
             if (paged && relevantPaging != Traps.None)
             {
-                sink.Report(Diagnostic.Create(Descriptors.PagedWithSkipTake, location, name, Describe(relevantPaging), method));
+                context.ReportDiagnostic(Diagnostic.Create(Descriptors.PagedWithSkipTake, location, name, Describe(relevantPaging), method));
             }
 
             if (rejectsPostProcessing && (traps & Traps.AnyPostProcessing) != 0)
             {
-                sink.Report(Diagnostic.Create(
+                context.ReportDiagnostic(Diagnostic.Create(
                     Descriptors.PostProcessingNotSupported,
                     location,
                     name,
@@ -931,7 +740,7 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
             }
             else if (projectionList && isProjectionParameter && (traps & Traps.EntityPostProcessing) != 0)
             {
-                sink.Report(Diagnostic.Create(
+                context.ReportDiagnostic(Diagnostic.Create(
                     Descriptors.PostProcessingNotSupported,
                     location,
                     name,
@@ -941,7 +750,7 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
             }
             else if (evaluate && isProjectionParameter && (traps & Traps.Grouped) != 0 && (traps & Traps.EntityPostProcessing) != 0)
             {
-                sink.Report(Diagnostic.Create(
+                context.ReportDiagnostic(Diagnostic.Create(
                     Descriptors.PostProcessingNotSupported,
                     location,
                     name,
@@ -953,46 +762,29 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
 
         private string? FindKnownProjection(IOperation value, ITypeSymbol entityType)
         {
-            HashSet<ILocalSymbol>? visitedLocals = null;
-            var current = value;
-            while (true)
+            // A projection type is enough evidence, even for a parameter or an upcast.
+            // If the type was erased, inspect the initializer once, never an alias chain.
+            if (ProjectionName(value) is { } name) return name;
+            return Root.Strip(value) is ILocalReferenceOperation local
+                && ResolveSingleAssignmentLocal(local) is { } initializer
+                ? ProjectionName(initializer)
+                : null;
+
+            string? ProjectionName(IOperation operation)
             {
-                ITypeSymbol? matchedType = null;
-                IOperation? matchedOp = null;
-                var cursor = current;
-                while (cursor is IConversionOperation conversion)
+                IOperation? projection = null;
+                while (true)
                 {
-                    if (cursor.Type is { } convType && _symbols.ImplementsProjectionFor(convType, entityType))
+                    if (_symbols.ImplementsProjectionFor(operation.Type, entityType))
                     {
-                        matchedType = convType;
-                        matchedOp = cursor;
+                        projection = operation;
                     }
 
-                    cursor = conversion.Operand;
+                    if (operation is not IConversionOperation conversion) break;
+                    operation = conversion.Operand;
                 }
 
-                if (cursor.Type is { } innerType && _symbols.ImplementsProjectionFor(innerType, entityType))
-                {
-                    return DisplaySpecName(cursor, innerType);
-                }
-
-                if (matchedType is not null)
-                {
-                    return DisplaySpecName(matchedOp!, matchedType);
-                }
-
-                if (cursor is ILocalReferenceOperation localRef)
-                {
-                    visitedLocals ??= new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default);
-                    if (visitedLocals.Add(localRef.Local)
-                        && ResolveSingleAssignmentLocal(localRef) is { } init)
-                    {
-                        current = init;
-                        continue;
-                    }
-                }
-
-                return null;
+                return projection is null ? null : DisplaySpecName(projection, projection.Type!);
             }
         }
 
@@ -1039,27 +831,14 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
                 : type.Name;
         }
 
-        private (Traps Traps, string Name)? TrapsOf(IOperation value, HashSet<ILocalSymbol>? visitedLocals)
+        private (Traps Traps, string Name)? TrapsOf(IOperation value, bool allowComposition = true)
         {
             value = Root.Strip(value);
-            if (value is ILocalReferenceOperation localRef)
+            if (value is ILocalReferenceOperation local)
             {
-                visitedLocals ??= new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default);
-                if (visitedLocals.Add(localRef.Local))
-                {
-                    try
-                    {
-                        if (ResolveSingleAssignmentLocal(localRef) is { } init
-                            && TrapsOf(init, visitedLocals) is { } resolved)
-                        {
-                            return resolved;
-                        }
-                    }
-                    finally
-                    {
-                        visitedLocals.Remove(localRef.Local);
-                    }
-                }
+                if (ResolveSingleAssignmentLocal(local) is not { } initializer) return null;
+                value = Root.Strip(initializer);
+                if (value is ILocalReferenceOperation) return null;
             }
 
             switch (value)
@@ -1071,7 +850,7 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
                         ? (TrapsOf(new Root(_symbols, lambda, lambda.Symbol.Parameters[0])), InlineName(invocation))
                         : null;
                 case IInvocationOperation invocation when _symbols.IsWithProjectionOf(invocation.TargetMethod):
-                    return WithProjectionOfTraps(invocation, visitedLocals);
+                    return allowComposition ? WithProjectionOfTraps(invocation) : null;
                 case { Type: INamedTypeSymbol { TypeKind: TypeKind.Class } type }:
                     return (TypeTraps(type), type.Name);
                 default:
@@ -1079,15 +858,17 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
             }
         }
 
-        private (Traps Traps, string Name)? WithProjectionOfTraps(IInvocationOperation invocation, HashSet<ILocalSymbol>? visitedLocals)
+        private (Traps Traps, string Name)? WithProjectionOfTraps(IInvocationOperation invocation)
         {
             if (WithProjectionOfArguments(invocation) is not { } args)
             {
                 return null;
             }
 
-            var source = TrapsOf(args.Source, visitedLocals);
-            var projection = TrapsOf(args.Projection, visitedLocals);
+            // Each operand may be a local, but do not recursively expand compositions.
+            // A known contribution from one side is useful even if the other is opaque.
+            var source = TrapsOf(args.Source, allowComposition: false);
+            var projection = TrapsOf(args.Projection, allowComposition: false);
 
             var sourceTraps = source?.Traps ?? Traps.None;
             var projectionTraps = projection?.Traps ?? Traps.None;
@@ -1147,15 +928,9 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
             return state.TryGetSingleAssignmentInitializer(local);
         }
 
-        // What every constructor of the type sets, or what its base sets. A trap one constructor sets and another
-        // doesn't is no trap for a value of that type.
+        // Without a specific creation site, only use facts shared by all constructors.
+        // In particular, do not combine paging from different stages or constructor paths.
         private Traps TypeTraps(INamedTypeSymbol type)
-        {
-            var hitCycle = false;
-            return TypeTraps(type, new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default), ref hitCycle);
-        }
-
-        private Traps TypeTraps(INamedTypeSymbol type, HashSet<INamedTypeSymbol> visiting, ref bool hitCycle)
         {
             type = type.OriginalDefinition;
             if (!IsInCurrentCompilation(type) || _symbols.IsSpecificationType(type) || !_symbols.DerivesFromSpecification(type))
@@ -1163,75 +938,16 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
                 return Traps.None;
             }
 
-            if (_typeTraps.TryGetValue(type, out var cached))
+            if (_typeTraps.TryGetValue(type, out var cached)) return cached;
+
+            var result = type.InstanceConstructors.IsEmpty ? Traps.None : ~Traps.None;
+            foreach (var constructor in type.InstanceConstructors)
             {
-                return cached;
+                result &= ConstructorTraps(constructor);
+                if (result == Traps.None) break;
             }
 
-            if (!visiting.Add(type))
-            {
-                hitCycle = true;
-                return Traps.None;
-            }
-
-            var constructors = type.InstanceConstructors.Where(static c => !c.IsImplicitlyDeclared).ToList();
-            Traps result;
-            if (constructors.Count == 0)
-            {
-                var ctorCycle = false;
-                result = type.InstanceConstructors.FirstOrDefault(static c => !c.IsStatic) is { } implicitCtor
-                    ? ConstructorTraps(implicitCtor, new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default), ref ctorCycle)
-                    : Traps.None;
-                hitCycle |= ctorCycle;
-            }
-            else
-            {
-                // A paged query rejects Skip and Take alike, so a type whose every constructor sets one of them is a trap
-                // even when they don't all set the same one. Keep entity paging, projection-only paging, and mixed
-                // entity/projection paging separate so neither upcast ISpecification<T> paged calls nor WithProjectionOf
-                // compositions (which copy only projection/group paging from projectionSpec) warn on uncopied paging.
-                var traps = ~Traps.None;
-                var entityPaging = Traps.None;
-                var projectionPaging = Traps.None;
-                var everyEntityPages = true;
-                var everyProjectionOnlyPages = true;
-                var everyAnyPages = true;
-                foreach (var constructor in constructors)
-                {
-                    var ctorCycle = false;
-                    var own = ConstructorTraps(constructor, new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default), ref ctorCycle);
-                    hitCycle |= ctorCycle;
-                    traps &= own;
-                    entityPaging |= own & Traps.EntityPaging;
-                    projectionPaging |= own & Traps.ProjectionPaging;
-                    everyEntityPages &= (own & Traps.EntityPaging) != 0;
-                    everyProjectionOnlyPages &= (own & Traps.ProjectionPaging) != 0;
-                    everyAnyPages &= (own & Traps.Paging) != 0;
-                }
-
-                if (everyEntityPages)
-                {
-                    traps |= entityPaging;
-                }
-
-                if (everyProjectionOnlyPages)
-                {
-                    traps |= projectionPaging;
-                }
-                else if (!everyEntityPages && everyAnyPages)
-                {
-                    traps |= Traps.MixedPaging;
-                }
-
-                result = traps;
-            }
-
-            visiting.Remove(type);
-            if (!hitCycle)
-            {
-                _typeTraps.TryAdd(type, result);
-            }
-
+            _typeTraps.TryAdd(type, result);
             return result;
         }
 
@@ -1282,16 +998,17 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
             return traps;
         }
 
-        // A paged query rejects Skip > 0 and Take >= 0; negative Skip/Take throw ArgumentOutOfRangeException in the
-        // builder (#182), leaving Skip(0) as the only non-trapping constant.
+        // Skip(0) is legal with external paging. Only a known positive offset proves a
+        // conflict. Keep all Skip calls for duplicate and stage checks (OSPEC005/002).
         private static Traps TrapsOf(Root root)
         {
             var traps = Traps.None;
-            foreach (var call in root.Unconditional)
+            foreach (var call in root.Calls)
             {
                 traps |= call switch
                 {
-                    { Name: "Skip", ConstantCount: 0 } => Traps.None,
+                    { Name: "Skip", ConstantCount: not > 0 } => Traps.None,
+                    { Name: "Take", ConstantCount: < 0 } => Traps.None,
                     { Name: "Skip", Stage: Stage.Grouped or Stage.GroupedResult } => Traps.GroupSkip,
                     { Name: "Take", Stage: Stage.Grouped or Stage.GroupedResult } => Traps.GroupTake,
                     { Name: "Skip", Stage: Stage.Projected } => Traps.ProjectedSkip,
@@ -1317,7 +1034,6 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
             if ((traps & Traps.ProjectedTake) != 0) parts.Add("a post-projection Take");
             if ((traps & Traps.GroupSkip) != 0) parts.Add("a group Skip");
             if ((traps & Traps.GroupTake) != 0) parts.Add("a group Take");
-            if (parts.Count == 0 && (traps & Traps.MixedPaging) != 0) parts.Add("Skip or Take");
             return string.Join(" and ", parts);
         }
 
@@ -1371,8 +1087,9 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
                 return;
             }
 
-            List<(MemberDeclarationSyntax Syntax, SemanticModel Model, bool IsNonPrivate)>? instanceMembers = null;
-
+            // Inspect each helper once. A constructor may call a simple filter helper without
+            // supplying a selector. Indirect configuration is unknown, so we stay quiet.
+            var nonSelectingHelpers = new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default);
             foreach (var reference in type.DeclaringSyntaxReferences)
             {
                 if (reference.GetSyntax() is not TypeDeclarationSyntax declaration
@@ -1383,77 +1100,20 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
 
                 foreach (var member in declaration.Members)
                 {
-                    if (member is BaseTypeDeclarationSyntax)
+                    var isStatic = member.Modifiers.Any(SyntaxKind.StaticKeyword);
+                    if (member is BaseTypeDeclarationSyntax || (!isStatic && member is ConstructorDeclarationSyntax)) continue;
+
+                    var maySelect = SyntaxMaySetSelector(member, model, type, isStatic);
+                    if (!isStatic && member is MethodDeclarationSyntax method
+                        && model.GetDeclaredSymbol(method) is IMethodSymbol { DeclaredAccessibility: Accessibility.Private } helper
+                        && method.ExplicitInterfaceSpecifier is null)
                     {
-                        continue;
+                        if (!maySelect) nonSelectingHelpers.Add(helper.OriginalDefinition);
                     }
-
-                    if (member.Modifiers.Any(SyntaxKind.StaticKeyword))
+                    else if (maySelect)
                     {
-                        if (SyntaxMaySetSelector(member, model, type, isStaticMember: true, helperMethodNames: null, selectingHelpers: null))
-                        {
-                            return;
-                        }
-
-                        continue;
-                    }
-
-                    if (member is ConstructorDeclarationSyntax)
-                    {
-                        continue;
-                    }
-
-                    instanceMembers ??= [];
-                    instanceMembers.Add((member, model, IsNonPrivateMember(member)));
-                }
-            }
-
-            HashSet<IMethodSymbol>? selectingHelpers = null;
-            HashSet<string>? helperMethodNames = null;
-            if (instanceMembers is not null)
-            {
-                var changed = true;
-                while (changed)
-                {
-                    changed = false;
-                    foreach (var (member, model, isNonPrivate) in instanceMembers)
-                    {
-                        if (member is not MethodDeclarationSyntax methodSyntax)
-                        {
-                            if (SyntaxMaySetSelector(member, model, type, isStaticMember: false, helperMethodNames, selectingHelpers))
-                            {
-                                return;
-                            }
-
-                            continue;
-                        }
-
-                        if (model.GetDeclaredSymbol(methodSyntax) is not IMethodSymbol methodSymbol)
-                        {
-                            continue;
-                        }
-
-                        var original = methodSymbol.OriginalDefinition;
-                        if (selectingHelpers is not null && selectingHelpers.Contains(original))
-                        {
-                            continue;
-                        }
-
-                        if (SyntaxMaySetSelector(methodSyntax, model, type, isStaticMember: false, helperMethodNames, selectingHelpers))
-                        {
-                            if (isNonPrivate)
-                            {
-                                return;
-                            }
-
-                            selectingHelpers ??= new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default);
-                            helperMethodNames ??= new HashSet<string>(StringComparer.Ordinal);
-                            if (selectingHelpers.Add(original))
-                            {
-                                helperMethodNames.Add(original.Name);
-                                changed = true;
-                            }
-                        }
+                        // A factory or an independently callable member can configure any instance.
+                        return;
                     }
                 }
             }
@@ -1478,7 +1138,7 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
                 if (original.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax() is ConstructorDeclarationSyntax ctorSyntax
                     && ModelFor(ctorSyntax.SyntaxTree) is { } model)
                 {
-                    maySet = SyntaxMaySetSelector(ctorSyntax, model, type, isStaticMember: false, helperMethodNames, selectingHelpers);
+                    maySet = SyntaxMaySetSelector(ctorSyntax, model, type, isStaticMember: false, nonSelectingHelpers);
                 }
 
                 directMaySet[original] = maySet;
@@ -1583,85 +1243,15 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
             return false;
         }
 
-        private static bool IsNonPrivateMember(MemberDeclarationSyntax member)
-        {
-            foreach (var modifier in member.Modifiers)
-            {
-                if (modifier.Kind() is SyntaxKind.PublicKeyword or SyntaxKind.InternalKeyword or SyntaxKind.ProtectedKeyword)
-                {
-                    return true;
-                }
-            }
-
-            return member switch
-            {
-                MethodDeclarationSyntax { ExplicitInterfaceSpecifier: not null } => true,
-                BasePropertyDeclarationSyntax { ExplicitInterfaceSpecifier: not null } => true,
-                EventDeclarationSyntax { ExplicitInterfaceSpecifier: not null } => true,
-                _ => false,
-            };
-        }
-
         private bool SyntaxMaySetSelector(
             SyntaxNode root,
             SemanticModel model,
             INamedTypeSymbol type,
             bool isStaticMember,
-            HashSet<string>? helperMethodNames,
-            HashSet<IMethodSymbol>? selectingHelpers)
+            HashSet<IMethodSymbol>? nonSelectingHelpers = null)
         {
-            foreach (var node in root.DescendantNodes(node => node == root || node is not BaseTypeDeclarationSyntax))
+            foreach (var node in root.DescendantNodes(static node => node is not BaseTypeDeclarationSyntax))
             {
-                if (node is InvocationExpressionSyntax invocation)
-                {
-                    if (!isStaticMember && invocation.Expression is MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax })
-                    {
-                        if (model.GetOperation(invocation) is IInvocationOperation thisCall)
-                        {
-                            // Classic extension methods and C# 14 extension-block members hand `this` to external code
-                            // that may configure Query; invoking an own delegate field/property/event through `this.`
-                            // does not pass `this` to Delegate.Invoke.
-                            if (PassesThisToExternalCode(thisCall, type))
-                            {
-                                return true;
-                            }
-
-                            if (selectingHelpers is not null
-                                && IsOwnInstanceHelperCall(thisCall, selectingHelpers))
-                            {
-                                return true;
-                            }
-                        }
-
-                        continue;
-                    }
-
-                    var invokedName = InvokedName(invocation);
-                    var isSelectorName = invokedName is "Select" or "SelectMany" or "GroupBy";
-                    var isHelperName = !isStaticMember
-                        && helperMethodNames is not null
-                        && invokedName is not null
-                        && helperMethodNames.Contains(invokedName);
-
-                    if ((isSelectorName || isHelperName)
-                        && model.GetOperation(invocation) is IInvocationOperation call)
-                    {
-                        if (isSelectorName
-                            && SetsSelector(call, ownStart: op => IsOwnQuery(op, type, isStaticMember), allowUnknownStart: !isStaticMember))
-                        {
-                            return true;
-                        }
-
-                        if (isHelperName && IsOwnInstanceHelperCall(call, selectingHelpers!))
-                        {
-                            return true;
-                        }
-                    }
-
-                    continue;
-                }
-
-                // The instance handed to other code, which may configure its public Query.
                 if (!isStaticMember && node is ThisExpressionSyntax { Parent: not MemberAccessExpressionSyntax })
                 {
                     return true;
@@ -1676,80 +1266,30 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
                     {
                         return true;
                     }
-
-                    continue;
                 }
 
-                if (!isStaticMember
-                    && helperMethodNames is not null
-                    && node is SimpleNameSyntax simpleName
-                    && helperMethodNames.Contains(simpleName.Identifier.ValueText))
+                if (node is not InvocationExpressionSyntax invocation) continue;
+                var name = InvokedName(invocation);
+                var selector = name is "Select" or "SelectMany" or "GroupBy";
+                var direct = !isStaticMember && invocation.Expression is
+                    SimpleNameSyntax or MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax };
+                if (!direct && !selector && name != "Invoke") continue;
+                if (model.GetOperation(invocation) is not IInvocationOperation call) continue;
+
+                if (selector && SetsSelector(call, op => IsOwnQuery(op, type, isStaticMember), allowUnknownStart: !isStaticMember))
                 {
-                    var target = simpleName.Parent is MemberAccessExpressionSyntax access && access.Name == simpleName
-                        ? (SyntaxNode)access
-                        : simpleName;
-                    if (target.Parent is not InvocationExpressionSyntax
-                        && model.GetOperation(target) is IMethodReferenceOperation { Method: { IsStatic: false } methodRef, Instance: { } instance }
-                        && IsThisInstance(instance)
-                        && selectingHelpers!.Contains(methodRef.OriginalDefinition))
-                    {
-                        return true;
-                    }
+                    return true;
                 }
-            }
 
-            return false;
-        }
+                var method = call.TargetMethod;
+                if (!isStaticMember && method.MethodKind == MethodKind.DelegateInvoke) return true;
+                if (!direct) continue;
 
-        private static bool IsThisInstance(IOperation? operation)
-            => operation is not null
-                && Root.Strip(operation) is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance };
-
-        private static bool PassesThisToExternalCode(IInvocationOperation call, INamedTypeSymbol type)
-        {
-            if (call.TargetMethod.IsExtensionMethod)
-            {
-                return IsThisInstance(Root.ReceiverOf(call));
-            }
-
-            if (call.Instance is null)
-            {
-                return false;
-            }
-
-            var instance = Root.Strip(call.Instance);
-            if (instance is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance })
-            {
-                return !IsTypeOrBaseOf(call.TargetMethod.ContainingType, type);
-            }
-
-            // Delegate returned from a C# 14 extension-block property: this.BlockDelegate().
-            if (instance is IPropertyReferenceOperation property)
-            {
-                return IsThisInstance(property.Instance)
-                    && !IsTypeOrBaseOf(property.Property.ContainingType, type);
-            }
-
-            return false;
-        }
-
-        private static bool IsOwnInstanceHelperCall(IInvocationOperation call, HashSet<IMethodSymbol> selectingHelpers)
-            => !call.TargetMethod.IsStatic
-                && !call.TargetMethod.IsExtensionMethod
-                && IsThisInstance(call.Instance)
-                && selectingHelpers.Contains(call.TargetMethod.OriginalDefinition);
-
-        private static bool IsTypeOrBaseOf(INamedTypeSymbol? candidate, INamedTypeSymbol type)
-        {
-            if (candidate is null)
-            {
-                return false;
-            }
-
-            var candidateDef = candidate.OriginalDefinition;
-            for (var current = (INamedTypeSymbol?)type; current is not null; current = current.BaseType)
-            {
-                if (SymbolEqualityComparer.Default.Equals(current.OriginalDefinition, candidateDef))
+                var receiver = method.IsExtensionMethod ? Root.ReceiverOf(call) : call.Instance;
+                if (receiver is not null
+                    && Root.Strip(receiver) is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance }
+                    && method.ContainingType.SpecialType != SpecialType.System_Object
+                    && nonSelectingHelpers?.Contains(method.OriginalDefinition) != true)
                 {
                     return true;
                 }
