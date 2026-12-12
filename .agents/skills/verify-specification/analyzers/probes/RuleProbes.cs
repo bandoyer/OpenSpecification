@@ -453,5 +453,60 @@ public static class RuleProbes
         await repository.ExecuteDeleteAsync((ISpecification<Product>)new ProductNamesProjection()); // PROBE ospec007-upcast: OSPEC007
         ISpecification<Product> localProj = new ProductNamesProjection();
         await repository.DeleteRangeAsync(localProj); // PROBE ospec007-local: OSPEC007
+        await repository.ExecuteDeleteAsync(new CrossEntityProjectionSpec()); // PROBE quiet-bulk-cross-entity: none
     }
+}
+
+public class ActiveProducts : Specification<Product>, ISpecification<Product> // PROBE ospec008-where: OSPEC008
+{
+    public ActiveProducts() => Query.Where(p => p.Id == 1);
+    IEnumerable<WhereExpressionInfo<Product>> ISpecification<Product>.WhereExpressions => [new(p => p.Id == 2)];
+}
+
+public class ExplicitInterfaceSelector : Specification<Product, string>, ISpecification<Product, string> // PROBE ospec008-explicit-selector: OSPEC008
+{
+    Expression<Func<Product, string>>? ISpecification<Product, string>.Selector => p => p.Name;
+}
+
+public class ImplicitInterfaceSelectorMany : Specification<Product, string>, ISpecification<Product, string> // PROBE ospec008-implicit-selector-many: OSPEC008
+{
+    public new Expression<Func<Product, IEnumerable<string>>>? SelectorMany => p => p.Tags;
+}
+
+public sealed class CrossEntityProjectionSpec : Specification<Product>, ISpecification<Order, string> // PROBE ospec008-additional-projection: OSPEC008
+{
+    public CrossEntityProjectionSpec() => Query.Where(p => p.Price > 0);
+
+    Expression<Func<Order, string>>? ISpecification<Order, string>.Selector => o => o.Code;
+    Expression<Func<Order, IEnumerable<string>>>? ISpecification<Order, string>.SelectorMany => null;
+    Func<IEnumerable<string>, IEnumerable<string>>? ISpecification<Order, string>.PostProcessingAction => null;
+    IEnumerable<OrderExpressionInfo<string>> ISpecification<Order, string>.ResultOrderExpressions => [];
+    int ISpecification<Order, string>.ResultSkip => -1;
+    int ISpecification<Order, string>.ResultTake => -1;
+    bool ISpecification<Order, string>.IsGrouped => false;
+    Dictionary<string, object> ISpecification<Order>.Items => [];
+    IEnumerable<WhereExpressionInfo<Order>> ISpecification<Order>.WhereExpressions => [];
+    IEnumerable<OrderExpressionInfo<Order>> ISpecification<Order>.OrderExpressions => [];
+    IEnumerable<IncludeExpressionInfo<Order>> ISpecification<Order>.IncludeExpressions => [];
+    IEnumerable<string> ISpecification<Order>.IncludeStrings => [];
+    IEnumerable<SearchExpressionInfo<Order>> ISpecification<Order>.SearchCriterias => [];
+    int ISpecification<Order>.Take => -1;
+    int ISpecification<Order>.Skip => -1;
+    Func<IEnumerable<Order>, IEnumerable<Order>>? ISpecification<Order>.PostProcessingAction => null;
+    IEnumerable<string> ISpecification<Order>.QueryTags => [];
+    bool ISpecification<Order>.AsTracking => false;
+    bool ISpecification<Order>.AsNoTracking => false;
+    bool ISpecification<Order>.AsSplitQuery => false;
+    bool ISpecification<Order>.AsNoTrackingWithIdentityResolution => false;
+    bool ISpecification<Order>.IgnoreQueryFilters => false;
+    bool ISpecification<Order>.IgnoreAutoIncludes => false;
+    IEnumerable<string> ISpecification<Order>.IgnoredQueryFilters => [];
+    bool ISpecification<Order>.IsDistinct => false;
+    IEnumerable<string> ISpecification<Order, string>.Evaluate(IEnumerable<Order> entities) => [];
+    IEnumerable<Order> ISpecification<Order>.Evaluate(IEnumerable<Order> entities) => [];
+    bool ISpecification<Order>.IsSatisfiedBy(Order entity) => true;
+    PagedResult<string> ISpecification<Order, string>.EvaluatePaged(IEnumerable<Order> entities, IPagingFilter filter) => throw new NotImplementedException();
+    PagedResult<string> ISpecification<Order, string>.EvaluatePaged(IEnumerable<Order> entities, IPagingFilter filter, PaginationSettings settings) => throw new NotImplementedException();
+    PagedResult<Order> ISpecification<Order>.EvaluatePaged(IEnumerable<Order> entities, IPagingFilter filter) => throw new NotImplementedException();
+    PagedResult<Order> ISpecification<Order>.EvaluatePaged(IEnumerable<Order> entities, IPagingFilter filter, PaginationSettings settings) => throw new NotImplementedException();
 }

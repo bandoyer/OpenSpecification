@@ -220,7 +220,7 @@ public class MissingSelectorTests
     }
 
     [Fact]
-    public Task IgnoresThisExtensionsInterfaceImplementationsAndStaticFactories() => VerifyAsync("""
+    public Task RecognizesSelectorsFromExtensionsInterfaceImplementationsAndFactories() => VerifyAsync("""
         public static class SpecExtensions
         {
             public static void ApplyNames(this Specification<Product, string> spec) => spec.Query.Select(p => p.Name);
@@ -230,19 +230,19 @@ public class MissingSelectorTests
         {
             public ViaThisExtension() => this.ApplyNames();
         }
-        public class ExplicitInterfaceSelector : Specification<Product, string>, ISpecification<Product, string>
+        public class ExplicitInterfaceSelector : Specification<Product, string>, ISpecification<Product, string> // OSPEC008
         {
             System.Linq.Expressions.Expression<Func<Product, string>>? ISpecification<Product, string>.Selector => p => p.Name;
         }
-        public class ExplicitInterfaceSelectorMany : Specification<Product, string>, ISpecification<Product, string>
+        public class ExplicitInterfaceSelectorMany : Specification<Product, string>, ISpecification<Product, string> // OSPEC008
         {
             System.Linq.Expressions.Expression<Func<Product, IEnumerable<string>>>? ISpecification<Product, string>.SelectorMany => p => p.Tags;
         }
-        public class ImplicitInterfaceSelector : Specification<Product, string>, ISpecification<Product, string>
+        public class ImplicitInterfaceSelector : Specification<Product, string>, ISpecification<Product, string> // OSPEC008
         {
             public new System.Linq.Expressions.Expression<Func<Product, string>>? Selector => p => p.Name;
         }
-        public class GenericInterfaceSelector<T> : Specification<T, string>, ISpecification<T, string>
+        public class GenericInterfaceSelector<T> : Specification<T, string>, ISpecification<T, string> // OSPEC008
         {
             System.Linq.Expressions.Expression<Func<T, string>>? ISpecification<T, string>.Selector => x => x!.ToString()!;
         }
@@ -1211,7 +1211,7 @@ public class BulkProjectionNotSupportedTests
         public class GroupedNames : Specification<Product, string> { public GroupedNames() => Query.GroupBy(p => p.Category).Select(g => g.Key); }
         public class ReversedNames : Specification<Product, string> { public ReversedNames() => Query.Select(p => p.Name).PostProcessingAction(x => x.Reverse()); }
         public class Plain : Specification<Product> { public Plain() => Query.Where(p => p.Price > 0); }
-        public class HybridSpec : Specification<Product>, ISpecification<Product, string>
+        public class HybridSpec : Specification<Product>, ISpecification<Product, string> // OSPEC008
         {
             public HybridSpec() => Query.Where(p => p.Price > 0);
             public System.Linq.Expressions.Expression<Func<Product, string>>? Selector => p => p.Name;
@@ -1308,7 +1308,7 @@ public class BulkProjectionNotSupportedTests
         public class Order { public int Id { get; set; } public string Code { get; set; } = ""; }
         public class Plain : Specification<Product> { public Plain() => Query.Where(p => p.Price > 0); }
         public class Names : Specification<Product, string> { public Names() => Query.Select(p => p.Name); }
-        public sealed class CrossEntitySpec : Specification<Product>, ISpecification<Order, string>
+        public sealed class CrossEntitySpec : Specification<Product>, ISpecification<Order, string> // OSPEC008
         {
             public CrossEntitySpec() => Query.Where(p => p.Price > 0);
             System.Linq.Expressions.Expression<Func<Order, string>>? ISpecification<Order, string>.Selector => o => o.Code;
@@ -2019,7 +2019,7 @@ public class DescriptorTests
     {
         var rules = new OpenSpecification.Analyzers.SpecificationAnalyzer().SupportedDiagnostics;
 
-        rules.Select(rule => rule.Id).Should().Equal("OSPEC001", "OSPEC002", "OSPEC003", "OSPEC004", "OSPEC005", "OSPEC006", "OSPEC007");
+        rules.Select(rule => rule.Id).Should().Equal("OSPEC001", "OSPEC002", "OSPEC003", "OSPEC004", "OSPEC005", "OSPEC006", "OSPEC007", "OSPEC008");
         rules.Should().OnlyContain(rule => rule.DefaultSeverity == Microsoft.CodeAnalysis.DiagnosticSeverity.Warning
             && rule.IsEnabledByDefault
             && rule.Category == "Usage"

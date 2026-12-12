@@ -2,7 +2,7 @@
 
 > OpenSpecification is a .NET library for query specifications: reusable, testable query objects (`Specification<T>`, `Specification<T, TResult>`) evaluated by EF Core or in memory. It continues Ardalis.Specification under the MIT license. v12 targets net10.0 (EF Core 10) and net11.0 (EF Core 11); `OpenSpecification` is trim- and NativeAOT-compatible (`IsTrimmable`/`IsAotCompatible`), `OpenSpecification.EntityFrameworkCore` is trim-compatible (`IsTrimmable`), and EF6/older frameworks stay on 10.x.
 
-Packages: `OpenSpecification` (specifications, `Query` builder, repository interfaces, in-memory evaluation, `InMemoryRepository<T>` in `OpenSpecification.Testing`, paging types in `OpenSpecification.Paging`, bundled OSPEC001-OSPEC007 analyzers) and `OpenSpecification.EntityFrameworkCore` (`RepositoryBase<T>`, `ContextFactoryRepositoryBase<TEntity, TContext>`, `DbSet` extensions). Code remembered from Ardalis.Specification 6-9 often fails here: `GetBySpecAsync` (use `FirstOrDefaultAsync`), `SingleResultSpecification` (use `Specification<T>`), `OrderByResult` (use `Select(...).OrderBy(...)`), `EnableCache` (never cached; cache in your own layer) and `EFRepositoryFactory` (inject `IDbContextFactory<TContext>`) are gone, `PostProcessingAction` runs only in list methods, and paged specifications set no `Skip`/`Take`.
+Packages: `OpenSpecification` (specifications, `Query` builder, repository interfaces, in-memory evaluation, `InMemoryRepository<T>` in `OpenSpecification.Testing`, paging types in `OpenSpecification.Paging`, bundled OSPEC001-OSPEC008 analyzers) and `OpenSpecification.EntityFrameworkCore` (`RepositoryBase<T>`, `ContextFactoryRepositoryBase<TEntity, TContext>`, `DbSet` extensions). Code remembered from Ardalis.Specification 6-9 often fails here: `GetBySpecAsync` (use `FirstOrDefaultAsync`), `SingleResultSpecification` (use `Specification<T>`), `OrderByResult` (use `Select(...).OrderBy(...)`), `EnableCache` (never cached; cache in your own layer) and `EFRepositoryFactory` (inject `IDbContextFactory<TContext>`) are gone, `PostProcessingAction` runs only in list methods, and paged specifications set no `Skip`/`Take`.
 
 Generated from `docs/llms.txt` (excluding `Optional`). Do not edit by hand; run `python3 scripts/generate-llms-full.py`.
 
@@ -206,6 +206,8 @@ Each line: what fails, what it throws, the build warning the bundled analyzer (`
 6. Combining any two of `Query.Select(...)`, `Query.SelectMany(...)`, and `Query.GroupBy(...)` in one spec: `ConcurrentSelectorsException`, OSPEC006. Keep one selector.
 7. Passing a projection spec (`ISpecification<Customer, string>`) to `DeleteRangeAsync(spec)`, `ExecuteDeleteAsync(spec)`, or `ExecuteUpdateAsync(spec, ...)`: `NotSupportedException`, OSPEC007. Pass an entity specification (`ISpecification<Customer>`).
 
+OSPEC008 is a migration warning. Configure a `Specification<T>` or `Specification<T, TResult>` subclass through `Query`. For custom getters, implement the interface directly. When migrating a subclass that reimplements properties or adds a projection interface, preserve the effective filters and projection. Existing runtime behavior is unchanged.
+
 From Ardalis.Specification (each fails to compile, or names a removed API):
 
 | Remembered | v12 |
@@ -235,7 +237,7 @@ Source: https://github.com/bandoyer/OpenSpecification/blob/main/readme-nuget.md
 
 A .NET library for building query specifications: reusable, testable query objects for EF Core and in-memory collections. OpenSpecification continues Ardalis.Specification under the MIT license.
 
-- `OpenSpecification`: specifications, the `Query` builder, repository interfaces, in-memory evaluation, `InMemoryRepository<T>` for tests, and build-time analyzers (OSPEC001 to OSPEC007). Trim- and NativeAOT-compatible (`IsTrimmable`, `IsAotCompatible`).
+- `OpenSpecification`: specifications, the `Query` builder, repository interfaces, in-memory evaluation, `InMemoryRepository<T>` for tests, and build-time analyzers (OSPEC001 to OSPEC008). Trim- and NativeAOT-compatible (`IsTrimmable`, `IsAotCompatible`).
 - `OpenSpecification.EntityFrameworkCore`: `RepositoryBase<T>`, `ContextFactoryRepositoryBase<TEntity, TContext>` and `DbSet` extensions. Trim-compatible (`IsTrimmable`).
 - Targets `net10.0` (EF Core 10) and `net11.0` (EF Core 11). EF6 and older frameworks stay on 10.x.
 - Install with `dotnet add package OpenSpecification.EntityFrameworkCore` (it brings `OpenSpecification`). Namespaces: `OpenSpecification`, `OpenSpecification.EntityFrameworkCore`, `OpenSpecification.Paging`, `OpenSpecification.Testing`.
@@ -243,6 +245,8 @@ A .NET library for building query specifications: reusable, testable query objec
 Docs: [bandoyer.github.io/OpenSpecification](https://bandoyer.github.io/OpenSpecification/) · Agent link map: [llms.txt](https://bandoyer.github.io/OpenSpecification/llms.txt) · Agent skill: [skills/openspecification/SKILL.md](https://github.com/bandoyer/OpenSpecification/blob/main/skills/openspecification/SKILL.md) · Changes and migrations: [CHANGELOG.md](https://github.com/bandoyer/OpenSpecification/blob/main/CHANGELOG.md)
 
 ## Define a specification
+
+Configure subclasses through `Query`. If you need custom getters, implement the specification interface directly. [OSPEC008](https://bandoyer.github.io/OpenSpecification/usage/analyzers.html#ospec008) warns about subclasses that replace inherited specification properties or add a projection interface. This release keeps their runtime behavior.
 
 ```csharp
 using OpenSpecification;
@@ -1436,6 +1440,8 @@ Some specifications compile but throw the first time a query evaluates them. The
 
 The analyzer looks for unconditional builder calls in your specification constructors and `Specification.For(...)` lambdas. It skips calls under a branch, loop, or `try`, calls after an early return or `goto`, and overloads with a `bool condition` argument, even a constant one. In `Query.Where(..., flag).Take(10)`, the condition guards only `Where`. The `Take` always runs. A validation guard that throws also leaves later calls unconditional for every successfully constructed instance.
 
+OSPEC001 through OSPEC007 identify runtime failures. [OSPEC008](#ospec008) warns about a legacy implementation pattern before runtime support changes.
+
 ## How far the analyzer looks
 
 - Constructor chains follow the initializer chosen by the compiler. If an implicit `base()` has no binding, the analyzer follows it only when exactly one accessible constructor accepts zero arguments.
@@ -1445,7 +1451,7 @@ The analyzer looks for unconditional builder calls in your specification constru
 
 Execution checks apply to instance methods on OpenSpecification repositories, evaluators and specifications, and to EF Core `DbSetExtensions`. Unrelated services and static helpers on repository or evaluator subclasses stay quiet. Runtime checks still apply when the analyzer cannot determine what will run.
 
-| Rule | Warns when | Throws at run time |
+| Rule | Warns when | Runtime effect |
 |---|---|---|
 | [OSPEC001](#ospec001) | A projection specification never calls `Select`, `SelectMany`, `GroupBy(...).Select(...)` or `GroupBy(key, result)` | `SelectorNotFoundException` |
 | [OSPEC002](#ospec002) | Entity or group ordering/paging conflicts with `Distinct()`, post-projection ordering/paging, or `GroupBy` | `NotSupportedException` |
@@ -1454,8 +1460,9 @@ Execution checks apply to instance methods on OpenSpecification repositories, ev
 | [OSPEC005](#ospec005) | `Skip`, `Take`, `GroupBy` or a primary `OrderBy` is called twice | `Duplicate*Exception` |
 | [OSPEC006](#ospec006) | One specification combines `Select`, `SelectMany`, or `GroupBy` | `ConcurrentSelectorsException` |
 | [OSPEC007](#ospec007) | A projection specification is passed to a bulk entity operation | `NotSupportedException` |
+| [OSPEC008](#ospec008) | A subclass reimplements a specification property or adds a projection interface | Migration warning only |
 
-All seven are warnings in the `Usage` category.
+All eight are warnings in the `Usage` category.
 
 ## OSPEC001
 
@@ -1583,6 +1590,34 @@ await repository.ExecuteDeleteAsync(new ProductNames()); // OSPEC007
 
 Pass an entity specification. The rule checks the projection interface for the entity being modified. This includes custom implementations, typed parameters, casts and constrained generic parameters. If a local is declared as `ISpecification<T>`, the rule can recognize a projection in its initializer. A projection for another entity type and the `DeleteRangeAsync(IEnumerable<T>)` overload stay quiet.
 
+## OSPEC008
+
+**Migrate a hybrid specification.** A subclass can define the same query in two places. In this example the builder selects product 1, but the interface supplies a filter for product 2.
+
+```csharp
+public class ById : Specification<Product>, ISpecification<Product> // OSPEC008
+{
+    public ById() => Query.Where(p => p.Id == 1);
+    IEnumerable<WhereExpressionInfo<Product>> ISpecification<Product>.WhereExpressions
+        => [new(p => p.Id == 2)];
+}
+```
+
+The current runtime still honors the interface filter. Removing the interface property alone would change which rows the query reads or deletes. To preserve the result, put the effective filter in the builder.
+
+```csharp
+public class ById : Specification<Product>
+{
+    public ById() => Query.Where(p => p.Id == 2);
+}
+```
+
+Use `Specification<T, TResult>` for a projection. Configure grouping through `Query.GroupBy(...)`. If you need your own property getters, implement `ISpecification<T>` or `ISpecification<T, TResult>` directly. Grouping and `WithProjectionOf` require the built-in types.
+
+The analyzer reports one warning on the class that changes an inherited specification property mapping or adds a projection interface outside its base hierarchy. Both explicit implementations and public properties that replace an interface implementation count. Hiding a property with `new` alone, repeating an unchanged interface, and inheriting an existing mapping stay quiet.
+
+Rebuild the project that declares the class with the analyzer enabled. The diagnostic cannot inspect declarations in a precompiled dependency. Check every mapped property before migrating, even when the warning names only one.
+
 ## Turning a rule off or up
 
 Suppress one occurrence with `#pragma warning disable OSPEC001` and `#pragma warning restore OSPEC001` around it, or with `[SuppressMessage("Usage", "OSPEC001")]`. Set a rule's severity for a whole project in `.editorconfig`:
@@ -1594,7 +1629,7 @@ dotnet_diagnostic.OSPEC004.severity = error  # fail the build
 dotnet_diagnostic.OSPEC007.severity = error  # fail the build
 ```
 
-`<TreatWarningsAsErrors>true</TreatWarningsAsErrors>` makes all seven errors, and `<NoWarn>$(NoWarn);OSPEC005</NoWarn>` turns one off.
+`<TreatWarningsAsErrors>true</TreatWarningsAsErrors>` makes all eight errors, and `<NoWarn>$(NoWarn);OSPEC005</NoWarn>` turns one off.
 
 ---
 

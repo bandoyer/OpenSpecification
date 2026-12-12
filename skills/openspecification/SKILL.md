@@ -197,6 +197,8 @@ Each line: what fails, what it throws, the build warning the bundled analyzer (`
 6. Combining any two of `Query.Select(...)`, `Query.SelectMany(...)`, and `Query.GroupBy(...)` in one spec: `ConcurrentSelectorsException`, OSPEC006. Keep one selector.
 7. Passing a projection spec (`ISpecification<Customer, string>`) to `DeleteRangeAsync(spec)`, `ExecuteDeleteAsync(spec)`, or `ExecuteUpdateAsync(spec, ...)`: `NotSupportedException`, OSPEC007. Pass an entity specification (`ISpecification<Customer>`).
 
+OSPEC008 is a migration warning. Configure a `Specification<T>` or `Specification<T, TResult>` subclass through `Query`. For custom getters, implement the interface directly. When migrating a subclass that reimplements properties or adds a projection interface, preserve the effective filters and projection. Existing runtime behavior is unchanged.
+
 From Ardalis.Specification (each fails to compile, or names a removed API):
 
 | Remembered | v12 |

@@ -11,6 +11,8 @@ Some specifications compile but throw the first time a query evaluates them. The
 
 The analyzer looks for unconditional builder calls in your specification constructors and `Specification.For(...)` lambdas. It skips calls under a branch, loop, or `try`, calls after an early return or `goto`, and overloads with a `bool condition` argument, even a constant one. In `Query.Where(..., flag).Take(10)`, the condition guards only `Where`. The `Take` always runs. A validation guard that throws also leaves later calls unconditional for every successfully constructed instance.
 
+OSPEC001 through OSPEC007 identify runtime failures. [OSPEC008](#ospec008) warns about a legacy implementation pattern before runtime support changes.
+
 ## How far the analyzer looks
 
 - Constructor chains follow the initializer chosen by the compiler. If an implicit `base()` has no binding, the analyzer follows it only when exactly one accessible constructor accepts zero arguments.
@@ -20,7 +22,7 @@ The analyzer looks for unconditional builder calls in your specification constru
 
 Execution checks apply to instance methods on OpenSpecification repositories, evaluators and specifications, and to EF Core `DbSetExtensions`. Unrelated services and static helpers on repository or evaluator subclasses stay quiet. Runtime checks still apply when the analyzer cannot determine what will run.
 
-| Rule | Warns when | Throws at run time |
+| Rule | Warns when | Runtime effect |
 |---|---|---|
 | [OSPEC001](#ospec001) | A projection specification never calls `Select`, `SelectMany`, `GroupBy(...).Select(...)` or `GroupBy(key, result)` | `SelectorNotFoundException` |
 | [OSPEC002](#ospec002) | Entity or group ordering/paging conflicts with `Distinct()`, post-projection ordering/paging, or `GroupBy` | `NotSupportedException` |
@@ -29,8 +31,9 @@ Execution checks apply to instance methods on OpenSpecification repositories, ev
 | [OSPEC005](#ospec005) | `Skip`, `Take`, `GroupBy` or a primary `OrderBy` is called twice | `Duplicate*Exception` |
 | [OSPEC006](#ospec006) | One specification combines `Select`, `SelectMany`, or `GroupBy` | `ConcurrentSelectorsException` |
 | [OSPEC007](#ospec007) | A projection specification is passed to a bulk entity operation | `NotSupportedException` |
+| [OSPEC008](#ospec008) | A subclass reimplements a specification property or adds a projection interface | Migration warning only |
 
-All seven are warnings in the `Usage` category.
+All eight are warnings in the `Usage` category.
 
 ## OSPEC001
 
@@ -158,6 +161,34 @@ await repository.ExecuteDeleteAsync(new ProductNames()); // OSPEC007
 
 Pass an entity specification. The rule checks the projection interface for the entity being modified. This includes custom implementations, typed parameters, casts and constrained generic parameters. If a local is declared as `ISpecification<T>`, the rule can recognize a projection in its initializer. A projection for another entity type and the `DeleteRangeAsync(IEnumerable<T>)` overload stay quiet.
 
+## OSPEC008
+
+**Migrate a hybrid specification.** A subclass can define the same query in two places. In this example the builder selects product 1, but the interface supplies a filter for product 2.
+
+```csharp
+public class ById : Specification<Product>, ISpecification<Product> // OSPEC008
+{
+    public ById() => Query.Where(p => p.Id == 1);
+    IEnumerable<WhereExpressionInfo<Product>> ISpecification<Product>.WhereExpressions
+        => [new(p => p.Id == 2)];
+}
+```
+
+The current runtime still honors the interface filter. Removing the interface property alone would change which rows the query reads or deletes. To preserve the result, put the effective filter in the builder.
+
+```csharp
+public class ById : Specification<Product>
+{
+    public ById() => Query.Where(p => p.Id == 2);
+}
+```
+
+Use `Specification<T, TResult>` for a projection. Configure grouping through `Query.GroupBy(...)`. If you need your own property getters, implement `ISpecification<T>` or `ISpecification<T, TResult>` directly. Grouping and `WithProjectionOf` require the built-in types.
+
+The analyzer reports one warning on the class that changes an inherited specification property mapping or adds a projection interface outside its base hierarchy. Both explicit implementations and public properties that replace an interface implementation count. Hiding a property with `new` alone, repeating an unchanged interface, and inheriting an existing mapping stay quiet.
+
+Rebuild the project that declares the class with the analyzer enabled. The diagnostic cannot inspect declarations in a precompiled dependency. Check every mapped property before migrating, even when the warning names only one.
+
 ## Turning a rule off or up
 
 Suppress one occurrence with `#pragma warning disable OSPEC001` and `#pragma warning restore OSPEC001` around it, or with `[SuppressMessage("Usage", "OSPEC001")]`. Set a rule's severity for a whole project in `.editorconfig`:
@@ -169,4 +200,4 @@ dotnet_diagnostic.OSPEC004.severity = error  # fail the build
 dotnet_diagnostic.OSPEC007.severity = error  # fail the build
 ```
 
-`<TreatWarningsAsErrors>true</TreatWarningsAsErrors>` makes all seven errors, and `<NoWarn>$(NoWarn);OSPEC005</NoWarn>` turns one off.
+`<TreatWarningsAsErrors>true</TreatWarningsAsErrors>` makes all eight errors, and `<NoWarn>$(NoWarn);OSPEC005</NoWarn>` turns one off.

@@ -45,7 +45,7 @@ Recipes:
   verify run "$C"
   ```
 
-  The build ends `build: exit 0` with one warning each of OSPEC001 to OSPEC007, all in `PitfallProbes.cs`, on the specification or execution call its comment names (and 0 `CS` warnings). The run prints `PASS control-list: 2 rows, 1 sql`, then one `PASS pitfall-<id>: <exception>, 0 sql` per pitfall (including `pitfall-bulk-projection`), then `agent-docs pitfalls: ALL PASS`, and exits 0. Compare each build warning and runtime exception against both `skills/openspecification/SKILL.md`'s pitfalls list and `readme-nuget.md`'s "Rules that throw" / "Page" guidance: the exception and the OSPEC code must match what both docs say.
+  The build ends `build: exit 0` with one warning each of OSPEC001 to OSPEC008, all in `PitfallProbes.cs`, on the specification or execution call its comment names (and 0 `CS` warnings). OSPEC008 only checks the declaration of `HybridCustomerFilter` and has no runtime exception. The run prints `PASS control-list: 2 rows, 1 sql`, then one `PASS pitfall-<id>: <exception>, 0 sql` per pitfall (including `pitfall-bulk-projection`), then `agent-docs pitfalls: ALL PASS`, and exits 0. Compare each build warning and runtime exception against both `skills/openspecification/SKILL.md`'s pitfalls list and `readme-nuget.md`'s "Rules that throw" / "Page" guidance: the exception and the OSPEC code must match what both docs say.
 
 - **Rule-ID parity.** Run `"$S"/rule-ids.sh --root "$T"`: prints `ok: all <n> analyzer rule IDs (...) covered across 4 agent-docs/analyzer files` and exits 0 (and exits 1 naming the file and ID if any ID from `Descriptors.cs` is omitted outside a range phrase).
 
