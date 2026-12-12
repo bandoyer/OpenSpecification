@@ -1,6 +1,6 @@
 A .NET library for building query specifications: reusable, testable query objects for EF Core and in-memory collections. OpenSpecification continues Ardalis.Specification under the MIT license.
 
-- `OpenSpecification`: specifications, the `Query` builder, repository interfaces, in-memory evaluation, `InMemoryRepository<T>` for tests, and build-time analyzers (OSPEC001 to OSPEC007). Trim- and NativeAOT-compatible (`IsTrimmable`, `IsAotCompatible`).
+- `OpenSpecification`: specifications, the `Query` builder, repository interfaces, in-memory evaluation, `InMemoryRepository<T>` for tests, and build-time analyzers (OSPEC001 to OSPEC008). Trim- and NativeAOT-compatible (`IsTrimmable`, `IsAotCompatible`).
 - `OpenSpecification.EntityFrameworkCore`: `RepositoryBase<T>`, `ContextFactoryRepositoryBase<TEntity, TContext>` and `DbSet` extensions. Trim-compatible (`IsTrimmable`).
 - Targets `net10.0` (EF Core 10) and `net11.0` (EF Core 11). EF6 and older frameworks stay on 10.x.
 - Install with `dotnet add package OpenSpecification.EntityFrameworkCore` (it brings `OpenSpecification`). Namespaces: `OpenSpecification`, `OpenSpecification.EntityFrameworkCore`, `OpenSpecification.Paging`, `OpenSpecification.Testing`.
@@ -8,6 +8,8 @@ A .NET library for building query specifications: reusable, testable query objec
 Docs: [bandoyer.github.io/OpenSpecification](https://bandoyer.github.io/OpenSpecification/) · Agent link map: [llms.txt](https://bandoyer.github.io/OpenSpecification/llms.txt) · Agent skill: [skills/openspecification/SKILL.md](https://github.com/bandoyer/OpenSpecification/blob/main/skills/openspecification/SKILL.md) · Changes and migrations: [CHANGELOG.md](https://github.com/bandoyer/OpenSpecification/blob/main/CHANGELOG.md)
 
 ## Define a specification
+
+Configure subclasses through `Query`. If you need custom getters, implement the specification interface directly. [OSPEC008](https://bandoyer.github.io/OpenSpecification/usage/analyzers.html#ospec008) warns about subclasses that replace inherited specification properties or add a projection interface. This release keeps their runtime behavior.
 
 ```csharp
 using OpenSpecification;

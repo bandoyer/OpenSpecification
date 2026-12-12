@@ -2,8 +2,7 @@ using Microsoft.CodeAnalysis;
 
 namespace OpenSpecification.Analyzers;
 
-// The rules, one per runtime failure a specification can carry from build to first query. docs/usage/analyzers.md
-// documents each one; the help link points at its section there.
+// Each help link points to the rule's section in docs/usage/analyzers.md.
 internal static class Descriptors
 {
     private const string Category = "Usage";
@@ -50,6 +49,12 @@ internal static class Descriptors
         "Projection specification passed to a bulk operation",
         "Specification '{0}' is a projection specification (ISpecification<T, TResult>), which {1} doesn't support, so it throws NotSupportedException. Use an entity specification (ISpecification<T>) instead.",
         "DeleteRangeAsync(ISpecification<T>), ExecuteDeleteAsync and ExecuteUpdateAsync operate on entities and throw NotSupportedException for a projection specification (ISpecification<T, TResult>).");
+
+    public static readonly DiagnosticDescriptor HybridSpecification = Create(
+        "OSPEC008",
+        "Migrate a hybrid specification",
+        "Hybrid specification '{0}' supplies '{1}' outside the builder. Configure the query through Query or implement the specification interface directly without deriving from Specification.",
+        "Hybrid specifications combine builder state with reimplemented properties or additional projection interfaces. Migrate before support for this combination is removed.");
 
     private static DiagnosticDescriptor Create(string id, string title, string message, string description)
         => new(id, title, message, Category, DiagnosticSeverity.Warning, isEnabledByDefault: true, description, HelpBase + id.ToLowerInvariant());

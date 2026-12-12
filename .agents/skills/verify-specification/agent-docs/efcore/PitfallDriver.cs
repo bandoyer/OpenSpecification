@@ -1,7 +1,7 @@
 // Self-checking verification driver for #137/#221's consumer skill (skills/openspecification/SKILL.md, "Pitfalls"):
 // each pitfall-* line runs one "don't" from the skill's list as written (defined in PitfallProbes.cs), through
 // RepositoryBase<T> on SQL Server, and prints the exception it throws and the SQL commands (reads, writes and scalars)
-// it sent before throwing. `verify build` on a --package consumer shows the OSPEC001-OSPEC007 warnings in PitfallProbes.cs.
+// it sent before throwing. `verify build` on a --package consumer shows the OSPEC001-OSPEC008 warnings in PitfallProbes.cs.
 using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;

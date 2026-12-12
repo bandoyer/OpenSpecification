@@ -6,7 +6,7 @@ using Microsoft.CodeAnalysis.Operations;
 namespace OpenSpecification.Analyzers;
 
 /// <summary>
-/// Roslyn diagnostic analyzer that reports OpenSpecification misuse at build time (<c>OSPEC001</c> to <c>OSPEC007</c>).
+/// Roslyn diagnostic analyzer that reports OpenSpecification usage and migration warnings at build time.
 /// </summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
@@ -21,6 +21,7 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
         Descriptors.DuplicateCall,
         Descriptors.ConcurrentSelectors,
         Descriptors.BulkProjectionNotSupported,
+        Descriptors.HybridSpecification,
     ];
 
     /// <inheritdoc/>
@@ -58,6 +59,12 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
         {
             if (context.Symbol is not INamedTypeSymbol { TypeKind: TypeKind.Class } type
                 || !_model.Symbols.DerivesFromSpecification(type)) return;
+
+            if (_model.Symbols.HybridMember(type) is { } member)
+            {
+                context.ReportDiagnostic(Diagnostic.Create(Descriptors.HybridSpecification,
+                    type.Locations[0], type.Name, member.ToDisplayString(SymbolDisplayFormat.CSharpErrorMessageFormat)));
+            }
 
             var projected = _model.Symbols.IsProjection(type);
             foreach (var constructor in type.InstanceConstructors)

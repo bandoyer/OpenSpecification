@@ -23,7 +23,7 @@ An anonymous, single-use **Specification** constructed at the call site rather t
 _Avoid_: Lambda spec, ad-hoc spec, factory spec
 
 **Built-In Specification**:
-A **Specification** derived from the library's base specification types and configured through a **Builder**.
+A **Specification** created from the library's base specification types and configured through a **Builder**. The builder owns its query state, including in ordinary named subclasses.
 _Avoid_: Standard spec, normal spec, concrete spec
 
 **Custom Specification**:
@@ -31,7 +31,7 @@ A user-defined type that implements the specification contract directly without 
 _Avoid_: Hand-written spec, raw spec, manual spec
 
 **Hybrid Specification**:
-A **Built-In Specification** subclass that also explicitly re-implements contract properties or implements an additional projection contract outside its base hierarchy.
+A legacy **Built-In Specification** subclass that changes the implementation of an inherited specification interface property, explicitly or implicitly, or adds a projection interface outside its base hierarchy. Migrate to a **Built-In Specification** configured through the **Builder** or a **Custom Specification**.
 _Avoid_: Mixed spec, overridden spec, re-implemented spec
 
 **Builder**:
@@ -123,5 +123,5 @@ The in-memory **Repository** double used in application tests to execute real **
 _Avoid_: Fake database, in-memory store, mock repository
 
 **Analyzer Rule**:
-A compile-time diagnostic that warns on invalid **Specification** construction or incompatible execution calls before runtime.
+A compile-time diagnostic that warns about invalid **Specification** construction, incompatible execution calls or a pattern that requires migration.
 _Avoid_: Lint check, compiler warning, Roslyn rule

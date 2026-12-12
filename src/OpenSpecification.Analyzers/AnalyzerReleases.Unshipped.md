@@ -6,4 +6,5 @@
 Rule ID | Category | Severity | Notes
 --------|----------|----------|-------
 OSPEC007 | Usage | Warning | Projection specification passed to a bulk operation
+OSPEC008 | Usage | Warning | Migrate a hybrid specification
 

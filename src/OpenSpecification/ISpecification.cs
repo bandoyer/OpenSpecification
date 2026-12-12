@@ -6,6 +6,9 @@ namespace OpenSpecification;
 /// Represents a specification with a selector for projecting entities of type <typeparamref name="T"/> to <typeparamref name="TResult"/>.
 /// </summary>
 /// <remarks>
+/// Configure a projection through <see cref="Specification{T, TResult}"/> and its builder, or implement this
+/// interface directly. Adding a projection interface to a different specification base triggers OSPEC008.
+/// <para>
 /// Standard <see cref="Specification{T, TResult}"/> subclasses are detected without reflection under trimming and
 /// NativeAOT. Custom <see cref="ISpecification{T, TResult}"/> implementations or hybrid
 /// (<see cref="Specification{T}"/> + <see cref="ISpecification{T, TResult}"/>) types passed upcast solely as
@@ -13,6 +16,7 @@ namespace OpenSpecification;
 /// <see cref="DistinctEvaluator"/>, and <see cref="SpecificationExtensions.Describe{T}"/>; under trimming or NativeAOT,
 /// prefer deriving from <see cref="Specification{T, TResult}"/> or ensure the closed
 /// <see cref="ISpecification{T, TResult}"/> interface is statically referenced.
+/// </para>
 /// </remarks>
 /// <typeparam name="T">The type being queried against.</typeparam>
 /// <typeparam name="TResult">The type of the result.</typeparam>
@@ -98,6 +102,11 @@ public interface ISpecification<T, TResult> : ISpecification<T>
 /// <summary>
 /// Represents a specification for querying entities of type <typeparamref name="T"/>.
 /// </summary>
+/// <remarks>
+/// Use the builder on <see cref="Specification{T}"/> for named specifications. To supply your own property
+/// implementations, implement this interface directly. Reimplementing inherited specification properties
+/// in a subclass triggers migration warning OSPEC008.
+/// </remarks>
 /// <typeparam name="T">The type being queried against.</typeparam>
 public interface ISpecification<T>
 {

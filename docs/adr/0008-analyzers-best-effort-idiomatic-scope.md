@@ -9,6 +9,7 @@
 
 ## Consequences
 
+- OSPEC008 is a declaration-level migration warning for [Hybrid Specifications](0009-hybrid-specification-v13-boundary.md). It compares interface implementations on a subclass and its base without tracing query execution.
 - Use the constructor Roslyn binds. When an implicit base call has no binding, follow it only if one accessible constructor accepts zero arguments.
 - Inspect one local initializer and one `WithProjectionOf` call. Keep known facts from either operand without expanding nested compositions. When the constructor is unknown, use only facts shared by all constructors.
 - A parameterized `Skip` may be zero. OSPEC003 reports `Skip` only for a known positive offset. Conflict and duplicate checks still count the clause itself.

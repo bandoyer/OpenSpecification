@@ -1,5 +1,5 @@
 // Pitfall specifications and execution calls for #137/#221's consumer skill (skills/openspecification/SKILL.md, "Pitfalls").
-// Kept in *Probes.cs so a --package consumer build reports all seven OSPEC001-OSPEC007 warnings here while
+// Kept in *Probes.cs so a --package consumer build reports all eight OSPEC001-OSPEC008 warnings here while
 // PitfallDriver.cs stays warning-free and feature-compatibility.sh can run this driver in both project and --package modes.
 using OpenSpecification;
 using OpenSpecification.Paging;
@@ -80,4 +80,10 @@ public sealed class NamesAndOrderTotals : Specification<Customer, string>
 public sealed class CustomerNamesProjection : Specification<Customer, string>
 {
     public CustomerNamesProjection() => Query.Select(c => c.Name);
+}
+
+// OSPEC008 is a migration warning. The current runtime still honors this property.
+public sealed class HybridCustomerFilter : Specification<Customer>, ISpecification<Customer>
+{
+    IEnumerable<WhereExpressionInfo<Customer>> ISpecification<Customer>.WhereExpressions => [new(c => c.IsActive)];
 }

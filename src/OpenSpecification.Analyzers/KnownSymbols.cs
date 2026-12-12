@@ -222,4 +222,32 @@ internal sealed class KnownSymbols
     public bool IsProjectionInterface(INamedTypeSymbol? type)
         => type is not null
             && SymbolEqualityComparer.Default.Equals(type.OriginalDefinition, ProjectionSpecificationInterface);
+
+    // Report once where the subclass changes the contract. Hiding a property
+    // or listing an inherited interface again need not change its implementation.
+    public ISymbol? HybridMember(INamedTypeSymbol type)
+    {
+        if (type.Interfaces.IsEmpty || type.BaseType is not { } parent || IsSpecificationType(type)) return null;
+
+        var comparer = SymbolEqualityComparer.Default;
+        foreach (var contract in type.AllInterfaces)
+        {
+            if (!IsSpecificationInterface(contract)) continue;
+            if (!parent.AllInterfaces.Contains(contract, comparer))
+            {
+                if (IsProjectionInterface(contract)) return contract;
+                continue;
+            }
+
+            foreach (var member in contract.GetMembers())
+            {
+                if (member is IPropertySymbol
+                    && type.FindImplementationForInterfaceMember(member) is { } implementation
+                    && !comparer.Equals(implementation, parent.FindImplementationForInterfaceMember(member)))
+                    return member;
+            }
+        }
+
+        return null;
+    }
 }
