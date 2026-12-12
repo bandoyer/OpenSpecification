@@ -438,6 +438,84 @@ public class MissingSelectorTests
         """);
 }
 
+public class ClauseDiagnosticsTests
+{
+    [Fact]
+    public async Task DistinctTakesPrecedenceAndEachRulePointsAtTheContributingCall()
+    {
+        var diagnostics = await VerifyAsync("""
+            public static class Inline
+            {
+                public static object Build() => Specification.For<Product, string>(q =>
+                {
+                    q.OrderByDescending(p => p.Price).Skip(0); // OSPEC002, OSPEC002
+                    q.Select(p => p.Name).Distinct().OrderBy(n => n).Take(2);
+                    q.SelectMany(p => p.Tags).Take(3); // OSPEC006, OSPEC005
+                });
+            }
+            """);
+
+        var ordered = diagnostics.OrderBy(d => d.Location.SourceSpan.Start).ToArray();
+        ordered.Select(d => (d.Id, d.Location.SourceTree!.GetText().ToString(d.Location.SourceSpan))).Should().Equal(
+            ("OSPEC002", "OrderByDescending"), ("OSPEC002", "Skip"), ("OSPEC006", "SelectMany"), ("OSPEC005", "Take"));
+        ordered[0].GetMessage().Should().Contain("also calls Distinct()");
+        ordered[1].GetMessage().Should().Contain("before Distinct()");
+    }
+
+    [Fact]
+    public Task ChainedConstructorsInheritClausesWithoutSharingDiagnosticsWithSiblings() => VerifyAsync("""
+        public class Parent : Specification<Product, string>
+        {
+            public Parent() { Query.Skip(0); Query.Select(p => p.Name); }
+        }
+        public class Child : Parent
+        {
+            public Child() => Query.SelectMany(p => p.Tags).Skip(1); // OSPEC006, OSPEC005
+            public Child(int id) : this() => Query.Where(p => p.Id == id);
+        }
+        public class Sibling : Parent
+        {
+            public Sibling() => Query.Select(p => p.Name).Take(1); // OSPEC002
+        }
+        public class Grandchild : Child
+        {
+            public Grandchild() => Query.SelectMany(p => p.Tags).Skip(2); // OSPEC006, OSPEC005
+        }
+        """);
+
+    [Fact]
+    public Task GroupedPagingIsSharedAcrossSelectAndOrderingIsStageSpecific() => VerifyAsync("""
+        public class Groups : Specification<Product, string>
+        {
+            public Groups()
+            {
+                Query.GroupBy(p => p.Name)
+                    .OrderBy(g => g.Key) // OSPEC002
+                    .Skip(1).Take(2).Select(g => g.Key)
+                    .OrderByDescending(name => name)
+                    .Skip(3).Take(4); // OSPEC005, OSPEC005
+            }
+        }
+        """);
+
+    [Fact]
+    public Task DuplicateChecksCountAnUnknownOffsetWhileExternalPagingRequiresAPositiveOffset() => VerifyAsync("""
+        public class Offset : Specification<Product>
+        {
+            public Offset(int offset) => Query.Skip(offset);
+            public Offset() : this(0) => Query.Skip(2); // OSPEC005
+        }
+        public static class Calls
+        {
+            public static async Task Run(ProductRepository repo, IPagingFilter filter)
+            {
+                await repo.PagedListAsync(new Offset(), filter); // OSPEC003
+                await repo.PagedListAsync(new Offset(0), filter);
+            }
+        }
+        """);
+}
+
 public class EntityOrderWithProjectionOrderTests
 {
     [Fact]

@@ -81,25 +81,6 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
         _ => ExecutionKind.None,
     };
 
-    [Flags]
-    private enum Traps
-    {
-        None = 0,
-        Skip = 1,
-        Take = 2,
-        ProjectedSkip = 4,
-        ProjectedTake = 8,
-        GroupSkip = 16,
-        GroupTake = 32,
-        AnyPostProcessing = 64,
-        EntityPostProcessing = 128,
-        ProjectionPostProcessing = 256,
-        Grouped = 512,
-        EntityPaging = Skip | Take,
-        ProjectionPaging = ProjectedSkip | ProjectedTake | GroupSkip | GroupTake,
-        Paging = EntityPaging | ProjectionPaging,
-    }
-
     // Inspect a method body once, on demand. A null entry means we cannot rely on the
     // initializer, even if the declaration appears later in the operation walk.
     private sealed class BodyLocalState
@@ -153,10 +134,9 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
         private readonly Compilation _compilation;
         private readonly KnownSymbols _symbols;
         private readonly Func<SyntaxTree, SemanticModel> _getSemanticModel;
-        private readonly Func<IMethodSymbol, Root?> _computeRoot;
         private readonly ConcurrentDictionary<SyntaxTree, SemanticModel> _models = new();
-        private readonly ConcurrentDictionary<IMethodSymbol, Root?> _roots = new(SymbolEqualityComparer.Default);
-        private readonly ConcurrentDictionary<IMethodSymbol, Traps> _constructorTraps = new(SymbolEqualityComparer.Default);
+        private readonly ConcurrentDictionary<IMethodSymbol, ClauseFacts> _constructors = new(SymbolEqualityComparer.Default);
+        private readonly ConditionalWeakTable<IAnonymousFunctionOperation, ClauseFacts> _inline = new();
         private readonly ConcurrentDictionary<INamedTypeSymbol, Traps> _typeTraps = new(SymbolEqualityComparer.Default);
         private readonly ConditionalWeakTable<IOperation, BodyLocalState> _bodyLocals = new();
 
@@ -165,7 +145,6 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
             _compilation = compilation;
             _symbols = symbols;
             _getSemanticModel = tree => _compilation.GetSemanticModel(tree);
-            _computeRoot = ComputeRoot;
         }
 
         // OSPEC001, 002, 005 and 006 for a specification subclass.
@@ -180,10 +159,7 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
             var isProjection = _symbols.IsProjection(type);
             foreach (var constructor in type.InstanceConstructors)
             {
-                if (RootOf(constructor) is { } root)
-                {
-                    AnalyzeRoot(root, name, isProjection, context.ReportDiagnostic, ChainedCalls(constructor));
-                }
+                ConstructorFacts(constructor)?.Report(name, isProjection, context.ReportDiagnostic);
             }
 
             // OSPEC001 reads the class itself only when it projects straight from Specification<T, TResult>: a subclass
@@ -218,7 +194,7 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
 
             var name = InlineName(invocation);
             var isProjection = invocation.TargetMethod.TypeArguments.Length == 2;
-            AnalyzeRoot(new Root(_symbols, lambda, lambda.Symbol.Parameters[0]), name, isProjection, report, []);
+            InlineFacts(lambda).Report(name, isProjection, report);
 
             if (!isProjection)
             {
@@ -233,7 +209,7 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
                         && SymbolEqualityComparer.Default.Equals(own.Parameter, parameter)))
                     || (operation is IParameterReferenceOperation reference
                         && SymbolEqualityComparer.Default.Equals(reference.Parameter, parameter)
-                        && Root.Escapes(_symbols, reference)))
+                        && BuilderCalls.Escapes(_symbols, reference)))
                 {
                     maySetSelector = true;
                     break;
@@ -244,314 +220,43 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
             {
                 report(Diagnostic.Create(
                     Descriptors.MissingSelector,
-                    NameLocation(invocation),
+                    BuilderCalls.NameLocation(invocation.Syntax),
                     name,
                     invocation.TargetMethod.TypeArguments[1].ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat)));
             }
         }
 
-        // The chained calls are those the constructors that this(...) or base(...) runs first make on the same
-        // instance; they count toward a duplicate here, and report their own duplicates on their own constructors.
-        private static void AnalyzeRoot(Root root, string name, bool isProjection, Action<Diagnostic> report, IReadOnlyList<BuilderCall> chained)
+        private ClauseFacts InlineFacts(IAnonymousFunctionOperation lambda)
+            => _inline.GetValue(lambda, body => new ClauseFacts(BuilderCalls.Collect(_symbols, body, body.Symbol.Parameters[0])));
+
+        // Build from the earliest initializer toward the requested constructor. The cache
+        // holds complete, immutable summaries, so sibling constructors can share a prefix.
+        private ClauseFacts? ConstructorFacts(IMethodSymbol constructor)
         {
-            var calls = root.Calls;
-            ReportDuplicates(chained, calls, name, report);
+            constructor = constructor.OriginalDefinition;
+            if (_constructors.TryGetValue(constructor, out var cached)) return cached;
 
-            if (!isProjection)
+            var chain = new Stack<IMethodSymbol>();
+            var visited = new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default);
+            ClauseFacts? facts = null;
+            IMethodSymbol? current = constructor;
+            while (current is not null && IsInCurrentCompilation(current) && !_symbols.IsSpecificationType(current.ContainingType))
             {
-                return;
+                if (_constructors.TryGetValue(current, out facts)) break;
+                if (!visited.Add(current)) return null;
+                chain.Push(current);
+                current = ChainedConstructor(current)?.OriginalDefinition;
             }
 
-            ReportConcurrentSelectors(chained, calls, name, report);
-            ReportOrderAndGroupConflicts(chained, calls, name, report);
-        }
-
-        private static bool IsEntitySelector(BuilderCall call)
-            => call is { Name: "Select" or "SelectMany" or "GroupBy", Stage: Stage.Entity };
-
-        // OSPEC006: any two distinct selector families among Select, SelectMany and GroupBy, including across chained
-        // constructors (reported only when this constructor calls a conflicting selector).
-        private static void ReportConcurrentSelectors(IReadOnlyList<BuilderCall> chained, IReadOnlyList<BuilderCall> calls, string name, Action<Diagnostic> report)
-        {
-            BuilderCall? first = null;
-            foreach (var call in chained)
+            foreach (var member in chain)
             {
-                if (IsEntitySelector(call))
-                {
-                    first = call;
-                    break;
-                }
+                var syntax = member.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax();
+                var body = syntax is ConstructorDeclarationSyntax ? ModelFor(syntax.SyntaxTree)?.GetOperation(syntax) : null;
+                var calls = body is null ? [] : BuilderCalls.Collect(_symbols, body, null);
+                facts = _constructors.GetOrAdd(member, new ClauseFacts(calls, facts));
             }
 
-            foreach (var call in calls)
-            {
-                if (!IsEntitySelector(call))
-                {
-                    continue;
-                }
-
-                if (first is null)
-                {
-                    first = call;
-                }
-                else if (call.Name != first.Name)
-                {
-                    report(Diagnostic.Create(Descriptors.ConcurrentSelectors, call.Location, name, first.Name, call.Name));
-                    return;
-                }
-            }
-        }
-
-        // OSPEC002: ordering, paging and GroupBy combinations that throw NotSupportedException at evaluation, including
-        // across chained constructors (reported only when this constructor contributes to the conflict).
-        private static void ReportOrderAndGroupConflicts(IReadOnlyList<BuilderCall> chained, IReadOnlyList<BuilderCall> calls, string name, Action<Diagnostic> report)
-        {
-            var ownGroupBy = calls.FirstOrDefault(static call => call is { Name: "GroupBy", Stage: Stage.Entity });
-            var chainedGroupBy = chained.FirstOrDefault(static call => call is { Name: "GroupBy", Stage: Stage.Entity });
-            var anyGroupBy = ownGroupBy ?? chainedGroupBy;
-
-            var ownEntityOrder = calls.FirstOrDefault(static call => call is { IsPrimaryOrder: true, Stage: Stage.Entity });
-            var chainedEntityOrder = chained.FirstOrDefault(static call => call is { IsPrimaryOrder: true, Stage: Stage.Entity });
-            var anyEntityOrder = ownEntityOrder ?? chainedEntityOrder;
-
-            var ownDistinct = calls.FirstOrDefault(static call => call.Name == "Distinct");
-            var chainedDistinct = chained.FirstOrDefault(static call => call.Name == "Distinct");
-            var anyDistinct = ownDistinct ?? chainedDistinct;
-
-            var ownEntityPaging = calls.FirstOrDefault(static call => call is { Name: "Skip" or "Take", Stage: Stage.Entity });
-            var chainedEntityPaging = chained.FirstOrDefault(static call => call is { Name: "Skip" or "Take", Stage: Stage.Entity });
-            var anyEntityPaging = ownEntityPaging ?? chainedEntityPaging;
-
-            if (anyGroupBy is not null)
-            {
-                if (anyEntityOrder is not null && (ownEntityOrder is not null || ownGroupBy is not null))
-                {
-                    var location = ownEntityOrder?.Location ?? ownGroupBy!.Location;
-                    report(Diagnostic.Create(
-                        Descriptors.EntityOrderWithProjectionOrder,
-                        location,
-                        name,
-                        $"orders entities with {anyEntityOrder.Name} before GroupBy",
-                        $"Order groups with Query.GroupBy(...).OrderBy(...) or results after Select, and remove the entity {anyEntityOrder.Name}."));
-                }
-
-                if (anyEntityPaging is not null && (ownEntityPaging is not null || ownGroupBy is not null))
-                {
-                    var location = ownEntityPaging?.Location ?? ownGroupBy!.Location;
-                    report(Diagnostic.Create(
-                        Descriptors.EntityOrderWithProjectionOrder,
-                        location,
-                        name,
-                        $"applies entity {anyEntityPaging.Name} before GroupBy",
-                        $"Apply Skip or Take on the grouped builder after GroupBy(...), and remove the entity {anyEntityPaging.Name}."));
-                }
-
-                var ownGroupOrder = calls.FirstOrDefault(static call => call is { IsPrimaryOrder: true, Stage: Stage.Grouped });
-                var chainedGroupOrder = chained.FirstOrDefault(static call => call is { IsPrimaryOrder: true, Stage: Stage.Grouped });
-                var anyGroupOrder = ownGroupOrder ?? chainedGroupOrder;
-                if (anyGroupOrder is not null)
-                {
-                    var ownGroupedResultOrder = calls.FirstOrDefault(static call => call is { IsPrimaryOrder: true, Stage: Stage.GroupedResult });
-                    var chainedGroupedResultOrder = chained.FirstOrDefault(static call => call is { IsPrimaryOrder: true, Stage: Stage.GroupedResult });
-                    var anyGroupedResultOrder = ownGroupedResultOrder ?? chainedGroupedResultOrder;
-
-                    if (anyDistinct is not null && (ownGroupOrder is not null || ownDistinct is not null))
-                    {
-                        var location = ownGroupOrder?.Location ?? ownDistinct!.Location;
-                        report(Diagnostic.Create(
-                            Descriptors.EntityOrderWithProjectionOrder,
-                            location,
-                            name,
-                            $"orders groups with GroupBy(...).{anyGroupOrder.Name}(...) and also calls Distinct()",
-                            $"Order after Select(...).Distinct() with .OrderBy(...), or remove the group {anyGroupOrder.Name}."));
-                    }
-                    else if (anyGroupedResultOrder is not null && (ownGroupOrder is not null || ownGroupedResultOrder is not null))
-                    {
-                        var location = ownGroupOrder?.Location ?? ownGroupedResultOrder!.Location;
-                        report(Diagnostic.Create(
-                            Descriptors.EntityOrderWithProjectionOrder,
-                            location,
-                            name,
-                            $"combines group {anyGroupOrder.Name} with post-select {anyGroupedResultOrder.Name}",
-                            $"Keep either group {anyGroupOrder.Name} or post-select {anyGroupedResultOrder.Name}."));
-                    }
-                }
-
-                return;
-            }
-
-            if (anyEntityOrder is null && anyEntityPaging is null)
-            {
-                return;
-            }
-
-            var ownProjectedOrder = calls.FirstOrDefault(static call => call is { IsPrimaryOrder: true, Stage: Stage.Projected });
-            var chainedProjectedOrder = chained.FirstOrDefault(static call => call is { IsPrimaryOrder: true, Stage: Stage.Projected });
-            var anyProjectedOrder = ownProjectedOrder ?? chainedProjectedOrder;
-
-            if (anyEntityOrder is not null)
-            {
-                if (anyDistinct is not null && (ownEntityOrder is not null || ownDistinct is not null))
-                {
-                    var location = ownEntityOrder?.Location ?? ownDistinct!.Location;
-                    report(Diagnostic.Create(
-                        Descriptors.EntityOrderWithProjectionOrder,
-                        location,
-                        name,
-                        $"orders entities with {anyEntityOrder.Name} and also calls Distinct()",
-                        $"Order after the projection with Query.Select(...).OrderBy(...), or remove the entity {anyEntityOrder.Name}."));
-                }
-                else if (anyProjectedOrder is not null && (ownEntityOrder is not null || ownProjectedOrder is not null))
-                {
-                    var location = ownEntityOrder?.Location ?? ownProjectedOrder!.Location;
-                    report(Diagnostic.Create(
-                        Descriptors.EntityOrderWithProjectionOrder,
-                        location,
-                        name,
-                        $"orders entities with {anyEntityOrder.Name} and also orders the projected results with Select(...).OrderBy(...)",
-                        $"Order after the projection with Query.Select(...).OrderBy(...), or remove the entity {anyEntityOrder.Name}."));
-                }
-            }
-
-            if (anyEntityPaging is not null)
-            {
-                if (anyDistinct is not null && (ownEntityPaging is not null || ownDistinct is not null))
-                {
-                    var location = ownEntityPaging?.Location ?? ownDistinct!.Location;
-                    report(Diagnostic.Create(
-                        Descriptors.EntityOrderWithProjectionOrder,
-                        location,
-                        name,
-                        $"applies entity {anyEntityPaging.Name} before Distinct()",
-                        "Move Skip and Take after Select(...).Distinct() or SelectMany(...).Distinct()."));
-                }
-                else if (anyProjectedOrder is not null && (ownEntityPaging is not null || ownProjectedOrder is not null))
-                {
-                    var location = ownEntityPaging?.Location ?? ownProjectedOrder!.Location;
-                    report(Diagnostic.Create(
-                        Descriptors.EntityOrderWithProjectionOrder,
-                        location,
-                        name,
-                        $"applies entity {anyEntityPaging.Name} before post-projection {anyProjectedOrder.Name}",
-                        "Move Skip and Take after Select(...).OrderBy(...) or SelectMany(...).OrderBy(...)."));
-                }
-                else
-                {
-                    var ownEntitySkip = calls.FirstOrDefault(static call => call is { Name: "Skip", Stage: Stage.Entity });
-                    var chainedEntitySkip = chained.FirstOrDefault(static call => call is { Name: "Skip", Stage: Stage.Entity });
-                    var anyEntitySkip = ownEntitySkip ?? chainedEntitySkip;
-                    var ownProjectedTake = calls.FirstOrDefault(static call => call is { Name: "Take", Stage: Stage.Projected });
-                    var chainedProjectedTake = chained.FirstOrDefault(static call => call is { Name: "Take", Stage: Stage.Projected });
-                    var anyProjectedTake = ownProjectedTake ?? chainedProjectedTake;
-
-                    if (anyEntitySkip is not null && anyProjectedTake is not null
-                        && (ownEntitySkip is not null || ownProjectedTake is not null))
-                    {
-                        var location = ownEntitySkip?.Location ?? ownProjectedTake!.Location;
-                        report(Diagnostic.Create(
-                            Descriptors.EntityOrderWithProjectionOrder,
-                            location,
-                            name,
-                            "combines entity Skip with post-projection Take",
-                            "Use either entity Skip/Take before Select/SelectMany or post-projection Skip/Take after it, not both."));
-                    }
-                    else
-                    {
-                        var ownEntityTake = calls.FirstOrDefault(static call => call is { Name: "Take", Stage: Stage.Entity });
-                        var chainedEntityTake = chained.FirstOrDefault(static call => call is { Name: "Take", Stage: Stage.Entity });
-                        var anyEntityTake = ownEntityTake ?? chainedEntityTake;
-                        var ownProjectedSkip = calls.FirstOrDefault(static call => call is { Name: "Skip", Stage: Stage.Projected });
-                        var chainedProjectedSkip = chained.FirstOrDefault(static call => call is { Name: "Skip", Stage: Stage.Projected });
-                        var anyProjectedSkip = ownProjectedSkip ?? chainedProjectedSkip;
-
-                        if (anyEntityTake is not null && anyProjectedSkip is not null
-                            && (ownEntityTake is not null || ownProjectedSkip is not null))
-                        {
-                            var location = ownEntityTake?.Location ?? ownProjectedSkip!.Location;
-                            report(Diagnostic.Create(
-                                Descriptors.EntityOrderWithProjectionOrder,
-                                location,
-                                name,
-                                "combines entity Take with post-projection Skip",
-                                "Use either entity Skip/Take before Select/SelectMany or post-projection Skip/Take after it, not both."));
-                        }
-                    }
-                }
-            }
-        }
-
-        // OSPEC005: the second unconditional Skip, Take, GroupBy or primary OrderBy chain of one root.
-        private static void ReportDuplicates(IReadOnlyList<BuilderCall> chained, IReadOnlyList<BuilderCall> calls, string name, Action<Diagnostic> report)
-        {
-            var seen = new HashSet<string>();
-            foreach (var call in chained)
-            {
-                if (DuplicateKey(call).Key is { } key)
-                {
-                    seen.Add(key);
-                }
-            }
-
-            foreach (var call in calls)
-            {
-                var (key, shown, exception) = DuplicateKey(call);
-                if (key is null || seen.Add(key))
-                {
-                    continue;
-                }
-
-                var hint = call.IsPrimaryOrder
-                    ? "Use ThenBy or ThenByDescending for secondary ordering."
-                    : "Remove the duplicate call.";
-                report(Diagnostic.Create(Descriptors.DuplicateCall, call.Location, name, shown, exception, hint));
-            }
-        }
-
-        private static (string? Key, string? Shown, string? Exception) DuplicateKey(BuilderCall call)
-            => call switch
-                {
-                    { Name: "Skip", Stage: Stage.Grouped or Stage.GroupedResult } => ("group Skip", "the group Skip", "DuplicateSkipException"),
-                    { Name: "Take", Stage: Stage.Grouped or Stage.GroupedResult } => ("group Take", "the group Take", "DuplicateTakeException"),
-                    { Name: "Skip" } => ("Skip", "Skip", "DuplicateSkipException"),
-                    { Name: "Take" } => ("Take", "Take", "DuplicateTakeException"),
-                    { Name: "GroupBy" } => ("GroupBy", "GroupBy", "DuplicateGroupByException"),
-                    { IsPrimaryOrder: true, Stage: Stage.Entity } => ("OrderBy", call.Name, "DuplicateOrderChainException"),
-                    { IsPrimaryOrder: true, Stage: Stage.Projected } => ("projected OrderBy", "Select(...)." + call.Name, "DuplicateOrderChainException"),
-                    { IsPrimaryOrder: true, Stage: Stage.Grouped } => ("group OrderBy", "GroupBy(...)." + call.Name, "DuplicateOrderChainException"),
-                    { IsPrimaryOrder: true, Stage: Stage.GroupedResult } => ("grouped result OrderBy", "GroupBy(...).Select(...)." + call.Name, "DuplicateOrderChainException"),
-                    _ => (null, null, null),
-                };
-
-        // The unconditional builder calls of the source constructors a constructor's this(...) or base(...) runs; without
-        // an initializer, that is the base class's implicit base() constructor. Uses a visited set instead of a fixed
-        // depth cap so arbitrarily deep valid inheritance hierarchies are followed while invalid cycles stop cleanly.
-        private List<BuilderCall> ChainedCalls(IMethodSymbol constructor)
-        {
-            var chain = new List<IMethodSymbol>();
-            var visited = new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default) { constructor.OriginalDefinition };
-            var current = constructor.OriginalDefinition;
-            while (ChainedConstructor(current) is { } chained)
-            {
-                chained = chained.OriginalDefinition;
-                if (!visited.Add(chained))
-                {
-                    break;
-                }
-
-                chain.Add(chained);
-                current = chained;
-            }
-
-            var calls = new List<BuilderCall>();
-            for (var i = chain.Count - 1; i >= 0; i--)
-            {
-                if (RootOf(chain[i]) is { } root)
-                {
-                    calls.AddRange(root.Calls);
-                }
-            }
-
-            return calls;
+            return facts;
         }
 
         private bool IsInCurrentCompilation(ISymbol symbol)
@@ -707,7 +412,7 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
                 return;
             }
 
-            var location = NameLocation(invocation);
+            var location = BuilderCalls.NameLocation(invocation.Syntax);
 
             if (bulk && !isProjectionParameter && entityType is not null
                 && FindKnownProjection(value, entityType) is { } projectionName)
@@ -765,7 +470,7 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
             // A projection type is enough evidence, even for a parameter or an upcast.
             // If the type was erased, inspect the initializer once, never an alias chain.
             if (ProjectionName(value) is { } name) return name;
-            return Root.Strip(value) is ILocalReferenceOperation local
+            return BuilderCalls.Strip(value) is ILocalReferenceOperation local
                 && ResolveSingleAssignmentLocal(local) is { } initializer
                 ? ProjectionName(initializer)
                 : null;
@@ -811,7 +516,7 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
 
         private string FormatSpecOperandName(IOperation operand)
         {
-            operand = Root.Strip(operand);
+            operand = BuilderCalls.Strip(operand);
             return operand switch
             {
                 IInvocationOperation invocation when _symbols.IsSpecificationFor(invocation.TargetMethod) => InlineName(invocation),
@@ -833,21 +538,21 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
 
         private (Traps Traps, string Name)? TrapsOf(IOperation value, bool allowComposition = true)
         {
-            value = Root.Strip(value);
+            value = BuilderCalls.Strip(value);
             if (value is ILocalReferenceOperation local)
             {
                 if (ResolveSingleAssignmentLocal(local) is not { } initializer) return null;
-                value = Root.Strip(initializer);
+                value = BuilderCalls.Strip(initializer);
                 if (value is ILocalReferenceOperation) return null;
             }
 
             switch (value)
             {
                 case IObjectCreationOperation { Constructor: { } constructor, Type: INamedTypeSymbol created }:
-                    return (ConstructorTraps(constructor), created.Name);
+                    return (ConstructorFacts(constructor)?.ExecutionTraps ?? Traps.None, created.Name);
                 case IInvocationOperation invocation when _symbols.IsSpecificationFor(invocation.TargetMethod):
                     return LambdaOf(invocation) is { } lambda
-                        ? (TrapsOf(new Root(_symbols, lambda, lambda.Symbol.Parameters[0])), InlineName(invocation))
+                        ? (InlineFacts(lambda).ExecutionTraps, InlineName(invocation))
                         : null;
                 case IInvocationOperation invocation when _symbols.IsWithProjectionOf(invocation.TargetMethod):
                     return allowComposition ? WithProjectionOfTraps(invocation) : null;
@@ -943,86 +648,12 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
             var result = type.InstanceConstructors.IsEmpty ? Traps.None : ~Traps.None;
             foreach (var constructor in type.InstanceConstructors)
             {
-                result &= ConstructorTraps(constructor);
+                result &= ConstructorFacts(constructor)?.ExecutionTraps ?? Traps.None;
                 if (result == Traps.None) break;
             }
 
             _typeTraps.TryAdd(type, result);
             return result;
-        }
-
-        // What a constructor sets, with the constructor it chains to: this(...), base(...), primary-ctor base(...), or
-        // the base type's implicit base() constructor.
-        private Traps ConstructorTraps(IMethodSymbol constructor)
-        {
-            var hitCycle = false;
-            return ConstructorTraps(constructor, new HashSet<IMethodSymbol>(SymbolEqualityComparer.Default), ref hitCycle);
-        }
-
-        private Traps ConstructorTraps(IMethodSymbol constructor, HashSet<IMethodSymbol> visiting, ref bool hitCycle)
-        {
-            constructor = constructor.OriginalDefinition;
-            if (!IsInCurrentCompilation(constructor) || _symbols.IsSpecificationType(constructor.ContainingType))
-            {
-                return Traps.None;
-            }
-
-            if (_constructorTraps.TryGetValue(constructor, out var cached))
-            {
-                return cached;
-            }
-
-            if (!constructor.IsImplicitlyDeclared && constructor.DeclaringSyntaxReferences.IsEmpty)
-            {
-                return Traps.None;
-            }
-
-            if (!visiting.Add(constructor))
-            {
-                hitCycle = true;
-                return Traps.None;
-            }
-
-            var traps = RootOf(constructor) is { } root ? TrapsOf(root) : Traps.None;
-            if (ChainedConstructor(constructor) is { } chained)
-            {
-                traps |= ConstructorTraps(chained, visiting, ref hitCycle);
-            }
-
-            visiting.Remove(constructor);
-            if (!hitCycle)
-            {
-                _constructorTraps.TryAdd(constructor, traps);
-            }
-
-            return traps;
-        }
-
-        // Skip(0) is legal with external paging. Only a known positive offset proves a
-        // conflict. Keep all Skip calls for duplicate and stage checks (OSPEC005/002).
-        private static Traps TrapsOf(Root root)
-        {
-            var traps = Traps.None;
-            foreach (var call in root.Calls)
-            {
-                traps |= call switch
-                {
-                    { Name: "Skip", ConstantCount: not > 0 } => Traps.None,
-                    { Name: "Take", ConstantCount: < 0 } => Traps.None,
-                    { Name: "Skip", Stage: Stage.Grouped or Stage.GroupedResult } => Traps.GroupSkip,
-                    { Name: "Take", Stage: Stage.Grouped or Stage.GroupedResult } => Traps.GroupTake,
-                    { Name: "Skip", Stage: Stage.Projected } => Traps.ProjectedSkip,
-                    { Name: "Take", Stage: Stage.Projected } => Traps.ProjectedTake,
-                    { Name: "Skip" } => Traps.Skip,
-                    { Name: "Take" } => Traps.Take,
-                    { IsEntityPostProcessing: true } => Traps.AnyPostProcessing | Traps.EntityPostProcessing,
-                    { Name: "PostProcessingAction" } => Traps.AnyPostProcessing | Traps.ProjectionPostProcessing,
-                    { Name: "GroupBy", Stage: Stage.Entity } => Traps.Grouped,
-                    _ => Traps.None,
-                };
-            }
-
-            return traps;
         }
 
         private static string Describe(Traps traps)
@@ -1051,7 +682,7 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
                 return false;
             }
 
-            var start = Root.ChainStart(_symbols, call);
+            var start = BuilderCalls.ChainStart(_symbols, call);
             if (start is null)
             {
                 return allowUnknownStart;
@@ -1262,7 +893,7 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
                     var target = identifier.Parent is MemberAccessExpressionSyntax access && access.Name == identifier ? access : (SyntaxNode)identifier;
                     if (model.GetOperation(target) is { } operation
                         && IsOwnQuery(operation, type, isStaticMember)
-                        && Root.Escapes(_symbols, operation))
+                        && BuilderCalls.Escapes(_symbols, operation))
                     {
                         return true;
                     }
@@ -1285,9 +916,9 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
                 if (!isStaticMember && method.MethodKind == MethodKind.DelegateInvoke) return true;
                 if (!direct) continue;
 
-                var receiver = method.IsExtensionMethod ? Root.ReceiverOf(call) : call.Instance;
+                var receiver = method.IsExtensionMethod ? BuilderCalls.ReceiverOf(call) : call.Instance;
                 if (receiver is not null
-                    && Root.Strip(receiver) is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance }
+                    && BuilderCalls.Strip(receiver) is IInstanceReferenceOperation { ReferenceKind: InstanceReferenceKind.ContainingTypeInstance }
                     && method.ContainingType.SpecialType != SpecialType.System_Object
                     && nonSelectingHelpers?.Contains(method.OriginalDefinition) != true)
                 {
@@ -1307,7 +938,7 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
 
             return operation is IPropertyReferenceOperation { Property.Name: "Query", Instance: { } instance } reference
                 && _symbols.IsSpecificationType(reference.Property.ContainingType)
-                && Root.Strip(instance).Type is INamedTypeSymbol instanceType
+                && BuilderCalls.Strip(instance).Type is INamedTypeSymbol instanceType
                 && SymbolEqualityComparer.Default.Equals(instanceType.OriginalDefinition, type.OriginalDefinition);
         }
 
@@ -1318,30 +949,6 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
             MemberBindingExpressionSyntax binding => binding.Name.Identifier.ValueText,
             _ => null,
         };
-
-        private Root? RootOf(IMethodSymbol constructor)
-        {
-            constructor = constructor.OriginalDefinition;
-            if (_roots.TryGetValue(constructor, out var cached))
-            {
-                return cached;
-            }
-
-            return _roots.GetOrAdd(constructor, _computeRoot);
-        }
-
-        private Root? ComputeRoot(IMethodSymbol constructor)
-        {
-            if (!IsInCurrentCompilation(constructor)
-                || constructor.IsImplicitlyDeclared || constructor.IsStatic
-                || constructor.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax() is not ConstructorDeclarationSyntax syntax
-                || ModelFor(syntax.SyntaxTree) is not { } model)
-            {
-                return null;
-            }
-
-            return model.GetOperation(syntax) is { } body ? new Root(_symbols, body, null) : null;
-        }
 
 #pragma warning disable RS1030 // A specification's traps live in its own constructors, which may sit in any tree; each model is made once.
         private SemanticModel? ModelFor(SyntaxTree tree)
@@ -1359,7 +966,7 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
 
         private static IAnonymousFunctionOperation? LambdaOf(IInvocationOperation invocation)
             => invocation.Arguments.Length == 1
-                && Root.Strip(invocation.Arguments[0].Value) is IDelegateCreationOperation { Target: IAnonymousFunctionOperation lambda }
+                && BuilderCalls.Strip(invocation.Arguments[0].Value) is IDelegateCreationOperation { Target: IAnonymousFunctionOperation lambda }
                 && lambda.Symbol.Parameters.Length == 1
                 ? lambda
                 : null;
@@ -1367,10 +974,5 @@ public sealed class SpecificationAnalyzer : DiagnosticAnalyzer
         private static string InlineName(IInvocationOperation invocation)
             => "Specification.For<" + string.Join(", ", invocation.TargetMethod.TypeArguments.Select(
                 static type => type.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat))) + ">";
-
-        private static Location NameLocation(IInvocationOperation invocation)
-            => invocation.Syntax is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax access }
-                ? access.Name.GetLocation()
-                : invocation.Syntax.GetLocation();
     }
 }
