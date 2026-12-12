@@ -50,34 +50,34 @@ internal sealed class KnownSymbols
         DbSetExtensions = dbSetExtensions;
     }
 
-    public INamedTypeSymbol Specification { get; }
+    private INamedTypeSymbol Specification { get; }
 
     public INamedTypeSymbol ProjectionSpecification { get; }
 
-    public INamedTypeSymbol SpecificationInterface { get; }
+    private INamedTypeSymbol SpecificationInterface { get; }
 
     public INamedTypeSymbol ProjectionSpecificationInterface { get; }
 
-    public INamedTypeSymbol BuilderExtensions { get; }
+    private INamedTypeSymbol BuilderExtensions { get; }
 
     // The static Specification class that holds Specification.For.
-    public INamedTypeSymbol Factory { get; }
+    private INamedTypeSymbol Factory { get; }
 
-    public INamedTypeSymbol? GroupedResultBuilder { get; }
+    private INamedTypeSymbol? GroupedResultBuilder { get; }
 
-    public INamedTypeSymbol? SpecificationExtensions { get; }
+    private INamedTypeSymbol? SpecificationExtensions { get; }
 
-    public INamedTypeSymbol? ReadRepositoryBase { get; }
+    private INamedTypeSymbol? ReadRepositoryBase { get; }
 
-    public INamedTypeSymbol? RepositoryBase { get; }
+    private INamedTypeSymbol? RepositoryBase { get; }
 
-    public INamedTypeSymbol? InMemorySpecificationEvaluator { get; }
+    private INamedTypeSymbol? InMemorySpecificationEvaluator { get; }
 
-    public INamedTypeSymbol? DbSetExtensions { get; }
+    private INamedTypeSymbol? DbSetExtensions { get; }
 
     public static KnownSymbols? Create(Compilation compilation)
     {
-        var extensions = FindBuilderExtensions(compilation);
+        var extensions = compilation.GetTypeByMetadataName("OpenSpecification.SpecificationBuilderExtensions");
         var coreAssembly = extensions?.ContainingAssembly;
         if (extensions is null || coreAssembly is null)
         {
@@ -100,7 +100,11 @@ internal sealed class KnownSymbols
         var readRepositoryBase = coreAssembly.GetTypeByMetadataName("OpenSpecification.IReadRepositoryBase`1");
         var repositoryBase = coreAssembly.GetTypeByMetadataName("OpenSpecification.IRepositoryBase`1");
         var inMemorySpecificationEvaluator = coreAssembly.GetTypeByMetadataName("OpenSpecification.IInMemorySpecificationEvaluator");
-        var dbSetExtensions = FindDbSetExtensions(compilation);
+        var dbSetExtensions = compilation.GetTypeByMetadataName("OpenSpecification.EntityFrameworkCore.DbSetExtensions");
+        if (dbSetExtensions?.ContainingAssembly.Name != "OpenSpecification.EntityFrameworkCore")
+        {
+            dbSetExtensions = null;
+        }
 
         return new KnownSymbols(
             specification,
@@ -115,46 +119,6 @@ internal sealed class KnownSymbols
             repositoryBase,
             inMemorySpecificationEvaluator,
             dbSetExtensions);
-    }
-
-    private static INamedTypeSymbol? FindBuilderExtensions(Compilation compilation)
-    {
-        if (compilation.Assembly.Name == "OpenSpecification"
-            && compilation.Assembly.GetTypeByMetadataName("OpenSpecification.SpecificationBuilderExtensions") is { } self)
-        {
-            return self;
-        }
-
-        foreach (var referenced in compilation.SourceModule.ReferencedAssemblySymbols)
-        {
-            if (referenced.Name == "OpenSpecification"
-                && referenced.GetTypeByMetadataName("OpenSpecification.SpecificationBuilderExtensions") is { } found)
-            {
-                return found;
-            }
-        }
-
-        return compilation.GetTypeByMetadataName("OpenSpecification.SpecificationBuilderExtensions");
-    }
-
-    private static INamedTypeSymbol? FindDbSetExtensions(Compilation compilation)
-    {
-        if (compilation.Assembly.Name == "OpenSpecification.EntityFrameworkCore"
-            && compilation.Assembly.GetTypeByMetadataName("OpenSpecification.EntityFrameworkCore.DbSetExtensions") is { } self)
-        {
-            return self;
-        }
-
-        foreach (var referenced in compilation.SourceModule.ReferencedAssemblySymbols)
-        {
-            if (referenced.Name == "OpenSpecification.EntityFrameworkCore"
-                && referenced.GetTypeByMetadataName("OpenSpecification.EntityFrameworkCore.DbSetExtensions") is { } found)
-            {
-                return found;
-            }
-        }
-
-        return null;
     }
 
     public bool IsGroupedResultBuilder(ITypeSymbol type)
@@ -331,10 +295,4 @@ internal sealed class KnownSymbols
     public bool IsProjectionInterface(INamedTypeSymbol? type)
         => type is not null
             && SymbolEqualityComparer.Default.Equals(type.OriginalDefinition, ProjectionSpecificationInterface);
-
-    public bool IsSpecificationParameter(IParameterSymbol? parameter)
-        => parameter?.Type is INamedTypeSymbol type && IsSpecificationInterface(type);
-
-    public bool IsProjectionParameter(IParameterSymbol? parameter)
-        => parameter?.Type is INamedTypeSymbol type && IsProjectionInterface(type);
 }

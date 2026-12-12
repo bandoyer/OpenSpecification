@@ -24,11 +24,10 @@ internal enum Stage
 // still run for every constructed instance.
 internal sealed class BuilderCall
 {
-    public BuilderCall(IInvocationOperation operation, Stage stage, bool unconditional)
+    public BuilderCall(IInvocationOperation operation, Stage stage)
     {
         Operation = operation;
         Stage = stage;
-        Unconditional = unconditional;
     }
 
     public IInvocationOperation Operation { get; }
@@ -36,8 +35,6 @@ internal sealed class BuilderCall
     public string Name => Operation.TargetMethod.Name;
 
     public Stage Stage { get; }
-
-    public bool Unconditional { get; }
 
     // The entity-level PostProcessingAction is the overload on ISpecificationBuilder<T>, the one with one type parameter.
     public bool IsEntityPostProcessing => Name == "PostProcessingAction" && Operation.TargetMethod.TypeParameters.Length == 1;
@@ -65,8 +62,6 @@ internal sealed class Root
 
     public IReadOnlyList<BuilderCall> Calls { get; }
 
-    public IEnumerable<BuilderCall> Unconditional => Calls.Where(static call => call.Unconditional);
-
     // Whether a reference to a builder escapes its own chains: passed to a method, stored, returned, or its chain's
     // result used for anything but a statement of its own. A specification whose builder escapes may be configured
     // somewhere the analyzer doesn't read.
@@ -93,12 +88,12 @@ internal sealed class Root
         }
     }
 
-    // Walks body.Descendants() once to find both the first top-level return/goto and every builder extension call on
+    // Walks body.Descendants() once to find both the first top-level return/goto and unconditional builder calls on
     // this root's builder. Throws are excluded because a thrown guard aborts construction without returning a spec.
     private static IReadOnlyList<BuilderCall> Collect(KnownSymbols symbols, IOperation body, IParameterSymbol? parameter)
     {
         var firstExit = int.MaxValue;
-        List<(IInvocationOperation Invocation, Stage Stage, bool TopLevelWithoutCondition)>? candidates = null;
+        var calls = new List<BuilderCall>();
 
         foreach (var operation in body.Descendants())
         {
@@ -117,25 +112,15 @@ internal sealed class Root
                 continue;
             }
 
-            // Only calls whose chain starts at this root's builder; another specification's Query is another root.
-            if (!StartsAtBuilder(symbols, invocation, parameter))
+            if (StartsAtBuilder(symbols, invocation, parameter) && IsTopLevelWithoutCondition(symbols, body, invocation))
             {
-                continue;
+                calls.Add(new BuilderCall(invocation, StageOf(invocation.TargetMethod)));
             }
-
-            candidates ??= [];
-            candidates.Add((invocation, StageOf(invocation.TargetMethod), IsTopLevelWithoutCondition(symbols, body, invocation)));
         }
 
-        if (candidates is null)
+        if (firstExit != int.MaxValue)
         {
-            return [];
-        }
-
-        var calls = new List<BuilderCall>(candidates.Count);
-        foreach (var (invocation, stage, topLevelWithoutCondition) in candidates)
-        {
-            calls.Add(new BuilderCall(invocation, stage, topLevelWithoutCondition && invocation.Syntax.SpanStart < firstExit));
+            calls.RemoveAll(call => call.Operation.Syntax.SpanStart >= firstExit);
         }
 
         if (calls.Count > 1)
