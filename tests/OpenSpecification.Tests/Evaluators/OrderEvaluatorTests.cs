@@ -133,28 +133,6 @@ public class OrderEvaluatorTests
     }
 
     [Fact]
-    public void HonorsExplicitlyReimplementedOrderExpressions_GivenTwoOrMoreBaseOrderClauses()
-    {
-        List<Customer> input = [new(1, "a"), new(2, "b"), new(3, "c")];
-        List<Customer> expected = [new(3, "c"), new(2, "b"), new(1, "a")];
-
-        var spec = new ReimplementedOrderWithBaseChainSpec();
-
-        Assert(spec, input, expected);
-    }
-
-    private sealed class ReimplementedOrderWithBaseChainSpec : Specification<Customer>, ISpecification<Customer>
-    {
-        public ReimplementedOrderWithBaseChainSpec()
-        {
-            Query.OrderBy(x => x.Id).ThenBy(x => x.Name);
-        }
-
-        IEnumerable<OrderExpressionInfo<Customer>> ISpecification<Customer>.OrderExpressions =>
-            [OrderExpressionInfo<Customer>.Create(x => x.Id, OrderTypeEnum.OrderByDescending)];
-    }
-
-    [Fact]
     public void OrdersItems_GivenOrderByThenBy()
     {
         List<Customer> input = [new(3, "c"), new(1, "b"), new(1, "a")];
@@ -254,27 +232,17 @@ public class OrderEvaluatorTests
     }
 
     [Fact]
-    public void ReimplementedOrderExpressions_EmptySingleMultiAndClear_HonorsInterface()
+    public void CustomOrderExpressions_OrderBothQueryKinds()
     {
         List<Customer> input = [new(1, "a"), new(2, "b"), new(3, "c")];
-        List<Customer> descending = [new(3, "c"), new(2, "b"), new(1, "a")];
-
-        Assert(new ReimplOrderEmptyBuilderSpec(OrderTypeEnum.OrderByDescending), input, descending);
-        Assert(new ReimplOrderSingleBuilderSpec(), input, descending);
-        Assert(new ReimplOrderMultiBuilderSpec(), input, descending);
-
-        var clearSpec = new ReimplOrderClearBuilderSpec();
-        _evaluator.Evaluate(input, clearSpec).Should().Equal(input);
-        var clearQuery = _evaluator.GetQuery(input.AsQueryable(), clearSpec);
-        clearQuery.Should().Equal(input);
-        clearQuery.Expression.ToString().Should().NotContain("OrderBy");
+        Assert(CustomOrder(OrderTypeEnum.OrderByDescending), input, [input[2], input[1], input[0]]);
     }
 
     [Fact]
-    public void ReimplementedOrderExpressions_LeadingThenBy_ThrowsArgumentException()
+    public void CustomOrderExpressions_LeadingThenBy_ThrowsArgumentException()
     {
         List<Customer> input = [new(1, "a"), new(2, "b")];
-        var spec = new ReimplOrderEmptyBuilderSpec(OrderTypeEnum.ThenBy);
+        var spec = CustomOrder(OrderTypeEnum.ThenBy);
 
         FluentActions.Invoking(() => _evaluator.Evaluate(input, spec))
             .Should().Throw<ArgumentException>().WithParameterName("specification");
@@ -283,10 +251,10 @@ public class OrderEvaluatorTests
     }
 
     [Fact]
-    public void ReimplementedOrderExpressions_DuplicatePrimary_ThrowsDuplicateOrderChainException()
+    public void CustomOrderExpressions_DuplicatePrimary_ThrowsDuplicateOrderChainException()
     {
         List<Customer> input = [new(1, "a"), new(2, "b")];
-        var spec = new ReimplOrderEmptyBuilderSpec(OrderTypeEnum.OrderBy, OrderTypeEnum.OrderBy);
+        var spec = CustomOrder(OrderTypeEnum.OrderBy, OrderTypeEnum.OrderBy);
 
         FluentActions.Invoking(() => _evaluator.Evaluate(input, spec))
             .Should().Throw<DuplicateOrderChainException>();
@@ -295,7 +263,7 @@ public class OrderEvaluatorTests
     }
 
     [Fact]
-    public void NullOrderExpressions_OnCustomOrReimplementedSpec_ReturnsSourceUnchanged()
+    public void NullOrderExpressions_OnCustomSpec_ReturnsSourceUnchanged()
     {
         List<Customer> input = [new(2, "b"), new(1, "a")];
 
@@ -304,44 +272,16 @@ public class OrderEvaluatorTests
 
         _evaluator.Evaluate(input, custom).Should().Equal(input);
         _evaluator.GetQuery(input.AsQueryable(), custom).Should().Equal(input);
-        Assert(new ReimplNullOrderSpec(), input, input);
     }
 
-    private sealed class ReimplNullOrderSpec : Specification<Customer>, ISpecification<Customer>
+    private static ISpecification<Customer> CustomOrder(params OrderTypeEnum[] steps)
     {
-        IEnumerable<OrderExpressionInfo<Customer>> ISpecification<Customer>.OrderExpressions => null!;
+        var spec = Substitute.For<ISpecification<Customer>>();
+        spec.OrderExpressions.Returns(steps.Select(s => OrderExpressionInfo<Customer>.Create(c => c.Id, s)));
+        return spec;
     }
 
-    private sealed class ReimplOrderEmptyBuilderSpec(params OrderTypeEnum[] steps) : Specification<Customer>, ISpecification<Customer>
-    {
-        IEnumerable<OrderExpressionInfo<Customer>> ISpecification<Customer>.OrderExpressions =>
-            steps.Select(s => OrderExpressionInfo<Customer>.Create(c => c.Id, s));
-    }
-
-    private sealed class ReimplOrderSingleBuilderSpec : Specification<Customer>, ISpecification<Customer>
-    {
-        public ReimplOrderSingleBuilderSpec() => Query.OrderBy(c => c.Id);
-
-        IEnumerable<OrderExpressionInfo<Customer>> ISpecification<Customer>.OrderExpressions =>
-            [OrderExpressionInfo<Customer>.Create(c => c.Id, OrderTypeEnum.OrderByDescending)];
-    }
-
-    private sealed class ReimplOrderMultiBuilderSpec : Specification<Customer>, ISpecification<Customer>
-    {
-        public ReimplOrderMultiBuilderSpec() => Query.OrderBy(c => c.Name).ThenBy(c => c.Id);
-
-        IEnumerable<OrderExpressionInfo<Customer>> ISpecification<Customer>.OrderExpressions =>
-            [OrderExpressionInfo<Customer>.Create(c => c.Id, OrderTypeEnum.OrderByDescending)];
-    }
-
-    private sealed class ReimplOrderClearBuilderSpec : Specification<Customer>, ISpecification<Customer>
-    {
-        public ReimplOrderClearBuilderSpec() => Query.OrderByDescending(c => c.Id);
-
-        IEnumerable<OrderExpressionInfo<Customer>> ISpecification<Customer>.OrderExpressions => [];
-    }
-
-    private static void Assert<T>(Specification<T> spec, List<T> input, List<T> expected) where T : class
+    private static void Assert<T>(ISpecification<T> spec, List<T> input, List<T> expected) where T : class
     {
         var actualForIEnumerable = _evaluator.Evaluate(input, spec);
         actualForIEnumerable.Should().NotBeNull();

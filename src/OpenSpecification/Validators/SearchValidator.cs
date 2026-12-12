@@ -35,7 +35,7 @@ public class SearchValidator : IValidator
 
         if (fallbackSearch is null) return true;
 
-        // Fallback for custom ISpecification<T> implementations or subclasses re-implementing SearchCriterias.
+        // Fallback for custom ISpecification<T> implementations.
         return Fallback(entity, fallbackSearch);
 
         static bool Fallback(T entity, IEnumerable<SearchExpressionInfo<T>> searchCriterias)

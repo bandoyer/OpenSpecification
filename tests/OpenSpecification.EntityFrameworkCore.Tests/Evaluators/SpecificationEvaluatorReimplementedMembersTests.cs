@@ -4,21 +4,18 @@ using OpenSpecification.Paging;
 
 namespace Tests.Evaluators;
 
-// #84 & #171: the evaluators read members through the interfaces, so a Specification<T> subclass
-// that re-implements any ISpecification<T> / ISpecification<T, TResult> member explicitly is
-// evaluated from its own value, and single-pass ordering sequences are read at most once.
 [Collection("SharedCollection")]
 public class SpecificationEvaluatorReimplementedMembersTests(TestFactory factory) : IntegrationTest(factory)
 {
     private async Task SeedNamesAsync() => await SeedRangeAsync<Country>([new() { Name = "Z" }, new() { Name = "A" }, new() { Name = "A" }]);
 
     [Fact]
-    public async Task ReimplementedResultOrderExpressions_OrderTheProjectedRows()
+    public async Task BuiltInResultOrderingWinsOverReimplementedProperty()
     {
         await SeedNamesAsync();
         var repo = new Repository<Country>(DbContext);
 
-        (await repo.ListAsync(new ReimplementedOrdering())).Should().Equal("A", "A", "Z");
+        (await repo.ListAsync(new ReimplementedOrdering())).Should().Equal("Z", "A", "A");
     }
 
     [Fact]
@@ -44,124 +41,31 @@ public class SpecificationEvaluatorReimplementedMembersTests(TestFactory factory
     }
 
     [Fact]
-    public async Task ReimplementedOrderExpressions_EmptySingleMultiClearAndErrors_HonorsInterface()
+    public void DirectCustomSpecificationSuppliesIncludesAndTags()
     {
-        await SeedRangeAsync<Country>([new() { Name = "A" }, new() { Name = "B" }, new() { Name = "C" }]);
-        var repo = new Repository<Country>(DbContext);
+        var custom = Substitute.For<ISpecification<Store>>();
+        custom.IncludeExpressions.Returns([IncludeExpressionInfo<Store>.Include(s => s.Company),
+            IncludeExpressionInfo<Store>.ThenInclude<Company, Country>(c => c.Country)]);
+        custom.IncludeStrings.Returns([nameof(Store.Company)]);
+        custom.QueryTags.Returns(["custom-tag"]);
 
-        (await repo.ListAsync(new ReimplOrderEmptyBuilderSpec(OrderTypeEnum.OrderByDescending)))
-            .Select(c => c.Name).Should().Equal("C", "B", "A");
-        (await repo.ListAsync(new ReimplOrderSingleBuilderSpec()))
-            .Select(c => c.Name).Should().Equal("C", "B", "A");
-        (await repo.ListAsync(new ReimplOrderMultiBuilderSpec()))
-            .Select(c => c.Name).Should().Equal("C", "B", "A");
-
-        var clearSql = SpecificationEvaluator.Default.GetQuery(DbContext.Countries, new ReimplOrderClearBuilderSpec()).ToQueryString();
-        clearSql.Should().NotContain("ORDER BY");
-
-        await FluentActions.Awaiting(() => repo.ListAsync(new ReimplOrderEmptyBuilderSpec(OrderTypeEnum.ThenBy)))
-            .Should().ThrowAsync<ArgumentException>().WithParameterName("specification");
-        await FluentActions.Awaiting(() => repo.ListAsync(new ReimplOrderEmptyBuilderSpec(OrderTypeEnum.OrderBy, OrderTypeEnum.OrderBy)))
-            .Should().ThrowAsync<DuplicateOrderChainException>();
+        IncludeEvaluator.Instance.GetQuery(DbContext.Stores, custom).ToQueryString()
+            .Should().Be(DbContext.Stores.Include(s => s.Company).ThenInclude(c => c.Country).ToQueryString());
+        IncludeStringEvaluator.Instance.GetQuery(DbContext.Stores, custom).ToQueryString()
+            .Should().Be(DbContext.Stores.Include(nameof(Store.Company)).ToQueryString());
+        QueryTagEvaluator.Instance.GetQuery(DbContext.Stores, custom).ToQueryString().Should().Contain("custom-tag");
     }
 
     [Fact]
-    public async Task ReimplementedOrderExpressions_HasEntityOrderingConflictsAndClear_HonorsInterface()
-    {
-        await SeedNamesAsync();
-        var repo = new Repository<Country>(DbContext);
-
-        await FluentActions.Awaiting(() => repo.ListAsync(new ReimplOrderWithDistinctSpec()))
-            .Should().ThrowAsync<NotSupportedException>().WithMessage("*orders entities before a distinct projection*");
-        await FluentActions.Awaiting(() => repo.ListAsync(new ReimplOrderWithResultOrderSpec()))
-            .Should().ThrowAsync<NotSupportedException>().WithMessage("*combines entity OrderBy with post-projection OrderBy*");
-        await FluentActions.Awaiting(() => repo.ListAsync(new ReimplOrderWithGroupBySpec()))
-            .Should().ThrowAsync<NotSupportedException>().WithMessage("*orders entities before GroupBy*");
-
-        (await repo.ListAsync(new ReimplOrderClearWithDistinctSpec())).Should().BeEquivalentTo(["A", "Z"]);
-    }
-
-    [Fact]
-    public async Task ReimplementedWhereExpressions_EmptySingleMultiAndClear_HonorsInterface()
-    {
-        await SeedRangeAsync<Country>([new() { Name = "Alpha" }, new() { Name = "Beta" }, new() { Name = "Gamma" }]);
-        var repo = new Repository<Country>(DbContext);
-
-        (await repo.ListAsync(new ReimplWhereEmptyBuilderSpec())).Select(c => c.Name).Should().Equal("Gamma");
-        (await repo.ListAsync(new ReimplWhereSingleBuilderSpec())).Select(c => c.Name).Should().Equal("Gamma");
-        (await repo.ListAsync(new ReimplWhereMultiBuilderSpec())).Select(c => c.Name).Should().Equal("Gamma");
-        (await repo.ListAsync(new ReimplWhereClearBuilderSpec())).Select(c => c.Name).Should().BeEquivalentTo(["Alpha", "Beta", "Gamma"]);
-    }
-
-    [Fact]
-    public async Task ReimplementedSearchCriterias_EmptySingleAndClear_HonorsInterface()
-    {
-        await SeedRangeAsync<Country>([new() { Name = "Alpha" }, new() { Name = "Beta" }, new() { Name = "Gamma" }]);
-        var repo = new Repository<Country>(DbContext);
-
-        (await repo.ListAsync(new ReimplSearchEmptyBuilderSpec())).Select(c => c.Name).Should().Equal("Gamma");
-        (await repo.ListAsync(new ReimplSearchSingleBuilderSpec())).Select(c => c.Name).Should().Equal("Gamma");
-        (await repo.ListAsync(new ReimplSearchClearBuilderSpec())).Select(c => c.Name).Should().BeEquivalentTo(["Alpha", "Beta", "Gamma"]);
-    }
-
-    [Fact]
-    public void ReimplementedIncludeExpressions_EmptyAndOverride_HonorsInterface()
-    {
-        var expected = DbContext.Stores.Include(s => s.Company).ThenInclude(c => c.Country).ToQueryString();
-        IncludeEvaluator.Instance.GetQuery(DbContext.Stores, new ReimplIncludeEmptyBuilderSpec()).ToQueryString().Should().Be(expected);
-        IncludeEvaluator.Instance.GetQuery(DbContext.Stores, new ReimplIncludeSingleBuilderSpec()).ToQueryString().Should().Be(expected);
-    }
-
-    [Fact]
-    public void ReimplementedIncludeStrings_EmptyAndOverride_HonorsInterface()
-    {
-        var expected = DbContext.Stores.Include(nameof(Store.Company)).ToQueryString();
-        IncludeStringEvaluator.Instance.GetQuery(DbContext.Stores, new ReimplIncludeStringEmptyBuilderSpec()).ToQueryString().Should().Be(expected);
-        IncludeStringEvaluator.Instance.GetQuery(DbContext.Stores, new ReimplIncludeStringSingleBuilderSpec()).ToQueryString().Should().Be(expected);
-    }
-
-    [Fact]
-    public void ReimplementedQueryTags_EmptySingleAndClear_HonorsInterface()
-    {
-        QueryTagEvaluator.Instance.GetQuery(DbContext.Countries, new ReimplQueryTagEmptyBuilderSpec())
-            .ToQueryString().Should().Contain("-- reimpl-tag");
-
-        var singleOverrideSql = QueryTagEvaluator.Instance.GetQuery(DbContext.Countries, new ReimplQueryTagSingleBuilderSpec()).ToQueryString();
-        singleOverrideSql.Should().Contain("-- reimpl-override-tag").And.NotContain("-- builder-tag");
-
-        QueryTagEvaluator.Instance.GetQuery(DbContext.Countries, new ReimplQueryTagClearBuilderSpec())
-            .ToQueryString().Should().NotContain("-- builder-tag");
-    }
-
-    [Fact]
-    public async Task SinglePassOrdering_ReimplementedAndCustom_EnumeratedAtMostOnceAcrossListAndPaged()
+    public async Task SinglePassOrdering_Custom_EnumeratedAtMostOnceAcrossListAndPaged()
     {
         await SeedRangeAsync<Country>([new() { Name = "A" }, new() { Name = "B" }, new() { Name = "C" }]);
         var repo = new Repository<Country>(DbContext);
         var filter = new PagingFilter { Page = 1, PageSize = 2 };
 
-        var reimplEntityList = new SinglePassReimplOrderSpec();
-        (await repo.ListAsync(reimplEntityList)).Should().Equal("C", "B", "A");
-        reimplEntityList.OrderEnumerations.Should().Be(1);
-
-        var reimplEntityPaged = new SinglePassReimplOrderSpec();
-        (await repo.PagedListAsync(reimplEntityPaged, filter)).Items.Should().Equal("C", "B");
-        reimplEntityPaged.OrderEnumerations.Should().Be(1);
-
-        var reimplResultPaged = new SinglePassReimplResultOrderSpec();
-        (await repo.PagedListAsync(reimplResultPaged, filter)).Items.Should().Equal("C", "B");
-        reimplResultPaged.ResultOrderEnumerations.Should().Be(1);
-        reimplResultPaged.OrderEnumerations.Should().BeLessThanOrEqualTo(1);
-
-        var reimplGroupPaged = new SinglePassReimplGroupedSpec();
-        (await repo.PagedListAsync(reimplGroupPaged, filter)).Items.Should().Equal("C", "B");
-        reimplGroupPaged.OrderEnumerations.Should().BeLessThanOrEqualTo(1);
-        reimplGroupPaged.ResultOrderEnumerations.Should().Be(1);
-
-        var reimplGroupOrdered = new SinglePassReimplGroupOrderedSpec();
-        (await repo.ListAsync(reimplGroupOrdered)).Should().Equal("C", "B", "A");
-        reimplGroupOrdered.OrderEnumerations.Should().BeLessThanOrEqualTo(1);
-        reimplGroupOrdered.ResultOrderEnumerations.Should().BeLessThanOrEqualTo(1);
+        var customList = new CustomSinglePassProjectedSpec(skip: -1, isDistinct: false, entityOrder: true, resultOrder: false);
+        (await repo.ListAsync(customList)).Should().Equal("C", "B", "A");
+        customList.OrderEnumerations.Should().Be(1);
 
         var customSkipZero = new CustomSinglePassProjectedSpec(skip: 0, isDistinct: false, entityOrder: true, resultOrder: false);
         (await repo.PagedListAsync(customSkipZero, filter)).Items.Should().Equal("C", "B");
@@ -203,7 +107,7 @@ public class SpecificationEvaluatorReimplementedMembersTests(TestFactory factory
     }
 
     [Fact]
-    public async Task LazyProbing_CountAsyncAndAnyAsync_DoNotInvokeUnrequestedGetters_AndNamedSubclassKeepsOneOrManyUnboxed()
+    public async Task CountAsyncAndAnyAsync_DoNotInvokeUnrequestedGetters_AndNamedSubclassKeepsOneOrManyUnboxed()
     {
         await SeedRangeAsync<Country>([new() { Name = "A" }, new() { Name = "B" }, new() { Name = "C" }]);
         var repo = new Repository<Country>(DbContext);
@@ -213,8 +117,6 @@ public class SpecificationEvaluatorReimplementedMembersTests(TestFactory factory
         (await repo.AnyAsync(lazySpec)).Should().BeTrue();
         lazySpec.UnusedGetterCalls.Should().Be(0);
 
-        // Named subclass evaluated through EF Core SpecificationEvaluator.Default keeps all single-clause OneOrMany fields unboxed.
-        _ = SpecificationEvaluator.Default.GetQuery(DbContext.Stores, new NamedSingleClauseStoreSpec());
         var namedStore = new NamedSingleClauseStoreSpec();
         _ = SpecificationEvaluator.Default.GetQuery(DbContext.Stores, namedStore);
 
@@ -250,8 +152,13 @@ public class SpecificationEvaluatorReimplementedMembersTests(TestFactory factory
         }
     }
 
-    private sealed class NamedSingleClauseStoreSpec : Specification<Store>
+    private sealed class NamedSingleClauseStoreSpec : Specification<Store>, ISpecification<Store>
     {
+        IEnumerable<IncludeExpressionInfo<Store>> ISpecification<Store>.IncludeExpressions => throw new InvalidOperationException();
+        IEnumerable<string> ISpecification<Store>.IncludeStrings => throw new InvalidOperationException();
+        IEnumerable<string> ISpecification<Store>.QueryTags => throw new InvalidOperationException();
+        IEnumerable<SearchExpressionInfo<Store>> ISpecification<Store>.SearchCriterias => throw new InvalidOperationException();
+
         public NamedSingleClauseStoreSpec()
         {
             Query
@@ -303,7 +210,7 @@ public class SpecificationEvaluatorReimplementedMembersTests(TestFactory factory
 
     private sealed class ReimplementedOrdering : Specification<Country, string?>, ISpecification<Country, string?>
     {
-        public ReimplementedOrdering() => Query.Select(c => c.Name);
+        public ReimplementedOrdering() => Query.Select(c => c.Name).OrderByDescending(n => n);
 
         IEnumerable<OrderExpressionInfo<string?>> ISpecification<Country, string?>.ResultOrderExpressions
             => [OrderExpressionInfo<string?>.Create(n => n, OrderTypeEnum.OrderBy)];
@@ -321,188 +228,6 @@ public class SpecificationEvaluatorReimplementedMembersTests(TestFactory factory
         public ReimplementedGrouped() => Query.Select(c => c.Name);
 
         bool ISpecification<Country, string?>.IsGrouped => true;
-    }
-
-    private sealed class ReimplOrderEmptyBuilderSpec(params OrderTypeEnum[] steps) : Specification<Country>, ISpecification<Country>
-    {
-        IEnumerable<OrderExpressionInfo<Country>> ISpecification<Country>.OrderExpressions =>
-            steps.Select(s => OrderExpressionInfo<Country>.Create(c => c.Name, s));
-    }
-
-    private sealed class ReimplOrderSingleBuilderSpec : Specification<Country>, ISpecification<Country>
-    {
-        public ReimplOrderSingleBuilderSpec() => Query.OrderBy(c => c.Name);
-        IEnumerable<OrderExpressionInfo<Country>> ISpecification<Country>.OrderExpressions =>
-            [OrderExpressionInfo<Country>.Create(c => c.Name, OrderTypeEnum.OrderByDescending)];
-    }
-
-    private sealed class ReimplOrderMultiBuilderSpec : Specification<Country>, ISpecification<Country>
-    {
-        public ReimplOrderMultiBuilderSpec() => Query.OrderBy(c => c.Id).ThenBy(c => c.Name);
-        IEnumerable<OrderExpressionInfo<Country>> ISpecification<Country>.OrderExpressions =>
-            [OrderExpressionInfo<Country>.Create(c => c.Name, OrderTypeEnum.OrderByDescending)];
-    }
-
-    private sealed class ReimplOrderClearBuilderSpec : Specification<Country>, ISpecification<Country>
-    {
-        public ReimplOrderClearBuilderSpec() => Query.OrderByDescending(c => c.Name);
-        IEnumerable<OrderExpressionInfo<Country>> ISpecification<Country>.OrderExpressions => [];
-    }
-
-    private sealed class ReimplOrderWithDistinctSpec : Specification<Country, string?>, ISpecification<Country>
-    {
-        public ReimplOrderWithDistinctSpec() => Query.Select(c => c.Name).Distinct();
-        IEnumerable<OrderExpressionInfo<Country>> ISpecification<Country>.OrderExpressions =>
-            [OrderExpressionInfo<Country>.Create(c => c.Name, OrderTypeEnum.OrderBy)];
-    }
-
-    private sealed class ReimplOrderWithResultOrderSpec : Specification<Country, string?>, ISpecification<Country>
-    {
-        public ReimplOrderWithResultOrderSpec() => Query.Select(c => c.Name).OrderBy(n => n);
-        IEnumerable<OrderExpressionInfo<Country>> ISpecification<Country>.OrderExpressions =>
-            [OrderExpressionInfo<Country>.Create(c => c.Name, OrderTypeEnum.OrderBy)];
-    }
-
-    private sealed class ReimplOrderWithGroupBySpec : Specification<Country, string?>, ISpecification<Country>
-    {
-        public ReimplOrderWithGroupBySpec() => Query.GroupBy(c => c.Name).Select(g => g.Key);
-        IEnumerable<OrderExpressionInfo<Country>> ISpecification<Country>.OrderExpressions =>
-            [OrderExpressionInfo<Country>.Create(c => c.Name, OrderTypeEnum.OrderBy)];
-    }
-
-    private sealed class ReimplOrderClearWithDistinctSpec : Specification<Country, string?>, ISpecification<Country>
-    {
-        public ReimplOrderClearWithDistinctSpec() => Query.OrderBy(c => c.Name).Select(c => c.Name).Distinct();
-        IEnumerable<OrderExpressionInfo<Country>> ISpecification<Country>.OrderExpressions => [];
-    }
-
-    private sealed class ReimplWhereEmptyBuilderSpec : Specification<Country>, ISpecification<Country>
-    {
-        IEnumerable<WhereExpressionInfo<Country>> ISpecification<Country>.WhereExpressions => [new(c => c.Name == "Gamma")];
-    }
-
-    private sealed class ReimplWhereSingleBuilderSpec : Specification<Country>, ISpecification<Country>
-    {
-        public ReimplWhereSingleBuilderSpec() => Query.Where(c => c.Name == "Alpha");
-        IEnumerable<WhereExpressionInfo<Country>> ISpecification<Country>.WhereExpressions => [new(c => c.Name == "Gamma")];
-    }
-
-    private sealed class ReimplWhereMultiBuilderSpec : Specification<Country>, ISpecification<Country>
-    {
-        public ReimplWhereMultiBuilderSpec() => Query.Where(c => c.Name != null).Where(c => c.Name == "Alpha");
-        IEnumerable<WhereExpressionInfo<Country>> ISpecification<Country>.WhereExpressions => [new(c => c.Name == "Gamma")];
-    }
-
-    private sealed class ReimplWhereClearBuilderSpec : Specification<Country>, ISpecification<Country>
-    {
-        public ReimplWhereClearBuilderSpec() => Query.Where(c => c.Name == "Alpha");
-        IEnumerable<WhereExpressionInfo<Country>> ISpecification<Country>.WhereExpressions => [];
-    }
-
-    private sealed class ReimplSearchEmptyBuilderSpec : Specification<Country>, ISpecification<Country>
-    {
-        IEnumerable<SearchExpressionInfo<Country>> ISpecification<Country>.SearchCriterias => [new(c => c.Name, "%Gam%")];
-    }
-
-    private sealed class ReimplSearchSingleBuilderSpec : Specification<Country>, ISpecification<Country>
-    {
-        public ReimplSearchSingleBuilderSpec() => Query.Search(c => c.Name, "%Alp%");
-        IEnumerable<SearchExpressionInfo<Country>> ISpecification<Country>.SearchCriterias => [new(c => c.Name, "%Gam%")];
-    }
-
-    private sealed class ReimplSearchClearBuilderSpec : Specification<Country>, ISpecification<Country>
-    {
-        public ReimplSearchClearBuilderSpec() => Query.Search(c => c.Name, "%Alp%");
-        IEnumerable<SearchExpressionInfo<Country>> ISpecification<Country>.SearchCriterias => [];
-    }
-
-    private sealed class ReimplIncludeEmptyBuilderSpec : Specification<Store>, ISpecification<Store>
-    {
-        IEnumerable<IncludeExpressionInfo<Store>> ISpecification<Store>.IncludeExpressions =>
-            [IncludeExpressionInfo<Store>.Include(s => s.Company), IncludeExpressionInfo<Store>.ThenInclude<Company, Country>(c => c.Country)];
-    }
-
-    private sealed class ReimplIncludeSingleBuilderSpec : Specification<Store>, ISpecification<Store>
-    {
-        public ReimplIncludeSingleBuilderSpec() => Query.Include(s => s.Products);
-        IEnumerable<IncludeExpressionInfo<Store>> ISpecification<Store>.IncludeExpressions =>
-            [IncludeExpressionInfo<Store>.Include(s => s.Company), IncludeExpressionInfo<Store>.ThenInclude<Company, Country>(c => c.Country)];
-    }
-
-    private sealed class ReimplIncludeStringEmptyBuilderSpec : Specification<Store>, ISpecification<Store>
-    {
-        IEnumerable<string> ISpecification<Store>.IncludeStrings => [nameof(Store.Company)];
-    }
-
-    private sealed class ReimplIncludeStringSingleBuilderSpec : Specification<Store>, ISpecification<Store>
-    {
-        public ReimplIncludeStringSingleBuilderSpec() => Query.Include(nameof(Store.Products));
-        IEnumerable<string> ISpecification<Store>.IncludeStrings => [nameof(Store.Company)];
-    }
-
-    private sealed class ReimplQueryTagEmptyBuilderSpec : Specification<Country>, ISpecification<Country>
-    {
-        IEnumerable<string> ISpecification<Country>.QueryTags => ["reimpl-tag"];
-    }
-
-    private sealed class ReimplQueryTagSingleBuilderSpec : Specification<Country>, ISpecification<Country>
-    {
-        public ReimplQueryTagSingleBuilderSpec() => Query.TagWith("builder-tag");
-        IEnumerable<string> ISpecification<Country>.QueryTags => ["reimpl-override-tag"];
-    }
-
-    private sealed class ReimplQueryTagClearBuilderSpec : Specification<Country>, ISpecification<Country>
-    {
-        public ReimplQueryTagClearBuilderSpec() => Query.TagWith("builder-tag");
-        IEnumerable<string> ISpecification<Country>.QueryTags => [];
-    }
-
-    private sealed class SinglePassReimplOrderSpec : Specification<Country, string?>, ISpecification<Country>
-    {
-        private readonly StrictSinglePassEnumerable<OrderExpressionInfo<Country>> _orders =
-            new(OrderExpressionInfo<Country>.Create(c => c.Name, OrderTypeEnum.OrderByDescending));
-
-        public SinglePassReimplOrderSpec() => Query.Select(c => c.Name);
-        public int OrderEnumerations => _orders.Enumerations;
-        IEnumerable<OrderExpressionInfo<Country>> ISpecification<Country>.OrderExpressions => _orders;
-    }
-
-    private sealed class SinglePassReimplResultOrderSpec : Specification<Country, string?>, ISpecification<Country, string?>
-    {
-        private readonly StrictSinglePassEnumerable<OrderExpressionInfo<Country>> _orders = new();
-        private readonly StrictSinglePassEnumerable<OrderExpressionInfo<string?>> _resultOrders =
-            new(OrderExpressionInfo<string?>.Create(n => n, OrderTypeEnum.OrderByDescending));
-
-        public SinglePassReimplResultOrderSpec() => Query.Select(c => c.Name);
-        public int OrderEnumerations => _orders.Enumerations;
-        public int ResultOrderEnumerations => _resultOrders.Enumerations;
-        IEnumerable<OrderExpressionInfo<Country>> ISpecification<Country>.OrderExpressions => _orders;
-        IEnumerable<OrderExpressionInfo<string?>> ISpecification<Country, string?>.ResultOrderExpressions => _resultOrders;
-    }
-
-    private sealed class SinglePassReimplGroupedSpec : Specification<Country, string?>, ISpecification<Country, string?>
-    {
-        private readonly StrictSinglePassEnumerable<OrderExpressionInfo<Country>> _orders = new();
-        private readonly StrictSinglePassEnumerable<OrderExpressionInfo<string?>> _resultOrders =
-            new(OrderExpressionInfo<string?>.Create(n => n, OrderTypeEnum.OrderByDescending));
-
-        public SinglePassReimplGroupedSpec() => Query.GroupBy(c => c.Name).Select(g => g.Key);
-        public int OrderEnumerations => _orders.Enumerations;
-        public int ResultOrderEnumerations => _resultOrders.Enumerations;
-        IEnumerable<OrderExpressionInfo<Country>> ISpecification<Country>.OrderExpressions => _orders;
-        IEnumerable<OrderExpressionInfo<string?>> ISpecification<Country, string?>.ResultOrderExpressions => _resultOrders;
-    }
-
-    private sealed class SinglePassReimplGroupOrderedSpec : Specification<Country, string?>, ISpecification<Country, string?>
-    {
-        private readonly StrictSinglePassEnumerable<OrderExpressionInfo<Country>> _orders = new();
-        private readonly StrictSinglePassEnumerable<OrderExpressionInfo<string?>> _resultOrders = new();
-
-        public SinglePassReimplGroupOrderedSpec() => Query.GroupBy(c => c.Name).OrderByDescending(g => g.Key).Select(g => g.Key);
-        public int OrderEnumerations => _orders.Enumerations;
-        public int ResultOrderEnumerations => _resultOrders.Enumerations;
-        IEnumerable<OrderExpressionInfo<Country>> ISpecification<Country>.OrderExpressions => _orders;
-        IEnumerable<OrderExpressionInfo<string?>> ISpecification<Country, string?>.ResultOrderExpressions => _resultOrders;
     }
 
     private sealed class CustomSinglePassProjectedSpec(int skip, bool isDistinct, bool entityOrder, bool resultOrder) : ISpecification<Country, string?>

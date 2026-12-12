@@ -200,8 +200,9 @@ public static partial class SpecificationBuilderExtensions
 
     private static void AddWhereExpressions<T>(Specification<T> target, ISpecification<T> specification)
     {
-        if (Specification<T>.TryGetOwnWhereExpressions(specification, out var ownWhere, out var fallbackWhere))
+        if (specification is Specification<T> builtIn)
         {
+            var ownWhere = builtIn.OneOrManyWhereExpressions;
             if (ownWhere.IsEmpty)
             {
                 return;
@@ -224,12 +225,13 @@ public static partial class SpecificationBuilderExtensions
             return;
         }
 
+        var fallbackWhere = specification.WhereExpressions;
         if (fallbackWhere is null || IsKnownEmpty(fallbackWhere))
         {
             return;
         }
 
-        // Snapshot custom or explicitly re-implemented WhereExpressions before mutating target so
+        // Snapshot custom WhereExpressions before mutating target so
         // views over target.WhereExpressions don't throw Collection was modified and throwing enumerators stay atomic.
         var snapshot = fallbackWhere.GetType() == typeof(WhereExpressionInfo<T>[])
             ? (WhereExpressionInfo<T>[])fallbackWhere

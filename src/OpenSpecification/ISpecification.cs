@@ -105,7 +105,8 @@ public interface ISpecification<T, TResult> : ISpecification<T>
 /// <remarks>
 /// Use the builder on <see cref="Specification{T}"/> for named specifications. To supply your own property
 /// implementations, implement this interface directly. Reimplementing inherited specification properties
-/// in a subclass triggers migration warning OSPEC008.
+/// in a subclass triggers migration warning OSPEC008. Built-in evaluators use builder collections even when
+/// a subclass reimplements the corresponding interface property.
 /// </remarks>
 /// <typeparam name="T">The type being queried against.</typeparam>
 public interface ISpecification<T>

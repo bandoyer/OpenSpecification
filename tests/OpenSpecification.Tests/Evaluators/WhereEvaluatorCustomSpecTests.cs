@@ -57,12 +57,6 @@ public class WhereEvaluatorCustomSpecTests
         custom.WhereExpressions.Returns((IEnumerable<WhereExpressionInfo<Customer>>)null!);
 
         Assert(custom, input, input);
-        Assert(new ReimplNullWhereSpec(), input, input);
-    }
-
-    private sealed class ReimplNullWhereSpec : Specification<Customer>, ISpecification<Customer>
-    {
-        IEnumerable<WhereExpressionInfo<Customer>> ISpecification<Customer>.WhereExpressions => null!;
     }
 
     private static void Assert<T>(ISpecification<T> spec, List<T> input, List<T> expected) where T : class

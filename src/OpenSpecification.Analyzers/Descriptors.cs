@@ -54,7 +54,7 @@ internal static class Descriptors
         "OSPEC008",
         "Migrate a hybrid specification",
         "Hybrid specification '{0}' supplies '{1}' outside the builder. Configure the query through Query or implement the specification interface directly without deriving from Specification.",
-        "Hybrid specifications combine builder state with reimplemented properties or additional projection interfaces. Migrate before support for this combination is removed.");
+        "Hybrid specifications combine builder state with reimplemented properties or additional projection interfaces. Built-in evaluators read collection clauses from the builder. Migrate to preserve the intended query.");
 
     private static DiagnosticDescriptor Create(string id, string title, string message, string description)
         => new(id, title, message, Category, DiagnosticSeverity.Warning, isEnabledByDefault: true, description, HelpBase + id.ToLowerInvariant());

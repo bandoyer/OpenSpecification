@@ -25,20 +25,20 @@ public class IgnoreQueryFiltersEvaluator : IEvaluator
             return query.IgnoreQueryFilters();
         }
 
-        if (Specification<T>.TryGetOwnIgnoredQueryFilters(specification, out var ownFilters, out var fallbackFilters))
+        if (specification is Specification<T> builtIn)
         {
+            var ownFilters = builtIn.OneOrManyIgnoredQueryFilters;
             if (ownFilters.IsEmpty)
             {
                 return query;
             }
 
-            var spec = (Specification<T>)specification;
             return query.IgnoreQueryFilters(ownFilters.HasSingleItem
-                ? (IReadOnlyCollection<string>)spec.IgnoredQueryFilters
+                ? (IReadOnlyCollection<string>)builtIn.IgnoredQueryFilters
                 : ownFilters.List);
         }
 
-        if (fallbackFilters is { } filterKeys)
+        if (specification.IgnoredQueryFilters is { } filterKeys)
         {
             if (ReferenceEquals(filterKeys, Enumerable.Empty<string>()))
             {

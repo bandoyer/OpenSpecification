@@ -44,7 +44,7 @@ public class SearchMemoryEvaluator : IInMemoryEvaluator
 
         if (fallbackSearch is null) return query;
 
-        // Fallback for custom ISpecification<T> implementations or subclasses re-implementing SearchCriterias.
+        // Fallback for custom ISpecification<T> implementations.
         return Fallback(query, fallbackSearch);
 
         static IEnumerable<T> Fallback(IEnumerable<T> query, IEnumerable<SearchExpressionInfo<T>> searchCriterias)
