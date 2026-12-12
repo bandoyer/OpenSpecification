@@ -17,80 +17,52 @@ internal enum Stage
     GroupedResult,
 }
 
-// One SpecificationBuilderExtensions call on a root's own builder. Unconditional means it always runs when the root
-// runs: it isn't the bool condition overload (a condition guards only its own call), its statement sits directly in
-// the root's body, outside any if, switch, loop, try, local function or lambda, and no return or goto comes before it
-// there. A throw aborts construction without returning a specification, so unconditional calls after a throw guard
-// still run for every constructed instance.
+// Keep the syntax for diagnostic locations without retaining a whole operation tree
+// in each cached constructor summary.
 internal sealed class BuilderCall
 {
     public BuilderCall(IInvocationOperation operation, Stage stage)
     {
-        Operation = operation;
+        Syntax = operation.Syntax;
+        Name = operation.TargetMethod.Name;
         Stage = stage;
+        IsEntityPostProcessing = Name == "PostProcessingAction" && operation.TargetMethod.TypeParameters.Length == 1;
+        if (Name is "Skip" or "Take"
+            && operation.Arguments.FirstOrDefault(static a => a.Parameter?.Ordinal == 1)?.Value.ConstantValue
+                is { HasValue: true, Value: int count })
+        {
+            ConstantCount = count;
+        }
     }
 
-    public IInvocationOperation Operation { get; }
-
-    public string Name => Operation.TargetMethod.Name;
-
+    public SyntaxNode Syntax { get; }
+    public string Name { get; }
     public Stage Stage { get; }
-
-    // The entity-level PostProcessingAction is the overload on ISpecificationBuilder<T>, the one with one type parameter.
-    public bool IsEntityPostProcessing => Name == "PostProcessingAction" && Operation.TargetMethod.TypeParameters.Length == 1;
-
+    public bool IsEntityPostProcessing { get; }
+    public int? ConstantCount { get; }
     public bool IsPrimaryOrder => Name is "OrderBy" or "OrderByDescending";
-
-    // The constant count a Skip or Take call passes, when it passes one.
-    public int? ConstantCount => Operation.Arguments.FirstOrDefault(static a => a.Parameter?.Ordinal == 1)?.Value.ConstantValue is { HasValue: true, Value: int count }
-        ? count
-        : null;
-
-    public Location Location => Operation.Syntax is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax access }
-        ? access.Name.GetLocation()
-        : Operation.Syntax.GetLocation();
+    public Location Location => BuilderCalls.NameLocation(Syntax);
 }
 
-// A root is the code that configures one specification: a constructor body of a Specification<T> subclass, or the
-// lambda passed to Specification.For. Its builder is Query on the instance, or the lambda's parameter.
-internal sealed class Root
+// A root is one constructor body or the lambda passed to Specification.For.
+internal static class BuilderCalls
 {
-    public Root(KnownSymbols symbols, IOperation body, IParameterSymbol? parameter)
-    {
-        Calls = Collect(symbols, body, parameter);
-    }
-
-    public IReadOnlyList<BuilderCall> Calls { get; }
+    public static Location NameLocation(SyntaxNode syntax)
+        => syntax is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax access }
+            ? access.Name.GetLocation()
+            : syntax.GetLocation();
 
     // Whether a reference to a builder escapes its own chains: passed to a method, stored, returned, or its chain's
     // result used for anything but a statement of its own. A specification whose builder escapes may be configured
     // somewhere the analyzer doesn't read.
     public static bool Escapes(KnownSymbols symbols, IOperation reference)
     {
-        var current = reference;
-        while (true)
-        {
-            var parent = current.Parent;
-            if (parent is IConversionOperation)
-            {
-                current = parent;
-                continue;
-            }
-
-            if (parent is IArgumentOperation { Parameter.Ordinal: 0 } && parent.Parent is IInvocationOperation invocation
-                && symbols.IsBuilderExtension(invocation.TargetMethod))
-            {
-                current = invocation;
-                continue;
-            }
-
-            return parent is not IExpressionStatementOperation;
-        }
+        return ChainStatement(symbols, reference) is null;
     }
 
     // Walks body.Descendants() once to find both the first top-level return/goto and unconditional builder calls on
     // this root's builder. Throws are excluded because a thrown guard aborts construction without returning a spec.
-    private static IReadOnlyList<BuilderCall> Collect(KnownSymbols symbols, IOperation body, IParameterSymbol? parameter)
+    public static IReadOnlyList<BuilderCall> Collect(KnownSymbols symbols, IOperation body, IParameterSymbol? parameter)
     {
         var firstExit = int.MaxValue;
         var calls = new List<BuilderCall>();
@@ -120,15 +92,15 @@ internal sealed class Root
 
         if (firstExit != int.MaxValue)
         {
-            calls.RemoveAll(call => call.Operation.Syntax.SpanStart >= firstExit);
+            calls.RemoveAll(call => call.Syntax.SpanStart >= firstExit);
         }
 
         if (calls.Count > 1)
         {
             // Descendants lists outer calls of a chain before inner ones; source order is what runs first.
-            calls.Sort(static (a, b) => a.Operation.Syntax.SpanStart.CompareTo(b.Operation.Syntax.SpanStart) is var c && c != 0
+            calls.Sort(static (a, b) => a.Syntax.SpanStart.CompareTo(b.Syntax.SpanStart) is var c && c != 0
                 ? c
-                : a.Operation.Syntax.Span.Length.CompareTo(b.Operation.Syntax.Span.Length));
+                : a.Syntax.Span.Length.CompareTo(b.Syntax.Span.Length));
         }
 
         return calls;
@@ -187,8 +159,8 @@ internal sealed class Root
         return IsTopLevelStatement(symbols, body, invocation);
     }
 
-    // Whether the chain holding the invocation is a statement of its own directly in the root's body (blocks aside).
-    private static bool IsTopLevelStatement(KnownSymbols symbols, IOperation body, IOperation operation)
+    // A builder used only as the receiver of a chain ending in a statement stays local.
+    private static IExpressionStatementOperation? ChainStatement(KnownSymbols symbols, IOperation operation)
     {
         var current = operation;
         while (true)
@@ -202,16 +174,14 @@ internal sealed class Root
                 continue;
             }
 
-            if (parent is not IExpressionStatementOperation statement)
-            {
-                return false;
-            }
-
-            current = statement;
-            break;
+            return parent as IExpressionStatementOperation;
         }
+    }
 
-        for (var parent = current.Parent; parent is not null; parent = parent.Parent)
+    private static bool IsTopLevelStatement(KnownSymbols symbols, IOperation body, IOperation operation)
+    {
+        var statement = ChainStatement(symbols, operation);
+        for (var parent = statement?.Parent; parent is not null; parent = parent.Parent)
         {
             if (ReferenceEquals(parent, body))
             {

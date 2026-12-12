@@ -253,7 +253,7 @@ internal sealed class KnownSymbols
         => operation is IPropertyReferenceOperation { Property.Name: "Query" } reference
             && IsSpecificationType(reference.Property.ContainingType)
             && reference.Instance is not null
-            && Root.Strip(reference.Instance) is IInstanceReferenceOperation;
+            && BuilderCalls.Strip(reference.Instance) is IInstanceReferenceOperation;
 
     public bool IsSpecificationType(INamedTypeSymbol? type)
         => type is not null
