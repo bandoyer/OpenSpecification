@@ -180,6 +180,38 @@ public class SpecificationExtensionsTests
             .WithMessage("*combines entity Skip or Take with post-projection Skip or Take*");
     }
 
+    [Fact]
+    public void WithProjectionOf_PreservesZeroPagingAndDuplicateGuardsAtEachStage()
+    {
+        var source = Specification.For<Person>(q => q.Skip(0).Take(0));
+        var names = Specification.For<Person, string>(q => q.Select(x => x.Name));
+        var entityPage = source.WithProjectionOf(names);
+
+        entityPage.Describe().Should().Be("Specification<Person, String>: Skip(0), Take(0), Select");
+        FluentActions.Invoking(() => entityPage.Query.Select(x => x.Name).Skip(1)).Should().Throw<DuplicateSkipException>();
+        FluentActions.Invoking(() => entityPage.Query.Select(x => x.Name).Take(1)).Should().Throw<DuplicateTakeException>();
+
+        var projection = Specification.For<Person, string>(q => q.Select(x => x.Name).Skip(0).Take(0));
+        var resultPage = new Specification<Person>().WithProjectionOf(projection);
+
+        resultPage.Describe().Should().Be("Specification<Person, String>: Select, ResultSkip(0), ResultTake(0)");
+        FluentActions.Invoking(() => resultPage.Query.Skip(1)).Should().Throw<DuplicateSkipException>();
+        FluentActions.Invoking(() => resultPage.Query.Take(1)).Should().Throw<DuplicateTakeException>();
+    }
+
+    [Fact]
+    public void WithProjectionOf_DefersConflictingZeroOffsetsUntilEvaluation()
+    {
+        var source = Specification.For<Person>(q => q.Skip(0));
+        var projection = Specification.For<Person, string>(q => q.Select(x => x.Name).Skip(0));
+
+        var combined = source.WithProjectionOf(projection);
+
+        FluentActions.Invoking(() => combined.Evaluate([]).ToList())
+            .Should().Throw<NotSupportedException>()
+            .WithMessage("*combines entity Skip or Take with post-projection Skip or Take*");
+    }
+
     private sealed class ReimplementedResultPagingSpec : Specification<Person, string>, ISpecification<Person, string>
     {
         public ReimplementedResultPagingSpec() => Query.Select(x => x.Name);

@@ -113,9 +113,6 @@ internal sealed class GroupingStagePlan<T, TKey, TResult> : IGroupByPlan<T, TRes
 
     public bool HasOrdering => !_orderSteps.IsEmpty;
 
-    private bool _hasSkip;
-    private bool _hasTake;
-
     public int Skip { get; private set; } = -1;
 
     public int Take { get; private set; } = -1;
@@ -132,9 +129,7 @@ internal sealed class GroupingStagePlan<T, TKey, TResult> : IGroupByPlan<T, TRes
         Func<IGrouping<TKey, T>, TResult>? compiledResultSelector,
         OneOrMany<GroupHavingPredicate<TKey, T>> havingPredicates,
         OneOrMany<GroupOrderStep<T, TKey>> orderSteps,
-        bool hasSkip,
         int skip,
-        bool hasTake,
         int take)
     {
         KeySelector = keySelector;
@@ -143,9 +138,7 @@ internal sealed class GroupingStagePlan<T, TKey, TResult> : IGroupByPlan<T, TRes
         _compiledResultSelector = compiledResultSelector;
         _havingPredicates = havingPredicates;
         _orderSteps = orderSteps;
-        _hasSkip = hasSkip;
         Skip = skip;
-        _hasTake = hasTake;
         Take = take;
     }
 
@@ -158,24 +151,22 @@ internal sealed class GroupingStagePlan<T, TKey, TResult> : IGroupByPlan<T, TRes
         parts.Count("Having", _havingPredicates.Count);
         parts.Count("OrderBy", _orderSteps.Count);
         parts.Flag("Select", HasResultSelector);
-        parts.Count("Skip", Skip, _hasSkip);
-        parts.Count("Take", Take, _hasTake);
+        parts.Page("Skip", Skip);
+        parts.Page("Take", Take);
         builder.Append(')');
     }
 
     public void SetSkip(int skip, object specification)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(skip);
-        if (_hasSkip) throw SpecificationErrors.DuplicateGroupSkip(specification);
-        _hasSkip = true;
+        if (Skip >= 0) throw SpecificationErrors.DuplicateGroupSkip(specification);
         Skip = skip;
     }
 
     public void SetTake(int take, object specification)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(take);
-        if (_hasTake) throw SpecificationErrors.DuplicateGroupTake(specification);
-        _hasTake = true;
+        if (Take >= 0) throw SpecificationErrors.DuplicateGroupTake(specification);
         Take = take;
     }
 
@@ -407,9 +398,7 @@ internal sealed class GroupingStagePlan<T, TKey, TResult> : IGroupByPlan<T, TRes
             _compiledResultSelector,
             _havingPredicates.Clone(),
             _orderSteps.Clone(),
-            _hasSkip,
             Skip,
-            _hasTake,
             Take);
 }
 

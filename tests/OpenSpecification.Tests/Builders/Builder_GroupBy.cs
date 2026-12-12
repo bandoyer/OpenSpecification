@@ -423,6 +423,8 @@ public class Builder_GroupBy
         var source = new Specification<Customer>();
         var clonedSkip = source.WithProjectionOf(zeroSkip);
         var clonedTake = source.WithProjectionOf(zeroTake);
+        clonedSkip.Describe().Should().Be("Specification<Customer, String>: GroupBy(OrderBy(1), Select, Skip(0))");
+        clonedTake.Describe().Should().Be("Specification<Customer, String>: GroupBy(OrderBy(1), Select, Take(0))");
         clonedSkip.Evaluate(customers).Should().Equal("A", "B", "C");
         clonedTake.Evaluate(customers).Should().BeEmpty();
     }
