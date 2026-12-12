@@ -82,7 +82,7 @@ public sealed class CustomerNamesProjection : Specification<Customer, string>
     public CustomerNamesProjection() => Query.Select(c => c.Name);
 }
 
-// OSPEC008 is a migration warning. The current runtime still honors this property.
+// OSPEC008 flags this legacy filter. Built-in evaluators read the builder collection.
 public sealed class HybridCustomerFilter : Specification<Customer>, ISpecification<Customer>
 {
     IEnumerable<WhereExpressionInfo<Customer>> ISpecification<Customer>.WhereExpressions => [new(c => c.IsActive)];

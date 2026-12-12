@@ -4,17 +4,17 @@
 //    (ParamName == "specification", naming spec type and ResultOrderExpressions) with 0 SQL across
 //    RepositoryBase<T>.ListAsync/PagedListAsync, DbSetExtensions.ToListAsync, SpecificationEvaluator.GetQuery,
 //    InMemorySpecificationEvaluator.Evaluate/EvaluatePaged, and InMemoryRepository<T>.ListAsync.
-// 2. Explicit ISpecification<T, TResult>.ResultOrderExpressions re-implementations on Specification<T, TResult>
+// 2. Public ordered projected builders on Specification<T, TResult>
 //    subclasses (non-grouped single/multi and grouped) throw the same ArgumentException with 0 SQL.
 // 3. ResultOrderHelper.HasOrdering does not mask ThenBy-only ResultOrderExpressions on conflicts with entity
 //    OrderBy, entity Skip, entity Take, or group OrderBy (NotSupportedException, 0 SQL, across ListAsync/CountAsync/AnyAsync/GetQuery/Evaluate).
-// 4. OrderEvaluator single-step own-storage (via public IOrderedSpecificationBuilder<T>) and explicit re-implementation
+// 4. OrderEvaluator single-step own-storage (via public IOrderedSpecificationBuilder<T>)
 //    ThenBy/ThenByDescending throws exact ArgumentException (ParamName == "specification", naming spec type and OrderExpressions) with 0 SQL.
 // 5. GroupingStagePlan.Apply single-step and multi-step leading ThenBy/ThenByDescending (via public IOrderedGroupedSpecificationBuilder)
 //    throws exact ArgumentException (ParamName == "specification", naming spec type and group ordering) with 0 SQL.
 // 6. GroupingStagePlan.HasOrdering does not mask ThenBy/ThenByDescending-only group steps on conflicts with Distinct() or post-select OrderBy
 //    (NotSupportedException, 0 SQL, across ListAsync/CountAsync/AnyAsync/GetQuery/Evaluate).
-// 7. Expanded projection matrix across ThenBy/ThenByDescending × single/with-primary/then-only × distinct × custom/reimpl/grouped.
+// 7. Expanded projection matrix across ThenBy/ThenByDescending × single/with-primary/then-only × distinct × custom/builtIn/grouped.
 // 8. Valid ordering matrix and control across entity, post-projection, and grouped OrderBy/OrderByDescending + ThenBy/ThenByDescending
 //    matching identically on SQL Server and in memory.
 using System.Data.Common;
@@ -61,7 +61,7 @@ await using (var setup = new LeadingThenByDbContext(options))
 try
 {
     await VerifyCustomResultOrderAsync();
-    await VerifyReimplResultOrderAsync();
+    await VerifyResultOrderAsync();
     await VerifyHasOrderingConflictsAsync();
     await VerifyOrderEvaluatorSingleStepAsync();
     await VerifyGroupingStagePlanAsync();
@@ -220,22 +220,22 @@ async Task VerifyCustomResultOrderAsync()
         nameof(CustomProjectedSpec));
 }
 
-async Task VerifyReimplResultOrderAsync()
+async Task VerifyResultOrderAsync()
 {
     await VerifyProjectionSpecAsync(
-        "reimpl-result-single-thenby",
-        new ReimplResultOrderSpec(OrderTypeEnum.ThenBy),
-        nameof(ReimplResultOrderSpec));
+        "builtIn-result-single-thenby",
+        new ResultOrderSpec(OrderTypeEnum.ThenBy),
+        nameof(ResultOrderSpec));
 
     await VerifyProjectionSpecAsync(
-        "reimpl-result-multi-thenby-orderby",
-        new ReimplResultOrderSpec(OrderTypeEnum.ThenByDescending, OrderTypeEnum.OrderBy),
-        nameof(ReimplResultOrderSpec));
+        "builtIn-result-multi-thenby-orderby",
+        new ResultOrderSpec(OrderTypeEnum.ThenByDescending, OrderTypeEnum.OrderBy),
+        nameof(ResultOrderSpec));
 
     await VerifyProjectionSpecAsync(
-        "reimpl-grouped-result-single-thenby",
-        new GroupedReimplResultOrderSpec(withGroupOrder: false, OrderTypeEnum.ThenBy),
-        nameof(GroupedReimplResultOrderSpec));
+        "builtIn-grouped-result-single-thenby",
+        new GroupedResultOrderSpec(withGroupOrder: false, OrderTypeEnum.ThenBy),
+        nameof(GroupedResultOrderSpec));
 }
 
 async Task VerifyHasOrderingConflictsAsync()
@@ -249,7 +249,7 @@ async Task VerifyHasOrderingConflictsAsync()
         ("entity-order", new CustomProjectedSpec(false, [OrderExpressionInfo<Row>.Create(r => r.Code, OrderTypeEnum.OrderBy)], steps)),
         ("entity-skip", new CustomProjectedSpec(false, [], steps, skip: 1)),
         ("entity-take", new CustomProjectedSpec(false, [], steps, take: 1)),
-        ("group-order", new GroupedReimplResultOrderSpec(withGroupOrder: true, OrderTypeEnum.ThenBy)),
+        ("group-order", new GroupedResultOrderSpec(withGroupOrder: true, OrderTypeEnum.ThenBy)),
     };
 
     foreach (var (label, spec) in specs)
@@ -280,22 +280,12 @@ async Task VerifyOrderEvaluatorSingleStepAsync()
     var repo = new RowRepository(db);
 
     foreach (var step in new[] { OrderTypeEnum.ThenBy, OrderTypeEnum.ThenByDescending })
-    foreach (var own in new[] { false, true })
     {
-        ISpecification<Row> spec;
-        var specName = own ? nameof(OwnEntitySpec) : nameof(ReimplEntitySpec);
-        if (own)
-        {
-            var built = new OwnEntitySpec();
-            var ordered = new PublicEntityBuilder(built);
-            if (step == OrderTypeEnum.ThenBy) ordered.ThenBy(r => r.Name);
-            else ordered.ThenByDescending(r => r.Name);
-            spec = built;
-        }
-        else
-        {
-            spec = new ReimplEntitySpec(step);
-        }
+        var spec = new OwnEntitySpec();
+        var specName = nameof(OwnEntitySpec);
+        var ordered = new PublicEntityBuilder(spec);
+        if (step == OrderTypeEnum.ThenBy) ordered.ThenBy(r => r.Name);
+        else ordered.ThenByDescending(r => r.Name);
 
         sqlInterceptor.Reset();
         var ef = await CatchAsync(() => repo.ListAsync(spec));
@@ -397,13 +387,13 @@ async Task VerifyExpandedProjectionMatrixAsync()
             var custom = new CustomProjectedSpec(distinct, [], steps.Select(t => OrderExpressionInfo<string>.Create(n => n, t)).ToArray());
             await VerifyProjectionSpecAsync($"matrix-custom-{first}-{tail}-distinct={distinct}", custom, nameof(CustomProjectedSpec));
 
-            var reimpl = new ReimplResultOrderSpec(steps);
-            if (distinct) reimpl.Query.Select(r => r.Name).Distinct();
-            await VerifyProjectionSpecAsync($"matrix-reimpl-{first}-{tail}-distinct={distinct}", reimpl, nameof(ReimplResultOrderSpec));
+            var builtIn = new ResultOrderSpec(steps);
+            if (distinct) builtIn.Query.Select(r => r.Name).Distinct();
+            await VerifyProjectionSpecAsync($"matrix-builtIn-{first}-{tail}-distinct={distinct}", builtIn, nameof(ResultOrderSpec));
 
-            var grouped = new GroupedReimplResultOrderSpec(withGroupOrder: false, steps);
+            var grouped = new GroupedResultOrderSpec(withGroupOrder: false, steps);
             if (distinct) new PublicGroupResultBuilder(grouped).Distinct();
-            await VerifyProjectionSpecAsync($"matrix-grouped-{first}-{tail}-distinct={distinct}", grouped, nameof(GroupedReimplResultOrderSpec));
+            await VerifyProjectionSpecAsync($"matrix-grouped-{first}-{tail}-distinct={distinct}", grouped, nameof(GroupedResultOrderSpec));
         }
     }
 }
@@ -524,39 +514,43 @@ public sealed class PlainGroupedSpec : Specification<Row, string>
     public PlainGroupedSpec() => Query.GroupBy(r => r.Group).Select(g => g.Key);
 }
 
-public sealed class ReimplResultOrderSpec : Specification<Row, string>, ISpecification<Row, string>
+public sealed class ResultOrderSpec : Specification<Row, string>
 {
-    private readonly OrderTypeEnum[] _steps;
-
-    public ReimplResultOrderSpec(params OrderTypeEnum[] steps)
+    public ResultOrderSpec(params OrderTypeEnum[] steps)
     {
-        _steps = steps;
         Query.Select(r => r.Name);
+        new PublicResultBuilder(this).Apply(steps);
     }
-
-    IEnumerable<OrderExpressionInfo<string>> ISpecification<Row, string>.ResultOrderExpressions
-        => _steps.Select(s => OrderExpressionInfo<string>.Create(n => n, s));
 }
 
-public sealed class GroupedReimplResultOrderSpec : Specification<Row, string>, ISpecification<Row, string>
+public sealed class GroupedResultOrderSpec : Specification<Row, string>
 {
-    private readonly OrderTypeEnum[] _steps;
-
-    public GroupedReimplResultOrderSpec(bool withGroupOrder, params OrderTypeEnum[] steps)
+    public GroupedResultOrderSpec(bool withGroupOrder, params OrderTypeEnum[] steps)
     {
-        _steps = steps;
-        if (withGroupOrder)
+        var groups = Query.GroupBy(r => r.Group);
+        if (withGroupOrder) groups.OrderBy(g => g.Key);
+        groups.Select(g => g.Key);
+        new PublicResultBuilder(this).Apply(steps);
+    }
+}
+
+public sealed class PublicResultBuilder(Specification<Row, string> specification) : IOrderedProjectedSpecificationBuilder<Row, string>
+{
+    public Specification<Row, string> Specification => specification;
+
+    public void Apply(OrderTypeEnum[] steps)
+    {
+        foreach (var step in steps)
         {
-            Query.GroupBy(r => r.Group).OrderBy(g => g.Key).Select(g => g.Key);
-        }
-        else
-        {
-            Query.GroupBy(r => r.Group).Select(g => g.Key);
+            switch (step)
+            {
+                case OrderTypeEnum.ThenBy: this.ThenBy(n => n); break;
+                case OrderTypeEnum.ThenByDescending: this.ThenByDescending(n => n); break;
+                case OrderTypeEnum.OrderBy: this.OrderBy(n => n); break;
+                case OrderTypeEnum.OrderByDescending: this.OrderByDescending(n => n); break;
+            }
         }
     }
-
-    IEnumerable<OrderExpressionInfo<string>> ISpecification<Row, string>.ResultOrderExpressions
-        => _steps.Select(s => OrderExpressionInfo<string>.Create(n => n, s));
 }
 
 public sealed class CustomProjectedSpec(
@@ -598,11 +592,6 @@ public sealed class CustomProjectedSpec(
     public PagedResult<string> EvaluatePaged(IEnumerable<Row> entities, IPagingFilter filter, PaginationSettings settings) => InMemorySpecificationEvaluator.Default.EvaluatePaged(entities, this, filter, settings);
     PagedResult<Row> ISpecification<Row>.EvaluatePaged(IEnumerable<Row> entities, IPagingFilter filter) => InMemorySpecificationEvaluator.Default.EvaluatePaged(entities, (ISpecification<Row>)this, filter);
     PagedResult<Row> ISpecification<Row>.EvaluatePaged(IEnumerable<Row> entities, IPagingFilter filter, PaginationSettings settings) => InMemorySpecificationEvaluator.Default.EvaluatePaged(entities, (ISpecification<Row>)this, filter, settings);
-}
-
-public sealed class ReimplEntitySpec(OrderTypeEnum step) : Specification<Row>, ISpecification<Row>
-{
-    IEnumerable<OrderExpressionInfo<Row>> ISpecification<Row>.OrderExpressions => [OrderExpressionInfo<Row>.Create(r => r.Name, step)];
 }
 
 public sealed class PublicEntityBuilder(Specification<Row> specification) : IOrderedSpecificationBuilder<Row>

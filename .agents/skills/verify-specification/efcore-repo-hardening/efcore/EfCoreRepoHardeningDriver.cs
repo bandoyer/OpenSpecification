@@ -743,37 +743,37 @@ public sealed class SpyEvaluator : ISpecificationEvaluator
     }
 }
 
-public sealed class OrphanThenIncludeSpec : Specification<Store>, ISpecification<Store>
+public sealed class OrphanThenIncludeSpec : CustomMalformedIncludeSpec
 {
-    IEnumerable<IncludeExpressionInfo<Store>> ISpecification<Store>.IncludeExpressions { get; } =
+    public override IEnumerable<IncludeExpressionInfo<Store>> IncludeExpressions { get; } =
     [
         IncludeExpressionInfo<Store>.ThenInclude((Company c) => c.Country),
     ];
 }
 
-public sealed class OrphanThenIncludeAfterEnumSpec : Specification<Store>, ISpecification<Store>
+public sealed class OrphanThenIncludeAfterEnumSpec : CustomMalformedIncludeSpec
 {
-    IEnumerable<IncludeExpressionInfo<Store>> ISpecification<Store>.IncludeExpressions { get; } =
+    public override IEnumerable<IncludeExpressionInfo<Store>> IncludeExpressions { get; } =
     [
         IncludeExpressionInfo<Store>.ThenIncludeAfterEnumerable((Store s) => s.Company),
     ];
 }
 
-public sealed class MismatchedIncludeSpec : Specification<Store>, ISpecification<Store>
+public sealed class MismatchedIncludeSpec : CustomMalformedIncludeSpec
 {
-    IEnumerable<IncludeExpressionInfo<Store>> ISpecification<Store>.IncludeExpressions { get; } =
+    public override IEnumerable<IncludeExpressionInfo<Store>> IncludeExpressions { get; } =
     [
         IncludeExpressionInfo<Store>.Include(s => s.Company),
         IncludeExpressionInfo<Store>.ThenIncludeAfterEnumerable((Country c) => c.Name),
     ];
 }
 
-public sealed class CustomMalformedIncludeSpec : ISpecification<Store>
+public class CustomMalformedIncludeSpec : ISpecification<Store>
 {
     public Dictionary<string, object> Items { get; } = [];
     public IEnumerable<WhereExpressionInfo<Store>> WhereExpressions => [];
     public IEnumerable<OrderExpressionInfo<Store>> OrderExpressions => [];
-    public IEnumerable<IncludeExpressionInfo<Store>> IncludeExpressions { get; } =
+    public virtual IEnumerable<IncludeExpressionInfo<Store>> IncludeExpressions { get; } =
     [
         IncludeExpressionInfo<Store>.ThenInclude((Company c) => c.Country),
     ];

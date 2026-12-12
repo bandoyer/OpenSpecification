@@ -1,8 +1,8 @@
 // Self-checking EF Core SQL Server + In-Memory verification driver for #218:
 // 1. GroupBy rejects ResultSkip/ResultTake consistently (NotSupportedException naming spec type & advising group Skip/Take, 0 SQL, 0 enumerations) across Evaluate, EvaluatePaged, ListAsync, CountAsync, AnyAsync, PagedListAsync, and ToPagedListAsync.
 // 2. OrderExpressionInfo<T>.Create rejects undefined OrderTypeEnum values with ArgumentOutOfRangeException("orderType") while preserving ArgumentNullException("keySelector") precedence.
-// 3. Custom ISpecification and explicit Specification<T> re-implementations returning null! for collection properties succeed cleanly across Core evaluators/validators/ApplyCriteria and EF Core SQL Server evaluators/queries.
-// 4. WithProjectionOf copies explicit ISpecification<T> / ISpecification<T, TResult> re-implementations consistently (verified on SQL Server and in-memory) and handles explicit Skip => -1 cleanly.
+// 3. Direct custom implementations can supply null collections to core and EF Core evaluators.
+// 4. WithProjectionOf copies named builder collections for both SQL Server and in-memory evaluation.
 // 5. Describe() shows concurrent Select/SelectMany on grouped specs and reports explicit ISpecification<T, TResult>.IsGrouped => true.
 // 6. EnsurePageable validates missing/concurrent Selector/SelectorMany before ValidateNonGroupedProjection and PagedWithSkipOrTake (0 SQL across PagedListAsync, ToPagedListAsync, EvaluatePaged).
 // 7. SearchMemoryEvaluator and SearchValidator validate LIKE patterns eagerly and cache validation on SearchExpressionInfo<T> (empty sequences, null properties, short-circuited OR/AND, custom fallback, plus repeated valid matches).
@@ -67,7 +67,7 @@ try
     await VerifyGroupByResultPagingAsync();
     VerifyOrderTypeEnumValidation();
     await VerifyNullCollectionSafetyAsync();
-    await VerifyWithProjectionOfReimplementationsAsync();
+    await VerifyWithProjectionOfAsync();
     VerifyDescribeGrouped();
     await VerifyEnsurePageableSelectorOrderAsync();
     VerifyLikeEagerValidation();
@@ -127,7 +127,7 @@ async Task VerifyGroupByResultPagingAsync()
     var filter = new PagingFilter { Page = 1, PageSize = 10 };
     var memRows = new List<Customer> { new() { Id = 1, Name = "Alice", City = "Oslo" } };
     var takeZeroSpec = new GroupedWithResultTakeZeroSpec();
-    var skipZeroCustomOrderSpec = new GroupedWithResultSkipZeroCustomOrderSpec();
+    var skipZeroCustomOrderSpec = new GroupedWithResultSkipZeroSpec();
 
     var evalTake = Catch(() => takeZeroSpec.Evaluate(memRows).ToList());
     var evalSkip0 = Catch(() => skipZeroCustomOrderSpec.Evaluate(memRows).ToList());
@@ -146,7 +146,7 @@ async Task VerifyGroupByResultPagingAsync()
 
     Check("groupby-result-paging-inmemory",
         evalTake is NotSupportedException && evalTake.Message.Contains(nameof(GroupedWithResultTakeZeroSpec), StringComparison.Ordinal)
-        && evalSkip0 is NotSupportedException && evalSkip0.Message.Contains(nameof(GroupedWithResultSkipZeroCustomOrderSpec), StringComparison.Ordinal)
+        && evalSkip0 is NotSupportedException && evalSkip0.Message.Contains(nameof(GroupedWithResultSkipZeroSpec), StringComparison.Ordinal)
         && pagedTake is NotSupportedException
         && pagedSkip0 is NotSupportedException
         && singlePass.Enumerations == 0,
@@ -187,11 +187,9 @@ async Task VerifyNullCollectionSafetyAsync()
     var repo = new CustomerRepository(db);
     var filter = new PagingFilter { Page = 1, PageSize = 10 };
     var customNull = new CustomNullCollectionsProjectedSpec();
-    var reimplNull = new ReimplNullCollectionsEntitySpec();
 
     var efCustomList = await repo.ListAsync(customNull);
     var efCustomPaged = await repo.PagedListAsync(customNull, filter);
-    var efReimplList = await repo.ListAsync(reimplNull);
     var efDbSetList = await db.Customers.WithSpecification(customNull).ToListAsync();
 
     var memRows = new List<Customer> { new() { Id = 1, Name = "Alice", City = "Oslo" } };
@@ -210,9 +208,8 @@ async Task VerifyNullCollectionSafetyAsync()
     Check("null-collection-efcore-sql",
         efCustomList.Count == 3
         && efCustomPaged.Items.Count == 3
-        && efReimplList.Count == 3
         && efDbSetList.Count == 3,
-        $"customList={efCustomList.Count}, customPaged={efCustomPaged.Items.Count}, reimplList={efReimplList.Count}, dbSet={efDbSetList.Count}");
+        $"customList={efCustomList.Count}, customPaged={efCustomPaged.Items.Count}, dbSet={efDbSetList.Count}");
 
     Check("null-collection-core",
         whereQ is null && whereM is null && orderQ is null && orderM is null && searchM is null
@@ -223,13 +220,13 @@ async Task VerifyNullCollectionSafetyAsync()
         $"whereQ={whereQ?.GetType().Name ?? "ok"}, orderQ={orderQ?.GetType().Name ?? "ok"}, searchM={searchM?.GetType().Name ?? "ok"}, apply={applyEx?.GetType().Name ?? "ok"}");
 }
 
-async Task VerifyWithProjectionOfReimplementationsAsync()
+async Task VerifyWithProjectionOfAsync()
 {
     await using var db = new HardeningDbContext(options);
     var repo = new CustomerRepository(db);
 
-    var source = new ReimplSourceSpec();
-    var projection = new ReimplProjectionSpec();
+    var source = new NamedSourceSpec();
+    var projection = new NamedProjectionSpec();
     var composed = source.WithProjectionOf(projection);
 
     var efResult = await repo.ListAsync(composed);
@@ -241,23 +238,18 @@ async Task VerifyWithProjectionOfReimplementationsAsync()
     plainProj.Query.Select(c => c.Name);
     var clearSkipComposed = clearSkip.WithProjectionOf(plainProj);
 
-    var nullColSource = new ReimplNullCollectionsEntitySpec();
-    var nullColComposed = nullColSource.WithProjectionOf(plainProj);
-    var nullColEf = await repo.ListAsync(nullColComposed);
-
-    Check("withprojectionof-reimpl-efcore-and-inmemory",
+    Check("withprojectionof-named-efcore-and-inmemory",
         efResult.SequenceEqual(["Cara"])
         && memResult.SequenceEqual(["Cara"])
         && composed.AsNoTracking
-        && composed.QueryTags.SequenceEqual(["reimpl-tag"])
+        && composed.QueryTags.SequenceEqual(["source-tag"])
         && composed.Items.TryGetValue("k", out var v) && Equals(v, 42)
         && composed.IsDistinct
         && composed.ResultSkip == 0
         && composed.ResultTake == 1
         && !clearSkipComposed.Describe().Contains("Skip(-1)", StringComparison.Ordinal)
-        && clearSkipComposed.Skip == -1
-        && nullColEf.Count == 3,
-        $"ef=[{string.Join(",", efResult)}], mem=[{string.Join(",", memResult)}], clearDesc={clearSkipComposed.Describe()}, nullColEf={nullColEf.Count}");
+        && clearSkipComposed.Skip == -1,
+        $"ef=[{string.Join(",", efResult)}], mem=[{string.Join(",", memResult)}], clearDesc={clearSkipComposed.Describe()}");
 }
 
 void VerifyDescribeGrouped()
@@ -526,17 +518,20 @@ public sealed class SinglePassEnumerable<T>(IEnumerable<T> inner) : IEnumerable<
     IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
 }
 
+#pragma warning disable OSPEC008 // Intentional hybrid fixture
 public sealed class GroupedWithResultTakeZeroSpec : Specification<Customer, string>, ISpecification<Customer, string>
+#pragma warning restore OSPEC008
 {
     public GroupedWithResultTakeZeroSpec() => Query.GroupBy(c => c.City).Select(g => g.Key);
     int ISpecification<Customer, string>.ResultTake => 0;
 }
 
-public sealed class GroupedWithResultSkipZeroCustomOrderSpec : Specification<Customer, string>, ISpecification<Customer, string>
+#pragma warning disable OSPEC008 // Intentional hybrid fixture
+public sealed class GroupedWithResultSkipZeroSpec : Specification<Customer, string>, ISpecification<Customer, string>
+#pragma warning restore OSPEC008
 {
-    public GroupedWithResultSkipZeroCustomOrderSpec() => Query.GroupBy(c => c.City).Select(g => g.Key);
+    public GroupedWithResultSkipZeroSpec() => Query.GroupBy(c => c.City).Select(g => g.Key);
     int ISpecification<Customer, string>.ResultSkip => 0;
-    IEnumerable<OrderExpressionInfo<string>> ISpecification<Customer, string>.ResultOrderExpressions => [];
 }
 
 public sealed class CustomNullCollectionsProjectedSpec : ISpecification<Customer, string>
@@ -575,45 +570,32 @@ public sealed class CustomNullCollectionsProjectedSpec : ISpecification<Customer
     PagedResult<Customer> ISpecification<Customer>.EvaluatePaged(IEnumerable<Customer> entities, IPagingFilter filter, PaginationSettings settings) => throw new NotImplementedException();
 }
 
-public sealed class ReimplNullCollectionsEntitySpec : Specification<Customer>, ISpecification<Customer>
+public sealed class NamedSourceSpec : Specification<Customer>
 {
-    IEnumerable<WhereExpressionInfo<Customer>> ISpecification<Customer>.WhereExpressions => null!;
-    IEnumerable<SearchExpressionInfo<Customer>> ISpecification<Customer>.SearchCriterias => null!;
-    IEnumerable<OrderExpressionInfo<Customer>> ISpecification<Customer>.OrderExpressions => null!;
-    IEnumerable<IncludeExpressionInfo<Customer>> ISpecification<Customer>.IncludeExpressions => null!;
-    IEnumerable<string> ISpecification<Customer>.IncludeStrings => null!;
-    IEnumerable<string> ISpecification<Customer>.QueryTags => null!;
-    IEnumerable<string> ISpecification<Customer>.IgnoredQueryFilters => null!;
-    Dictionary<string, object> ISpecification<Customer>.Items => null!;
+    public NamedSourceSpec()
+    {
+        Query.Where(c => c.City == "Oslo").Search(c => c.Name, "%a%").TagWith("source-tag").AsNoTracking();
+        Items["k"] = 42;
+    }
 }
 
-public sealed class ReimplSourceSpec : Specification<Customer>, ISpecification<Customer>
-{
-    private readonly Dictionary<string, object> _items = new() { ["k"] = 42 };
-    IEnumerable<WhereExpressionInfo<Customer>> ISpecification<Customer>.WhereExpressions => [new(c => c.City == "Oslo")];
-    IEnumerable<SearchExpressionInfo<Customer>> ISpecification<Customer>.SearchCriterias => [new(c => c.Name, "%a%")];
-    IEnumerable<string> ISpecification<Customer>.QueryTags => ["reimpl-tag"];
-    bool ISpecification<Customer>.AsNoTracking => true;
-    Dictionary<string, object> ISpecification<Customer>.Items => _items;
-}
-
+#pragma warning disable OSPEC008 // Intentional hybrid fixture
 public sealed class ReimplClearSkipSourceSpec : Specification<Customer>, ISpecification<Customer>
+#pragma warning restore OSPEC008
 {
     public ReimplClearSkipSourceSpec() => Query.Skip(5);
     int ISpecification<Customer>.Skip => -1;
 }
 
-public sealed class ReimplProjectionSpec : Specification<Customer, string>, ISpecification<Customer, string>
+public sealed class NamedProjectionSpec : Specification<Customer, string>
 {
-    Expression<Func<Customer, string>>? ISpecification<Customer, string>.Selector => c => c.Name;
-    bool ISpecification<Customer>.IsDistinct => true;
-    IEnumerable<OrderExpressionInfo<string>> ISpecification<Customer, string>.ResultOrderExpressions => [OrderExpressionInfo<string>.Create(s => s, OrderTypeEnum.OrderByDescending)];
-    int ISpecification<Customer, string>.ResultSkip => 0;
-    int ISpecification<Customer, string>.ResultTake => 1;
+    public NamedProjectionSpec() => Query.Select(c => c.Name).Distinct().OrderByDescending(n => n).Skip(0).Take(1);
 }
 
 #pragma warning disable OSPEC001 // Intentionally omits Select/GroupBy to verify Describe() on explicit IsGrouped => true
+#pragma warning disable OSPEC008 // Intentional hybrid fixture
 public sealed class ExplicitIsGroupedOnlySpec : Specification<Customer, string>, ISpecification<Customer, string>
+#pragma warning restore OSPEC008
 {
     bool ISpecification<Customer, string>.IsGrouped => true;
 }

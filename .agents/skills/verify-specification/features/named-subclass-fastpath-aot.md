@@ -1,18 +1,8 @@
-# Named subclass fast paths and AOT-clean untyped sequence counting
+# Named subclass fast paths and NativeAOT
 
-Since #216, named `Specification<T>` and `Specification<T, TResult>` subclasses use lazy per-property explicit-interface `[ThreadStatic]` sentinel probing cached per derived `Type` in a tri-state bitmask (`Unknown` / `Own` / `Reimplemented`) rather than gating `OneOrMany<T>` fast paths on `IsExactBuiltInType`, eliminating `T[1]` array allocations and `Interlocked.CompareExchange` on first evaluation or `Describe()` (with single-key EF Core `IgnoreQueryFilters(IReadOnlyCollection<string>)` retaining `#168`'s cached `string[1]` parity with exact built-in `Specification<T>` while keeping `IgnoredQueryFilters` unboxed in `Describe()`) while preserving 100% explicit/implicit `ISpecification` re-implementation fidelity and avoiding eager unrequested getter probing. `IgnoreQueryFiltersEvaluator` and `ResultOrderHelper.HasOwnOrdering` use the same cached bitmask, `ProjectionTypeCache<T>` attaches lazily to the per-`Type` cache entry for named subclasses, and `UntypedSequenceCounter.CountTyped<TElement>` reflection (`MakeGenericMethod`, `[DynamicDependency]`, `IL2060`/`IL3050`) is replaced with direct non-reflecting `IReadOnlyCollection` / `ICollection` / checked LINQ `Count()` counting.
+Named and inline specifications use the same built-in collection storage. The driver compares their SQL, rows, navigation loading, descriptions, named query filters and single-clause allocation behavior. It verifies that a direct custom implementation with an invalid filter key fails before SQL. It also checks projection guards, cross-entity distinct queries and description of an additional projection contract.
 
-## Sub-features
-
-- `named-entity-*`, `named-projection-*`, `named-ignore-query-filters-parity`: Named `Specification<T>` and `Specification<T, TResult>` subclasses match exact built-in `Specification.For` SQL, hydration, `Describe()`, `HasItems == false`, and `IgnoreQueryFiltersEvaluator` results on SQL Server while showing `0 B` first-vs-second-call allocation deltas on `Describe()` and matching exact `Specification<T>` first-vs-second-call deltas on `SpecificationEvaluator.Default.GetQuery` (no `OneOrMany<T>.GetValues` `T[1]` materialization).
-- `lazy-probe-*`: Unrequested getters (throwing `OrderExpressions`, `IncludeExpressions`, `IncludeStrings`) are never invoked during `CriteriaOnly` (`CountAsync`/`AnyAsync`).
-- `partial-reimpl-*`, `implicit-new-reimpl-*`, `conditional-base-delegation-*`, `clear-empty-and-null-*`, `throwing-first-probe-*`, `single-pass-reimpl-*`, `invalid-whitespace-ignored-query-filters-*`, `reimpl-items-*`: Explicit and implicit (`: ISpecification<T> + new`) re-implementations, conditional `base.*` delegation, `[]`/`null!`, throwing first-probe `[ThreadStatic]` recovery and `Unknown` bitmask preservation, single-pass ordering ownership, whitespace filter validation (`ArgumentException("specification")`, 0 SQL), and explicit `Items` re-implementations are honored.
-- `guards-*`, `distinct-evaluator-*`, `hybrid-describe-parity`, `concurrent-first-use-probing`: Hybrid, cross-entity, and double-projection `PostProcessingGuard`/`BulkSpecificationGuard` (`NotSupportedException`, 0 SQL), `DistinctEvaluator`, `Describe()`, and 16-thread synchronized first-use probing behave consistently.
-- `aot-publish` & `benchmark`: `tests/aot-publish.sh` publishes and executes NativeAOT and trimmed JIT consumers on `net10.0` and `net11.0` with 0 `OpenSpecification*` `IL*` warnings, and `verify benchmark` compares merge base vs. `HEAD` with `[MemoryDiagnoser]`.
-
-## How to get to it (user POV)
-
-- Define named `Specification<T>` or `Specification<T, TResult>` subclasses and evaluate them through EF Core repositories, `DbSet.WithSpecification`, `InMemorySpecificationEvaluator`, `InMemoryRepository<T>`, `IgnoreQueryFiltersEvaluator`, `DistinctEvaluator`, `Query.ApplyCriteria`, or `Describe()`, including under NativeAOT (`PublishAot=true`) and trimmed JIT (`PublishTrimmed=true`).
+The deliberate projection fixtures suppress OSPEC008 on their declarations. Calls exercising runtime error paths suppress the corresponding warning at the call. Unexpected warnings still fail the packaged consumer check.
 
 ## Driving it with verify
 

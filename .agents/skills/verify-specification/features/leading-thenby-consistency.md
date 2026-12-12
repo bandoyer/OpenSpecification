@@ -1,20 +1,20 @@
 # Leading ThenBy consistency
 
-Since #172 (v11 breaking behavior change), `ResultOrderHelper.Apply`, `GroupingStagePlan.Apply`, and `OrderEvaluator` throw the same actionable `ArgumentException` (`ParamName == "specification"`, naming the specification type, offending ordering clause, and asking for a leading `OrderBy` or `OrderByDescending` step) whenever an order sequence starts with `ThenBy` or `ThenByDescending` — across single-step and multi-step paths, EF Core (`IQueryable`, 0 SQL) and in-memory (`IEnumerable`, `Evaluate` and `EvaluatePaged`), and custom `ISpecification` implementations as well as explicit `ISpecification` re-implementations on `Specification<T>` / `Specification<T, TResult>` subclasses. `ResultOrderHelper.HasOrdering` and `GroupingStagePlan.HasOrdering` no longer mask `ThenBy`-only ordering sequences.
+A leading `ThenBy` or `ThenByDescending` must produce the same actionable `ArgumentException` on both LINQ targets. Check single and multi-step orders, direct Custom Specifications and public ordered builders. Ordering conflicts still take precedence.
 
 ## Sub-features
 
 - `custom-result-order-leading-thenby`: Custom `ISpecification<T, TResult>` with single `ThenBy`, single `ThenByDescending`, multi `[ThenBy, OrderBy]`, multi `[ThenBy, ThenByDescending]`, or `Distinct` + single `ThenBy` (plus the expanded `ThenBy`/`ThenByDescending` × `single`/`with-primary`/`then-only` × `distinct` matrix) throws `ArgumentException` (`ParamName == "specification"`, naming spec type and `ResultOrderExpressions`) with 0 SQL across `RepositoryBase<T>.ListAsync`/`PagedListAsync`, `DbSetExtensions.ToListAsync`, `SpecificationEvaluator.Default.GetQuery`, `InMemorySpecificationEvaluator.Evaluate`/`EvaluatePaged`, and `InMemoryRepository<T>.ListAsync`.
-- `reimpl-result-order-leading-thenby`: Explicit `ISpecification<T, TResult>.ResultOrderExpressions` re-implementations on `Specification<T, TResult>` subclasses (non-grouped and grouped, across the same single/multi/distinct matrix) throw the same `ArgumentException` with 0 SQL.
+- The public ordered projection builder supplies invalid leading steps after both ordinary and grouped projections.
 - `has-ordering-conflicts-not-masked`: `ThenBy`-only `ResultOrderExpressions` combined with entity `OrderBy`, entity `Skip`, entity `Take`, or group `OrderBy` throws `NotSupportedException` with 0 SQL across EF Core and in-memory `ListAsync`/`CountAsync`/`AnyAsync`/`GetQuery`/`Evaluate`.
-- `order-evaluator-single-step`: `OrderEvaluator` single-step own-storage (built via public `IOrderedSpecificationBuilder<T>`) and explicit `ISpecification<T>.OrderExpressions` re-implementation `ThenBy`/`ThenByDescending` throws `ArgumentException` (`ParamName == "specification"`, naming spec type and `OrderExpressions`) with 0 SQL across `ListAsync`, `GetQuery`, and `Evaluate`.
+- The public ordered entity builder supplies an invalid single leading step. Both evaluators reject it before enumeration or SQL.
 - `group-stage-plan-leading-thenby`: `GroupingStagePlan.Apply` single-step and multi-step (`single`, `with-primary`, `then-only`) leading `ThenBy`/`ThenByDescending` (built via public `IOrderedGroupedSpecificationBuilder<T, TKey, TResult>`) throws `ArgumentException` (`ParamName == "specification"`, naming spec type and `group ordering`) with 0 SQL across `ListAsync`, `GetQuery`, `Evaluate`, and `EvaluatePaged`.
 - `group-hasordering-not-masked`: `GroupingStagePlan.HasOrdering` does not mask `ThenBy`/`ThenByDescending`-only group steps combined with `Distinct()` or post-select `OrderBy(...)` (built via public `IGroupedResultSpecificationBuilder<T, TResult>`), throwing `NotSupportedException` with 0 SQL across EF Core and in-memory `ListAsync`/`CountAsync`/`AnyAsync`/`GetQuery`/`Evaluate`.
 - `valid-ordering-matrix-and-control`: Valid entity, post-projection, and grouped `OrderBy`/`OrderByDescending` + `ThenBy`/`ThenByDescending` combinations match identically across SQL Server and in-memory evaluation.
 
 ## How to get to it (user POV)
 
-- Pass a custom `ISpecification<T, TResult>`, an explicitly re-implemented `Specification<T>` / `Specification<T, TResult>`, or a specification populated through public ordered builder interfaces (`IOrderedSpecificationBuilder<T>`, `IOrderedGroupedSpecificationBuilder<T, TKey, TResult>`) whose ordering starts with `ThenBy`/`ThenByDescending` to EF Core repositories, `DbSet` extensions, `SpecificationEvaluator`, `OrderEvaluator`, `InMemorySpecificationEvaluator`, or `InMemoryRepository<T>`.
+- Pass a direct Custom Specification or populate the specification through a public ordered builder interface.
 
 ## Driving it with verify
 

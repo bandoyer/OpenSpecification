@@ -1,13 +1,13 @@
 # Core guards and evaluator hardening (#218)
 
-Since #218, `OpenSpecification` and `OpenSpecification.EntityFrameworkCore` harden ten non-breaking edge cases across `net10.0` and `net11.0`: `GroupBy` rejects post-projection `ResultSkip`/`ResultTake` consistently with `NotSupportedException` (0 SQL, 0 enumerations) across evaluation and paging; `OrderExpressionInfo<T>.Create` rejects undefined `OrderTypeEnum` values with `ArgumentOutOfRangeException`; custom `ISpecification` implementations and explicit re-implementations returning `null` for collection properties succeed safely across Core evaluators/validators/`ApplyCriteria` and EF Core SQL Server evaluators; `WithProjectionOf` copies explicit `ISpecification` re-implementations consistently from both `source` and `projectionSpec`; `Describe()` shows concurrent `Select`/`SelectMany` on grouped specs and reports explicit `ISpecification<T, TResult>.IsGrouped => true`; `EnsurePageable` validates missing or concurrent `Selector`/`SelectorMany` before `ValidateNonGroupedProjection` and `PagedWithSkipOrTake`; `SearchMemoryEvaluator` and `SearchValidator` validate LIKE patterns eagerly and cache validation on `SearchExpressionInfo<T>`; `ApplyCriteria` overflow reports `initialMaxGroup` and formatted generic type names; Core public validators, evaluators, `PagedResult<T>`, and all four `PostProcessingAction` overloads throw `ArgumentNullException` with accurate parameter names; and `Specification<T>.TryGetItem` upholds `[NotNullWhen(true)]` when a stored entry is `null!`.
+Run the checks below on both supported frameworks and both LINQ targets.
 
 ## Sub-features
 
 - `groupby-result-paging-inmemory` and `groupby-result-paging-efcore-zero-sql`: grouped specs with `ResultSkip >= 0` or `ResultTake >= 0` (including `ResultSkip == 0` with custom `ResultOrderExpressions` and `ResultTake == 0`) throw `NotSupportedException` naming the specification type with 0 SQL and 0 enumerations across `Evaluate`, `EvaluatePaged`, `ListAsync`, `CountAsync`, `AnyAsync`, `PagedListAsync`, and `ToPagedListAsync`.
 - `order-enum-validation`: `OrderExpressionInfo<T>.Create` throws `ArgumentOutOfRangeException("orderType")` for undefined enum values (`0`, `5`, `-1`) while preserving `ArgumentNullException("keySelector")` precedence.
-- `null-collection-efcore-sql` and `null-collection-core`: custom `ISpecification<T, TResult>` and explicit `Specification<T>` re-implementations returning `null!` for collection properties execute cleanly on SQL Server (`RepositoryBase<T>.ListAsync`, `PagedListAsync`, `DbSet.WithSpecification`) and across Core evaluators, validators, `ResultOrderHelper`, and `ApplyCriteria`.
-- `withprojectionof-reimpl-efcore-and-inmemory`: `WithProjectionOf` honors explicit `ISpecification<T>` and `ISpecification<T, TResult>` re-implementations on SQL Server and in memory, handles explicit `Skip => -1` overrides without emitting `Skip(-1)` in `Describe()`, and tolerates `null!` collection re-implementations.
+- `null-collection-efcore-sql` and `null-collection-core` verify that a direct Custom Specification can return null collections without breaking queries, validators or `ApplyCriteria`.
+- `withprojectionof-named-efcore-and-inmemory` checks source filters, tracking, tags, items, result ordering, distinct and paging through composition. A legacy scalar override clearing Skip must not emit `Skip(-1)`.
 - `describe-grouped`: `Describe()` reports concurrent `Select`/`SelectMany` alongside `GroupBy(...)` and emits `GroupBy` when `ISpecification<T, TResult>.IsGrouped => true` without a `GroupByPlan`.
 - `ensurepageable-selector-order`: missing or concurrent `Selector`/`SelectorMany` alongside `Skip`/`Take`/`Distinct` throws `SelectorNotFoundException`/`ConcurrentSelectorsException` with 0 SQL across `PagedListAsync`, `ToPagedListAsync`, and `EvaluatePaged`.
 - `like-eager-validation`: invalid LIKE patterns (`"[abc"`, `"[]"`) throw `InvalidSearchPatternException` upfront on empty sequences, `null` property values, short-circuited OR/AND clauses, and custom `ISpecification<T>` fallbacks in both `SearchMemoryEvaluator` and `SearchValidator`, while valid patterns reuse cached validation.
@@ -16,7 +16,7 @@ Since #218, `OpenSpecification` and `OpenSpecification.EntityFrameworkCore` hard
 
 ## How to get to it (user POV)
 
-- Build, compose (`WithProjectionOf`, `ApplyCriteria`), describe (`Describe()`), validate (`IsSatisfiedBy`, `SpecificationValidator`), and evaluate (`Evaluate`, `EvaluatePaged`, `RepositoryBase<T>`, `DbSetExtensions`) specifications on `net10.0` and `net11.0`, including custom or explicitly re-implemented `ISpecification` types.
+- Build, compose, describe, validate and evaluate named and direct custom specifications on both target frameworks.
 
 ## Driving it with verify
 
