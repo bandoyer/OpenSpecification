@@ -412,6 +412,26 @@ public class Repository_GroupByTests(TestFactory factory) : IntegrationTest(fact
     }
 
     [Fact]
+    public async Task Having_AppliesBothCountBounds()
+    {
+        var companyIds = await SeedStoresForHavingAndOrderingAsync();
+        var repo = new Repository<Store>(DbContext);
+
+        // Only Alpha's Austin group has two stores. The other groups have one or three.
+        var spec = new Specification<Store, StoreAggregate>();
+        spec.Query
+            .GroupBy(s => new { s.CompanyId, s.City })
+            .Having(g => g.Count() >= 2)
+            .Having(g => g.Count() <= 2)
+            .Select(g => new StoreAggregate { CompanyId = g.Key.CompanyId, City = g.Key.City, Count = g.Count() });
+
+        var results = await repo.ListAsync(spec);
+
+        results.Should().ContainSingle().Which.Should().BeEquivalentTo(
+            new StoreAggregate { CompanyId = companyIds.Alpha, City = "Austin", Count = 2 });
+    }
+
+    [Fact]
     public async Task DuplicatePrimaryGroupOrderChain_ThrowsAtEvaluationTime_AndWithProjectionOfClonesHavingAndOrder()
     {
         await SeedCountriesAsync();

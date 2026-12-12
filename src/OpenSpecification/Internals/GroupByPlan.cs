@@ -22,80 +22,13 @@ internal interface IGroupByPlan<T, TResult>
     IGroupByPlan<T, TResult> Clone();
 }
 
-internal sealed class GroupHavingPredicate<TKey, T>
-{
-    private Func<IGrouping<TKey, T>, bool>? _compiledPredicate;
-
-    public Expression<Func<IGrouping<TKey, T>, bool>> Predicate { get; }
-
-    public Func<IGrouping<TKey, T>, bool> CompiledPredicate => _compiledPredicate ??= Predicate.Compile();
-
-    public GroupHavingPredicate(Expression<Func<IGrouping<TKey, T>, bool>> predicate)
-    {
-        Predicate = predicate ?? throw new ArgumentNullException(nameof(predicate));
-    }
-}
-
-internal abstract class GroupOrderStep<T, TKey>
-{
-    public OrderTypeEnum OrderType { get; }
-
-    public bool IsPrimary => OrderType is OrderTypeEnum.OrderBy or OrderTypeEnum.OrderByDescending;
-    public bool IsSecondary => OrderType is OrderTypeEnum.ThenBy or OrderTypeEnum.ThenByDescending;
-
-    protected GroupOrderStep(OrderTypeEnum orderType)
-    {
-        OrderType = orderType;
-    }
-
-    public abstract IOrderedQueryable<IGrouping<TKey, T>> ApplyPrimary(IQueryable<IGrouping<TKey, T>> source);
-    public abstract IOrderedQueryable<IGrouping<TKey, T>> ApplyThen(IOrderedQueryable<IGrouping<TKey, T>> source);
-    public abstract IOrderedEnumerable<IGrouping<TKey, T>> ApplyPrimary(IEnumerable<IGrouping<TKey, T>> source);
-    public abstract IOrderedEnumerable<IGrouping<TKey, T>> ApplyThen(IOrderedEnumerable<IGrouping<TKey, T>> source);
-}
-
-internal sealed class GroupOrderStep<T, TKey, TOrderKey> : GroupOrderStep<T, TKey>
-{
-    private Func<IGrouping<TKey, T>, TOrderKey>? _compiledKeySelector;
-
-    public Expression<Func<IGrouping<TKey, T>, TOrderKey>> KeySelector { get; }
-
-    private Func<IGrouping<TKey, T>, TOrderKey> CompiledKeySelector => _compiledKeySelector ??= KeySelector.Compile();
-
-    public GroupOrderStep(Expression<Func<IGrouping<TKey, T>, TOrderKey>> keySelector, OrderTypeEnum orderType)
-        : base(orderType)
-    {
-        KeySelector = keySelector ?? throw new ArgumentNullException(nameof(keySelector));
-    }
-
-    public override IOrderedQueryable<IGrouping<TKey, T>> ApplyPrimary(IQueryable<IGrouping<TKey, T>> source)
-        => OrderType == OrderTypeEnum.OrderByDescending
-            ? source.OrderByDescending(KeySelector)
-            : source.OrderBy(KeySelector);
-
-    public override IOrderedQueryable<IGrouping<TKey, T>> ApplyThen(IOrderedQueryable<IGrouping<TKey, T>> source)
-        => OrderType == OrderTypeEnum.ThenByDescending
-            ? source.ThenByDescending(KeySelector)
-            : source.ThenBy(KeySelector);
-
-    public override IOrderedEnumerable<IGrouping<TKey, T>> ApplyPrimary(IEnumerable<IGrouping<TKey, T>> source)
-        => OrderType == OrderTypeEnum.OrderByDescending
-            ? source.OrderByDescending(CompiledKeySelector)
-            : source.OrderBy(CompiledKeySelector);
-
-    public override IOrderedEnumerable<IGrouping<TKey, T>> ApplyThen(IOrderedEnumerable<IGrouping<TKey, T>> source)
-        => OrderType == OrderTypeEnum.ThenByDescending
-            ? source.ThenByDescending(CompiledKeySelector)
-            : source.ThenBy(CompiledKeySelector);
-}
-
 internal sealed class GroupingStagePlan<T, TKey, TResult> : IGroupByPlan<T, TResult>
 {
     private Func<T, TKey>? _compiledKeySelector;
     private Func<IGrouping<TKey, T>, TResult>? _compiledResultSelector;
     private Expression<Func<IGrouping<TKey, T>, TResult>>? _resultSelector;
-    private OneOrMany<GroupHavingPredicate<TKey, T>> _havingPredicates = new();
-    private OneOrMany<GroupOrderStep<T, TKey>> _orderSteps = new();
+    private OneOrMany<WhereExpressionInfo<IGrouping<TKey, T>>> _havingPredicates = new();
+    private OneOrMany<OrderExpressionInfo<IGrouping<TKey, T>>> _orderSteps = new();
 
     public Expression<Func<T, TKey>> KeySelector { get; }
 
@@ -127,8 +60,8 @@ internal sealed class GroupingStagePlan<T, TKey, TResult> : IGroupByPlan<T, TRes
         Func<T, TKey>? compiledKeySelector,
         Expression<Func<IGrouping<TKey, T>, TResult>>? resultSelector,
         Func<IGrouping<TKey, T>, TResult>? compiledResultSelector,
-        OneOrMany<GroupHavingPredicate<TKey, T>> havingPredicates,
-        OneOrMany<GroupOrderStep<T, TKey>> orderSteps,
+        OneOrMany<WhereExpressionInfo<IGrouping<TKey, T>>> havingPredicates,
+        OneOrMany<OrderExpressionInfo<IGrouping<TKey, T>>> orderSteps,
         int skip,
         int take)
     {
@@ -171,10 +104,10 @@ internal sealed class GroupingStagePlan<T, TKey, TResult> : IGroupByPlan<T, TRes
     }
 
     public void AddHaving(Expression<Func<IGrouping<TKey, T>, bool>> predicate)
-        => _havingPredicates.Add(new GroupHavingPredicate<TKey, T>(predicate));
+        => _havingPredicates.Add(new WhereExpressionInfo<IGrouping<TKey, T>>(predicate));
 
     public void AddOrderStep<TOrderKey>(Expression<Func<IGrouping<TKey, T>, TOrderKey>> keySelector, OrderTypeEnum orderType)
-        => _orderSteps.Add(new GroupOrderStep<T, TKey, TOrderKey>(keySelector, orderType));
+        => _orderSteps.Add(OrderExpressionInfo<IGrouping<TKey, T>>.Create(keySelector, orderType));
 
     private IQueryable<IGrouping<TKey, T>> ApplyGroupAndHaving(IQueryable<T> criteriaSource)
     {
@@ -182,13 +115,13 @@ internal sealed class GroupingStagePlan<T, TKey, TResult> : IGroupByPlan<T, TRes
 
         if (_havingPredicates.SingleOrDefault is { } singleHaving)
         {
-            grouped = grouped.Where(singleHaving.Predicate);
+            grouped = grouped.Where(singleHaving.Filter);
         }
         else if (!_havingPredicates.IsEmpty)
         {
             foreach (var having in _havingPredicates.List)
             {
-                grouped = grouped.Where(having.Predicate);
+                grouped = grouped.Where(having.Filter);
             }
         }
 
@@ -268,13 +201,13 @@ internal sealed class GroupingStagePlan<T, TKey, TResult> : IGroupByPlan<T, TRes
 
         if (_havingPredicates.SingleOrDefault is { } singleHaving)
         {
-            grouped = grouped.Where(singleHaving.CompiledPredicate);
+            grouped = grouped.Where(singleHaving.FilterFunc);
         }
         else if (!_havingPredicates.IsEmpty)
         {
             foreach (var having in _havingPredicates.List)
             {
-                grouped = grouped.Where(having.CompiledPredicate);
+                grouped = grouped.Where(having.FilterFunc);
             }
         }
 
