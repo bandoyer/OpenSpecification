@@ -232,8 +232,10 @@ async Task VerifyGuardsParityAsync()
 
     await AssertThrowsZeroSqlAsync("guard-inmem-count-hybrid-post", () => memRepo.CountAsync((ISpecification<Customer>)hybridProjPost), nameof(HybridProjectionPostSpec), false);
     await AssertThrowsZeroSqlAsync("guard-inmem-any-custom-post", () => memRepo.AnyAsync((ISpecification<Customer>)customProjPost), nameof(CustomProjectionPostSpec), false);
+#pragma warning disable OSPEC004 // Verify the runtime rejects post-processing before reading any rows.
     await AssertThrowsZeroSqlAsync("guard-inmem-first-upcast-proj-post", () => memRepo.FirstOrDefaultAsync((ISpecification<Customer>)namedProjPost), nameof(NamedProjectionPostSpec), false);
     await AssertThrowsZeroSqlAsync("guard-inmem-count-reimpl-proj-post", () => memRepo.CountAsync((ISpecification<Customer>)reimplProjPost), nameof(ReimplementedProjectionPostSpec), false);
+#pragma warning restore OSPEC004
 #pragma warning disable OSPEC007 // Exercise the runtime bulk guards with upcast projections.
     await AssertThrowsZeroSqlAsync("guard-inmem-bulk-delete-hybrid-nopost", () => memRepo.DeleteRangeAsync((ISpecification<Customer>)hybridProjNoPost), nameof(HybridProjectionPostSpec), false);
     await AssertThrowsZeroSqlAsync("guard-inmem-bulk-execdelete-named-proj", () => memRepo.ExecuteDeleteAsync((ISpecification<Customer>)namedProjOk), nameof(NamedProjectionSpec), false);
@@ -244,9 +246,11 @@ async Task VerifyGuardsParityAsync()
     await using (var db = new AuditDbContext(options))
     {
         var repo = new CustomerRepository(db);
+#pragma warning disable OSPEC004 // Verify the runtime rejects post-processing before sending SQL.
         await AssertThrowsZeroSqlAsync("guard-ef-first-named-entity-post", () => repo.FirstOrDefaultAsync(namedEntityPost), nameof(NamedEntityPostSpec), true);
         await AssertThrowsZeroSqlAsync("guard-ef-count-upcast-proj-post", () => repo.CountAsync((ISpecification<Customer>)namedProjPost), nameof(NamedProjectionPostSpec), true);
         await AssertThrowsZeroSqlAsync("guard-ef-count-reimpl-proj-post", () => repo.CountAsync((ISpecification<Customer>)reimplProjPost), nameof(ReimplementedProjectionPostSpec), true);
+#pragma warning restore OSPEC004
         await AssertThrowsZeroSqlAsync("guard-ef-any-custom-post", () => repo.AnyAsync((ISpecification<Customer>)customProjPost), nameof(CustomProjectionPostSpec), true);
         await AssertThrowsZeroSqlAsync("guard-ef-any-hybrid-post", () => repo.AnyAsync((ISpecification<Customer>)hybridProjPost), nameof(HybridProjectionPostSpec), true);
 #pragma warning disable OSPEC007 // Exercise the runtime bulk guards with upcast projections.
