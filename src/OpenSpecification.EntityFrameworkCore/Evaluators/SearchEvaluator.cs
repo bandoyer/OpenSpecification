@@ -21,8 +21,9 @@ public class SearchEvaluator : IEvaluator
     /// <inheritdoc/>
     public IQueryable<T> GetQuery<T>(IQueryable<T> query, ISpecification<T> specification) where T : class
     {
-        if (Specification<T>.TryGetOwnSearchExpressions(specification, out var ownSearch, out var fallbackSearch))
+        if (specification is Specification<T> builtIn)
         {
+            var ownSearch = builtIn.OneOrManySearchExpressions;
             if (ownSearch.IsEmpty) return query;
 
             if (ownSearch.SingleOrDefault is { } searchExpression)
@@ -35,6 +36,7 @@ public class SearchEvaluator : IEvaluator
             return ApplyLike(query, span);
         }
 
+        var fallbackSearch = specification.SearchCriterias;
         if (fallbackSearch is null) return query;
 
         // Fallback for custom ISpecification<T> implementations.

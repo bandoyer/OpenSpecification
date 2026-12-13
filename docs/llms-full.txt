@@ -16,7 +16,7 @@ Source: https://github.com/bandoyer/OpenSpecification/blob/main/skills/openspeci
 
 OpenSpecification continues Ardalis.Specification under the MIT license. Most specification code an agent has seen was written for Ardalis.Specification 6 to 9, and much of it no longer compiles or no longer behaves the same here. Trust this file, the package's XML docs, and the build's OSPEC warnings over remembered Ardalis APIs.
 
-- Packages: `OpenSpecification` (core, in-memory evaluation, testing, analyzers; trim- and NativeAOT-compatible via `IsTrimmable`/`IsAotCompatible`) and `OpenSpecification.EntityFrameworkCore` (EF Core repositories and `DbSet` extensions; trim-compatible via `IsTrimmable`). Both target `net10.0` (EF Core 10) and `net11.0` (EF Core 11) only. EF6, `netstandard2.0`, `net8.0` and `net9.0` stay on the 10.x line.
+- Packages: `OpenSpecification` (core, in-memory evaluation, testing, analyzers; trim- and NativeAOT-compatible via `IsTrimmable`/`IsAotCompatible`) and `OpenSpecification.EntityFrameworkCore` (EF Core repositories and `DbSet` extensions; trim-compatible via `IsTrimmable`). Both target `net10.0` (EF Core 10) and `net11.0` (EF Core 11) only. Use matching package versions. EF6, `netstandard2.0`, `net8.0` and `net9.0` stay on the 10.x line.
 - Namespaces: `OpenSpecification` (specifications, builder, repository interfaces, `IUnitOfWork`), `OpenSpecification.EntityFrameworkCore` (`RepositoryBase<T>`, `ContextFactoryRepositoryBase<TEntity, TContext>`, `DbSetExtensions`), `OpenSpecification.Paging` (`PagingFilter`, `PagedResult<T>`, `PaginationSettings`), `OpenSpecification.Testing` (`InMemoryRepository<T>`).
 - Custom evaluators: read custom metadata through `Specification<T>.HasItems` / `TryGetItem` (falling back to `ISpecification<T>.Items` for custom implementations) so specifications without custom items don't allocate a dictionary. `IncludeEvaluator.Instance` is a read-only property.
 
@@ -240,7 +240,7 @@ A .NET library for building query specifications: reusable, testable query objec
 - `OpenSpecification`: specifications, the `Query` builder, repository interfaces, in-memory evaluation, `InMemoryRepository<T>` for tests, and build-time analyzers (OSPEC001 to OSPEC008). Trim- and NativeAOT-compatible (`IsTrimmable`, `IsAotCompatible`).
 - `OpenSpecification.EntityFrameworkCore`: `RepositoryBase<T>`, `ContextFactoryRepositoryBase<TEntity, TContext>` and `DbSet` extensions. Trim-compatible (`IsTrimmable`).
 - Targets `net10.0` (EF Core 10) and `net11.0` (EF Core 11). EF6 and older frameworks stay on 10.x.
-- Install with `dotnet add package OpenSpecification.EntityFrameworkCore` (it brings `OpenSpecification`). Namespaces: `OpenSpecification`, `OpenSpecification.EntityFrameworkCore`, `OpenSpecification.Paging`, `OpenSpecification.Testing`.
+- Install with `dotnet add package OpenSpecification.EntityFrameworkCore` (it brings `OpenSpecification`). If you reference both packages, keep their versions identical. Namespaces: `OpenSpecification`, `OpenSpecification.EntityFrameworkCore`, `OpenSpecification.Paging`, `OpenSpecification.Testing`.
 
 Docs: [bandoyer.github.io/OpenSpecification](https://bandoyer.github.io/OpenSpecification/) · Agent link map: [llms.txt](https://bandoyer.github.io/OpenSpecification/llms.txt) · Agent skill: [skills/openspecification/SKILL.md](https://github.com/bandoyer/OpenSpecification/blob/main/skills/openspecification/SKILL.md) · Changes and migrations: [CHANGELOG.md](https://github.com/bandoyer/OpenSpecification/blob/main/CHANGELOG.md)
 
@@ -344,11 +344,12 @@ Source: https://bandoyer.github.io/OpenSpecification/getting-started/quick-start
 
 # OpenSpecification Quick Start Guide
 
-1. Install NuGet package(s) (`net10.0` or `net11.0`):
+1. Choose a package for `net10.0` or `net11.0`.
 
-   a. Always required: [OpenSpecification](https://www.nuget.org/packages/OpenSpecification/)
+   - For EF Core 10 or 11, install [OpenSpecification.EntityFrameworkCore](https://www.nuget.org/packages/OpenSpecification.EntityFrameworkCore/). It brings in the matching version of [OpenSpecification](https://www.nuget.org/packages/OpenSpecification/).
+   - For in-memory use, install [OpenSpecification](https://www.nuget.org/packages/OpenSpecification/) alone.
 
-   b. For EF Core (10 or 11), also install [OpenSpecification.EntityFrameworkCore](https://www.nuget.org/packages/OpenSpecification.EntityFrameworkCore/)
+   If you reference both packages directly, upgrade them together to the same version.
 
    > **Entity Framework 6 and older target frameworks:** `OpenSpecification.EntityFramework6`, `netstandard2.0`, `net8.0`, and `net9.0` are frozen on the `10.x` line (`10.3.0`). EF6 consumers should stay on [OpenSpecification.EntityFramework6](https://www.nuget.org/packages/OpenSpecification.EntityFramework6/) `10.x`.
    

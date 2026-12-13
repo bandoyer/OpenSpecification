@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs the local verification suite (Release build across all target frameworks, net10.0 and net11.0 tests plus
-# net10.0 EF Core floor tests under the shared spec-sql lock, package-contents and v12.* internals-compat checks,
+# net10.0 EF Core floor tests under the shared spec-sql lock, package-contents check,
 # llms-full drift and regression checks, and skill helper tests). Pass
 # --filter <expr> [--framework <tfm>] [target ...] to run filtered tests on uncommitted work without re-typing the
 # connection string or lock command.
@@ -105,9 +105,6 @@ trap - EXIT
 
 echo "=== tests/package-contents.sh"
 "$root/tests/package-contents.sh"
-
-echo "=== tests/internals-compat.sh"
-"$root/tests/internals-compat.sh"
 
 echo "=== tests/spec-sql-lock.sh"
 "$root/tests/spec-sql-lock.sh"

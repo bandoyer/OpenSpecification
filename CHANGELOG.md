@@ -6,6 +6,7 @@ The notes for versions up to 9.3.1 are in [ardalis/Specification's GitHub Releas
 
 ### Breaking changes
 
+- Upgrade `OpenSpecification.EntityFrameworkCore` and `OpenSpecification` together. The provider now requires the same version of Core. Provider 12.0.0 allows newer Core versions at restore time, but mixing them can cause missing-member errors at runtime.
 - Built-in specifications now use builder state for every clause and `Items`, including on named subclasses. A subclass that reimplements an interface property can select, update or delete different rows. Before upgrading, [migrate hybrid specifications](docs/usage/analyzers.md#ospec008) and verify the effective filters, paging and projections. Direct interface implementations still supply their own state.
 - Use `Specification<T, TResult>` for built-in projections. Projected execution rejects a projection interface added to an entity builder for the same entity. Split multiple result types for the same entity into separate classes, including on direct implementations.
 

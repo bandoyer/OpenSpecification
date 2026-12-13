@@ -93,8 +93,9 @@ public static partial class SpecificationBuilderExtensions
 
         var target = builder.Specification;
 
-        if (Specification<T>.TryGetOwnSearchExpressions(specification, out var ownSearch, out var fallbackSearch))
+        if (specification is Specification<T> builtIn)
         {
+            var ownSearch = builtIn.OneOrManySearchExpressions;
             if (ownSearch.IsEmpty)
             {
                 AddWhereExpressions(target, specification);
@@ -158,6 +159,7 @@ public static partial class SpecificationBuilderExtensions
             return builder;
         }
 
+        var fallbackSearch = specification.SearchCriterias;
         if (fallbackSearch is null || IsKnownEmpty(fallbackSearch))
         {
             AddWhereExpressions(target, specification);

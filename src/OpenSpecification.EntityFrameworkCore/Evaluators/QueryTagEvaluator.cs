@@ -19,8 +19,9 @@ public class QueryTagEvaluator : IEvaluator
     /// <inheritdoc/>
     public IQueryable<T> GetQuery<T>(IQueryable<T> query, ISpecification<T> specification) where T : class
     {
-        if (Specification<T>.TryGetOwnQueryTags(specification, out var ownTags, out var fallbackTags))
+        if (specification is Specification<T> builtIn)
         {
+            var ownTags = builtIn.OneOrManyQueryTags;
             if (ownTags.IsEmpty) return query;
 
             if (ownTags.HasSingleItem)
@@ -35,6 +36,7 @@ public class QueryTagEvaluator : IEvaluator
             return query;
         }
 
+        var fallbackTags = specification.QueryTags;
         if (fallbackTags is null) return query;
 
         foreach (var tag in fallbackTags)

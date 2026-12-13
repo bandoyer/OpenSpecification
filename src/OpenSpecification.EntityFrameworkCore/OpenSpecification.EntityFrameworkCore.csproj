@@ -27,5 +27,16 @@
   <ItemGroup>
     <ProjectReference Include="..\OpenSpecification\OpenSpecification.csproj" PrivateAssets="contentfiles;build" />
   </ItemGroup>
+
+  <!-- OpenSpecification.EntityFrameworkCore calls internal OpenSpecification members via InternalsVisibleTo,
+       so its NuGet dependency must require the exact matching OpenSpecification package version. -->
+  <Target Name="_PinOpenSpecificationDependencyVersion"
+          AfterTargets="_GetProjectReferenceVersions">
+    <ItemGroup>
+      <_ProjectReferencesWithVersions Condition="'%(_ProjectReferencesWithVersions.Filename)' == 'OpenSpecification' and '%(_ProjectReferencesWithVersions.ProjectVersion)' != ''">
+        <ProjectVersion>[%(_ProjectReferencesWithVersions.ProjectVersion)]</ProjectVersion>
+      </_ProjectReferencesWithVersions>
+    </ItemGroup>
+  </Target>
   
 </Project>

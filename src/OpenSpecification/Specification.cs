@@ -44,8 +44,6 @@ public class Specification<T, TResult> : Specification<T>, ISpecification<T, TRe
 
     internal override bool HasResultTake => ResultTake >= 0;
 
-    internal override bool IsExactBuiltInType => GetType() == typeof(Specification<T, TResult>);
-
     internal void SetResultSkip(int skip)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(skip);
@@ -511,47 +509,6 @@ public class Specification<T> : ISpecification<T>
         => _queryMetadata is QueryMetadata metadata
             ? metadata.IgnoredQueryFilters
             : default;
-
-    // The released EF Core 12.0.0 IgnoreQueryFiltersEvaluator calls this getter.
-    internal virtual bool IsExactBuiltInType => GetType() == typeof(Specification<T>);
-
-    // These signatures are also used by the released EF Core 12.0.0 provider.
-    // Named and inline specifications both own their builder collections.
-    internal static bool TryGetOwnSearchExpressions(ISpecification<T> specification,
-        out OneOrMany<SearchExpressionInfo<T>> own, out IEnumerable<SearchExpressionInfo<T>>? fallback)
-    {
-        var builtIn = specification as Specification<T>;
-        own = builtIn?._searchExpressions ?? default;
-        fallback = builtIn is null ? specification.SearchCriterias : null;
-        return builtIn is not null;
-    }
-
-    internal static bool TryGetOwnIncludeExpressions(ISpecification<T> specification,
-        out OneOrMany<IncludeExpressionInfo<T>> own, out IEnumerable<IncludeExpressionInfo<T>>? fallback)
-    {
-        var builtIn = specification as Specification<T>;
-        own = builtIn?._includeExpressions ?? default;
-        fallback = builtIn is null ? specification.IncludeExpressions : null;
-        return builtIn is not null;
-    }
-
-    internal static bool TryGetOwnIncludeStrings(ISpecification<T> specification,
-        out OneOrMany<string> own, out IEnumerable<string>? fallback)
-    {
-        var builtIn = specification as Specification<T>;
-        own = builtIn?._includeStrings ?? default;
-        fallback = builtIn is null ? specification.IncludeStrings : null;
-        return builtIn is not null;
-    }
-
-    internal static bool TryGetOwnQueryTags(ISpecification<T> specification,
-        out OneOrMany<string> own, out IEnumerable<string>? fallback)
-    {
-        var builtIn = specification as Specification<T>;
-        own = builtIn?.OneOrManyQueryTags ?? default;
-        fallback = builtIn is null ? specification.QueryTags : null;
-        return builtIn is not null;
-    }
 
     internal void Add(WhereExpressionInfo<T> whereExpression) => _whereExpressions.Add(whereExpression);
     internal void Add(SearchExpressionInfo<T> searchExpression) => _searchExpressions.AddSorted(searchExpression, SearchExpressionComparer<T>.Default);
