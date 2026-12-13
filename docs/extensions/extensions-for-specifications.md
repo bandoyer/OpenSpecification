@@ -82,8 +82,7 @@ public class IgnoreAutoIncludesEvaluator : IEvaluator
 {
     public bool AppliesTo(SpecificationEvaluationStage stage)
         => stage is SpecificationEvaluationStage.Full
-            or SpecificationEvaluationStage.CriteriaOnly
-            or SpecificationEvaluationStage.ProjectionInput;
+            or SpecificationEvaluationStage.CriteriaOnly;
 
     public IQueryable<T> GetQuery<T>(IQueryable<T> query, ISpecification<T> specification) where T : class
     {

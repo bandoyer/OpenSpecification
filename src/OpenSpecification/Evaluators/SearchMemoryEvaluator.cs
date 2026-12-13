@@ -16,7 +16,7 @@ public class SearchMemoryEvaluator : IInMemoryEvaluator
 
     /// <inheritdoc/>
     public bool AppliesTo(SpecificationEvaluationStage stage)
-        => stage is SpecificationEvaluationStage.Full or SpecificationEvaluationStage.CriteriaOnly or SpecificationEvaluationStage.ProjectionInput;
+        => stage is SpecificationEvaluationStage.Full or SpecificationEvaluationStage.CriteriaOnly;
 
     /// <inheritdoc/>
     public IEnumerable<T> Evaluate<T>(IEnumerable<T> query, ISpecification<T> specification)

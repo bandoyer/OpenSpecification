@@ -76,7 +76,7 @@ public class Benchmark6_SearchMemoryEvaluator
     private sealed class SearchMemoryEvaluatorV8 : IInMemoryEvaluator
     {
         public bool AppliesTo(SpecificationEvaluationStage stage)
-            => stage is SpecificationEvaluationStage.Full or SpecificationEvaluationStage.CriteriaOnly or SpecificationEvaluationStage.ProjectionInput;
+            => stage is SpecificationEvaluationStage.Full or SpecificationEvaluationStage.CriteriaOnly;
 
         public IEnumerable<T> Evaluate<T>(IEnumerable<T> query, ISpecification<T> specification)
         {

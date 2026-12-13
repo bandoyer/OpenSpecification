@@ -81,29 +81,8 @@ public class InMemorySpecificationEvaluator : IInMemorySpecificationEvaluator
         ProjectionValidation.ValidateNonGrouped(specification);
 
         var orderSteps = ResultOrderHelper.GetSteps(specification);
-        var hasResultOrdering = ResultOrderHelper.HasOrdering(orderSteps);
-
-        if (DistinctEvaluator.IsDistinctSpecification(specification) || hasResultOrdering)
-        {
-            var projectionInput = EvaluateStage(source, specification, SpecificationEvaluationStage.ProjectionInput);
-
-            if (((ISpecification<T>)specification).GetAction() is { } entityPostProcessing)
-            {
-                projectionInput = entityPostProcessing(projectionInput);
-            }
-
-            var postProjected = ResultOrderHelper.ApplyPostProjection(projectionInput, specification, orderSteps);
-
-            return specification.GetAction() is { } resultAction ? resultAction(postProjected) : postProjected;
-        }
-
         var baseQuery = Evaluate(source, (ISpecification<T>)specification);
-
-        var resultQuery = specification.GetSelector() != null
-          ? baseQuery.Select(ProjectionSelectors.Selector(specification))
-          : baseQuery.SelectMany(ProjectionSelectors.SelectorMany(specification));
-
-        resultQuery = ResultOrderHelper.ApplyResultPaging(resultQuery, specification.GetResultSkip(), specification.GetResultTake());
+        var resultQuery = ResultOrderHelper.ApplyPostProjection(baseQuery, specification, orderSteps);
 
         return specification.GetAction() is { } action ? action(resultQuery) : resultQuery;
     }
@@ -185,25 +164,17 @@ public class InMemorySpecificationEvaluator : IInMemorySpecificationEvaluator
         }
 
         var orderSteps = ResultOrderHelper.GetSteps(specification);
-        var hasResultOrdering = ResultOrderHelper.HasOrdering(orderSteps);
-
-        if (DistinctEvaluator.IsDistinctSpecification(specification) || hasResultOrdering)
-        {
-            var projectionInput = EvaluateStage(source, specification, SpecificationEvaluationStage.ProjectionInput);
-            var postProjected = ResultOrderHelper.ApplyPostProjection(projectionInput, specification, orderSteps);
-
-            return SlicePage(postProjected, filter, settings);
-        }
-
         var baseQuery = EvaluateStage(source, (ISpecification<T>)specification, SpecificationEvaluationStage.Full);
 
-        if (specification.GetSelector() is not null)
+        if (!DistinctEvaluator.IsDistinctSpecification(specification)
+            && orderSteps.IsEmpty
+            && specification.GetSelector() is not null)
         {
             return SliceProjectedPage(baseQuery, ProjectionSelectors.Selector(specification), filter, settings);
         }
 
-        var flattened = baseQuery.SelectMany(ProjectionSelectors.SelectorMany(specification));
-        return SlicePage(flattened, filter, settings);
+        var postProjected = ResultOrderHelper.ApplyPostProjection(baseQuery, specification, orderSteps);
+        return SlicePage(postProjected, filter, settings);
     }
 
     /// <summary>

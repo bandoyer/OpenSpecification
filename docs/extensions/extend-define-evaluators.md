@@ -13,9 +13,8 @@ The evaluation of specifications is handled by the `SpecificationEvaluator`, whi
 
 Define your partial evaluator by implementing `IEvaluator` (for `IQueryable<T>` / EF Core) and/or `IInMemoryEvaluator` (for in-memory evaluation). Each partial evaluator declares which `SpecificationEvaluationStage` values it participates in via `AppliesTo(SpecificationEvaluationStage stage)`:
 
-- `SpecificationEvaluationStage.Full`: full entity evaluation (criteria, includes, distinct, ordering, pagination, and query-shaping flags).
-- `SpecificationEvaluationStage.CriteriaOnly`: criteria and query-shaping flags only (`CountAsync`, `AnyAsync`, paged total counts, and pre-`GroupBy` inputs).
-- `SpecificationEvaluationStage.ProjectionInput`: pre-projection entity input before `Select`/`SelectMany` when `Distinct`, post-projection ordering, and pagination are deferred until after projection (includes and query-shaping flags still run; entity `Distinct`, `OrderBy`, and `Skip`/`Take` do not).
+- `SpecificationEvaluationStage.Full` runs the complete entity query and supplies the input to every non-grouped projection. Validation rejects conflicting entity ordering or paging. For projection specifications, `Distinct` runs after `Select` or `SelectMany`.
+- `SpecificationEvaluationStage.CriteriaOnly` applies criteria, query-shaping flags and entity `Distinct` for counts, existence checks, paged totals and pre-`GroupBy` inputs. It skips includes, ordering and paging.
 
 Most evaluators are stateless, so you might want to expose them as singleton instances to reduce allocations.
 
@@ -27,8 +26,7 @@ public class MyPartialEvaluator : IEvaluator
 
     public bool AppliesTo(SpecificationEvaluationStage stage)
         => stage is SpecificationEvaluationStage.Full
-            or SpecificationEvaluationStage.CriteriaOnly
-            or SpecificationEvaluationStage.ProjectionInput;
+            or SpecificationEvaluationStage.CriteriaOnly;
 
     public IQueryable<T> GetQuery<T>(IQueryable<T> query, ISpecification<T> specification) where T : class
     {
@@ -38,9 +36,18 @@ public class MyPartialEvaluator : IEvaluator
 }
 ```
 
-> **Migrating from v10**: v11 replaces `IEvaluator.IsCriteriaEvaluator` with `AppliesTo(SpecificationEvaluationStage stage)` on both `IEvaluator` and `IInMemoryEvaluator`, and replaces `bool evaluateCriteriaOnly = false` on `ISpecificationEvaluator.GetQuery<T>`, `SpecificationEvaluator.GetQuery<T>`, `RepositoryBase<T>.ApplySpecification`, and `ContextFactoryRepositoryBase<TEntity, TContext>.ApplySpecification` with `SpecificationEvaluationStage stage = SpecificationEvaluationStage.Full`.
-> - A v10 criteria evaluator (`IsCriteriaEvaluator => true`) typically maps to `stage is SpecificationEvaluationStage.Full or SpecificationEvaluationStage.CriteriaOnly or SpecificationEvaluationStage.ProjectionInput` (or `Full or CriteriaOnly` if it must be deferred after projection, like `DistinctEvaluator`).
-> - A v10 non-criteria evaluator (`IsCriteriaEvaluator => false`) maps to `stage is SpecificationEvaluationStage.Full or SpecificationEvaluationStage.ProjectionInput` (like `IncludeEvaluator`) if it should run before `Distinct` or post-projection `OrderBy` projections, or `stage == SpecificationEvaluationStage.Full` (like `OrderEvaluator` and `PaginationEvaluator`) if it should run only during full entity evaluation.
+> **Migrating from v11/v12**
+>
+> `SpecificationEvaluationStage` now has two values, `Full = 0` and `CriteriaOnly = 1`. The former `ProjectionInput` value (`2`) throws `ArgumentOutOfRangeException` in `GetQuery<T>` and repository `ApplySpecification`. Built-in evaluators return `false` from `AppliesTo` for invalid values.
+>
+> - If your evaluator accepted both `Full` and `ProjectionInput`, use `stage == SpecificationEvaluationStage.Full`.
+> - If it accepted only one of those stages, review its scope. `Full` now covers entity queries and every non-grouped projection, including projected `Distinct` and result ordering. To limit behavior to specific projections, put it in the projected `GetQuery<T, TResult>` or `Evaluate<T, TResult>` overload, where the result specification is available.
+> - Remove `ProjectionInput` branches from overrides. In memory, `Evaluate<T, TResult>` now calls the virtual `Evaluate<T>` for every non-grouped projection. Check that any filtering or post-processing in your override runs only once.
+> - For explicit stage calls, prefer the projected overload when executing a projection. For an entity query, neither stage exactly replaces `ProjectionInput`. `Full` can add entity distinct, ordering and paging. `CriteriaOnly` skips includes and can apply entity distinct.
+
+> **Migrating from v10**: v11 replaced `IEvaluator.IsCriteriaEvaluator` with `AppliesTo(SpecificationEvaluationStage stage)` on both `IEvaluator` and `IInMemoryEvaluator`, and replaced `bool evaluateCriteriaOnly = false` on `ISpecificationEvaluator.GetQuery<T>`, `SpecificationEvaluator.GetQuery<T>`, `RepositoryBase<T>.ApplySpecification`, and `ContextFactoryRepositoryBase<TEntity, TContext>.ApplySpecification` with `SpecificationEvaluationStage stage = SpecificationEvaluationStage.Full`.
+> - A v10 criteria evaluator (`IsCriteriaEvaluator => true`) maps to `stage is SpecificationEvaluationStage.Full or SpecificationEvaluationStage.CriteriaOnly` (explicitly matching the two valid stages so undefined enum values return `false`).
+> - A v10 non-criteria evaluator (`IsCriteriaEvaluator => false`) maps to `stage == SpecificationEvaluationStage.Full` (like `IncludeEvaluator`, `OrderEvaluator`, and `PaginationEvaluator`).
 > - On `RepositoryBase<T>` and `ContextFactoryRepositoryBase<TEntity, TContext>`, `ApplySpecification<TResult>` delegates directly to `ISpecificationEvaluator.GetQuery<T, TResult>` rather than invoking the entity `ApplySpecification(..., SpecificationEvaluationStage)` overload; repositories that apply cross-cutting filters (such as tenant scoping) across projected results should override both `ApplySpecification` overloads or override `SpecificationEvaluator.GetQuery<T>`.
 
 2. Create a Custom Specification Evaluator

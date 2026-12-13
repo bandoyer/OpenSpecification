@@ -77,21 +77,8 @@ public class SpecificationEvaluator : ISpecificationEvaluator
         }
 
         var orderSteps = ResultOrderHelper.GetSteps(specification);
-        var hasResultOrdering = ResultOrderHelper.HasOrdering(orderSteps);
-
-        if (DistinctEvaluator.IsDistinctSpecification(specification) || hasResultOrdering)
-        {
-            query = GetQuery(query, (ISpecification<T>)specification, SpecificationEvaluationStage.ProjectionInput);
-            return ResultOrderHelper.ApplyPostProjection(query, specification, orderSteps);
-        }
-
         query = GetQuery(query, (ISpecification<T>)specification);
-
-        var projected = specification.GetSelector() is { } selector
-          ? query.Select(selector)
-          : query.SelectMany(specification.GetSelectorMany()!);
-
-        return ResultOrderHelper.ApplyResultPaging(projected, specification.GetResultSkip(), specification.GetResultTake());
+        return ResultOrderHelper.ApplyPostProjection(query, specification, orderSteps);
     }
 
     /// <inheritdoc/>
@@ -114,7 +101,7 @@ public class SpecificationEvaluator : ISpecificationEvaluator
 
     internal static void ThrowIfInvalidStage(SpecificationEvaluationStage stage)
     {
-        if (stage is not (SpecificationEvaluationStage.Full or SpecificationEvaluationStage.CriteriaOnly or SpecificationEvaluationStage.ProjectionInput))
+        if (stage is not (SpecificationEvaluationStage.Full or SpecificationEvaluationStage.CriteriaOnly))
         {
             throw new ArgumentOutOfRangeException(nameof(stage), stage, $"Unknown evaluation stage '{stage}'.");
         }

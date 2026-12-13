@@ -9,7 +9,7 @@ public class QueryTagEvaluator : IEvaluator
     public static QueryTagEvaluator Instance { get; } = new QueryTagEvaluator();
 
     public bool AppliesTo(SpecificationEvaluationStage stage)
-        => stage is SpecificationEvaluationStage.Full or SpecificationEvaluationStage.CriteriaOnly or SpecificationEvaluationStage.ProjectionInput;
+        => stage is SpecificationEvaluationStage.Full or SpecificationEvaluationStage.CriteriaOnly;
 
     public IQueryable<T> GetQuery<T>(IQueryable<T> query, ISpecification<T> specification) where T : class
     {

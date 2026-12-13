@@ -622,12 +622,20 @@ public class SpecificationEvaluatorTests(TestFactory factory) : IntegrationTest(
             trailingCriteria,
         ]);
 
+        var plainSpec = new Specification<Company, string?>();
+        plainSpec.Query.Select(c => c.Name);
+
+        evaluator.GetQuery(DbContext.Companies, plainSpec).ToQueryString();
+        calls.Should().Equal("custom", "trailing");
+
+        calls.Clear();
         var orderedSpec = new Specification<Company, Company>();
         orderedSpec.Query.Include(c => c.Country).Select(c => c).OrderBy(c => c.Id).Skip(1).Take(2);
 
         var orderedSql = evaluator.GetQuery(DbContext.Companies, orderedSpec).ToQueryString();
         calls.Should().Equal("custom", "trailing");
         orderedSql.Should().Contain("ORDER BY");
+        orderedSql.Should().Contain("JOIN");
 
         calls.Clear();
         var distinctSpec = new Specification<Company, Company>();
@@ -661,7 +669,7 @@ public class SpecificationEvaluatorTests(TestFactory factory) : IntegrationTest(
         {
             evaluator.AppliesTo(SpecificationEvaluationStage.Full).Should().BeTrue();
             evaluator.AppliesTo(SpecificationEvaluationStage.CriteriaOnly).Should().BeTrue();
-            evaluator.AppliesTo(SpecificationEvaluationStage.ProjectionInput).Should().BeTrue();
+            evaluator.AppliesTo((SpecificationEvaluationStage)2).Should().BeFalse();
             evaluator.AppliesTo((SpecificationEvaluationStage)99).Should().BeFalse();
         }
 
@@ -669,44 +677,27 @@ public class SpecificationEvaluatorTests(TestFactory factory) : IntegrationTest(
         {
             includeEvaluator.AppliesTo(SpecificationEvaluationStage.Full).Should().BeTrue();
             includeEvaluator.AppliesTo(SpecificationEvaluationStage.CriteriaOnly).Should().BeFalse();
-            includeEvaluator.AppliesTo(SpecificationEvaluationStage.ProjectionInput).Should().BeTrue();
+            includeEvaluator.AppliesTo((SpecificationEvaluationStage)2).Should().BeFalse();
             includeEvaluator.AppliesTo((SpecificationEvaluationStage)99).Should().BeFalse();
         }
     }
 
-    [Fact]
-    public void SpecificationEvaluator_HasNoThreadStaticFieldsOrProjectionInputShims()
-    {
-        const System.Reflection.BindingFlags allFlags =
-            System.Reflection.BindingFlags.Public
-            | System.Reflection.BindingFlags.NonPublic
-            | System.Reflection.BindingFlags.Static
-            | System.Reflection.BindingFlags.Instance;
-
-        typeof(SpecificationEvaluator).GetFields(allFlags)
-            .Should()
-            .NotContain(f => f.GetCustomAttributes(typeof(ThreadStaticAttribute), false).Length > 0
-                || f.Name == "_projectionInputSpecification");
-
-        typeof(SpecificationEvaluator).GetMethods(allFlags)
-            .Should()
-            .NotContain(m => m.Name == "EvaluateProjectionInput" || m.Name == "IsDeferredProjectionTailEvaluator");
-    }
-
-    [Fact]
-    public void GetQuery_ThrowsArgumentOutOfRangeException_GivenInvalidStage()
+    [Theory]
+    [InlineData((SpecificationEvaluationStage)2)]
+    [InlineData((SpecificationEvaluationStage)99)]
+    public void GetQuery_ThrowsArgumentOutOfRangeException_GivenInvalidStage(SpecificationEvaluationStage badStage)
     {
         var spec = new Specification<Store>();
         spec.Query.Where(x => x.Id > 0);
 
-        var act = () => _evaluator.GetQuery(DbContext.Stores, spec, (SpecificationEvaluationStage)99);
+        var act = () => _evaluator.GetQuery(DbContext.Stores, spec, badStage);
 
         act.Should().Throw<ArgumentOutOfRangeException>()
             .WithParameterName("stage");
     }
 
     [Fact]
-    public void ReentrantGetQueryOverride_PreservesOuterProjectionInputStage()
+    public void ReentrantGetQueryOverride_PreservesOuterFullStage()
     {
         var evaluator = new ReentrantStageEvaluator();
         var spec = new Specification<Store, string?>();
@@ -723,7 +714,6 @@ public class SpecificationEvaluatorTests(TestFactory factory) : IntegrationTest(
 
         actual.Should().Be(expected);
         evaluator.ObservedStages.Should().Equal(
-            SpecificationEvaluationStage.ProjectionInput,
             SpecificationEvaluationStage.Full,
             SpecificationEvaluationStage.CriteriaOnly);
     }
@@ -803,10 +793,9 @@ public class SpecificationEvaluatorTests(TestFactory factory) : IntegrationTest(
         public override IQueryable<T> GetQuery<T>(IQueryable<T> query, ISpecification<T> specification, SpecificationEvaluationStage stage = SpecificationEvaluationStage.Full)
         {
             ObservedStages.Add(stage);
-            if (!_nestedInvoked && stage == SpecificationEvaluationStage.ProjectionInput)
+            if (!_nestedInvoked && stage == SpecificationEvaluationStage.Full)
             {
                 _nestedInvoked = true;
-                _ = GetQuery(query, specification, SpecificationEvaluationStage.Full);
                 _ = GetQuery(query, specification, SpecificationEvaluationStage.CriteriaOnly);
             }
 
@@ -817,7 +806,7 @@ public class SpecificationEvaluatorTests(TestFactory factory) : IntegrationTest(
     private sealed class RecordingNonCriteriaEvaluator(string name, List<string> calls) : IEvaluator
     {
         public bool AppliesTo(SpecificationEvaluationStage stage)
-            => stage is SpecificationEvaluationStage.Full or SpecificationEvaluationStage.ProjectionInput;
+            => stage == SpecificationEvaluationStage.Full;
 
         public IQueryable<T> GetQuery<T>(IQueryable<T> query, ISpecification<T> specification) where T : class
         {

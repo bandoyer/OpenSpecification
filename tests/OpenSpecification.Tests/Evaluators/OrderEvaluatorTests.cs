@@ -11,7 +11,7 @@ public class OrderEvaluatorTests
     {
         _evaluator.AppliesTo(SpecificationEvaluationStage.Full).Should().BeTrue();
         _evaluator.AppliesTo(SpecificationEvaluationStage.CriteriaOnly).Should().BeFalse();
-        _evaluator.AppliesTo(SpecificationEvaluationStage.ProjectionInput).Should().BeFalse();
+        _evaluator.AppliesTo((SpecificationEvaluationStage)2).Should().BeFalse();
         _evaluator.AppliesTo((SpecificationEvaluationStage)99).Should().BeFalse();
     }
 
