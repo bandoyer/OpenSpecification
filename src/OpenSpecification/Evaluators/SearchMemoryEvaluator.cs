@@ -21,8 +21,9 @@ public class SearchMemoryEvaluator : IInMemoryEvaluator
     /// <inheritdoc/>
     public IEnumerable<T> Evaluate<T>(IEnumerable<T> query, ISpecification<T> specification)
     {
-        if (Specification<T>.TryGetOwnSearchExpressions(specification, out var ownSearch, out var fallbackSearch))
+        if (specification is Specification<T> builtIn)
         {
+            var ownSearch = builtIn.OneOrManySearchExpressions;
             if (ownSearch.IsEmpty) return query;
 
             if (ownSearch.SingleOrDefault is { } searchExpression)
@@ -42,6 +43,7 @@ public class SearchMemoryEvaluator : IInMemoryEvaluator
             return new SpecLikeIterator<T>(query, list);
         }
 
+        var fallbackSearch = specification.SearchCriterias;
         if (fallbackSearch is null) return query;
 
         // Fallback for custom ISpecification<T> implementations.

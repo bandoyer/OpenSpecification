@@ -19,8 +19,9 @@ public class SearchValidator : IValidator
     {
         ArgumentNullException.ThrowIfNull(specification);
 
-        if (Specification<T>.TryGetOwnSearchExpressions(specification, out var ownSearch, out var fallbackSearch))
+        if (specification is Specification<T> builtIn)
         {
+            var ownSearch = builtIn.OneOrManySearchExpressions;
             if (ownSearch.IsEmpty) return true;
 
             if (ownSearch.SingleOrDefault is { } searchExpression)
@@ -33,6 +34,7 @@ public class SearchValidator : IValidator
             return IsValid(entity, ownSearch.List);
         }
 
+        var fallbackSearch = specification.SearchCriterias;
         if (fallbackSearch is null) return true;
 
         // Fallback for custom ISpecification<T> implementations.

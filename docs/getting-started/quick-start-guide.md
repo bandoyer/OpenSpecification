@@ -7,11 +7,12 @@ nav_order: 1
 
 # OpenSpecification Quick Start Guide
 
-1. Install NuGet package(s) (`net10.0` or `net11.0`):
+1. Choose a package for `net10.0` or `net11.0`.
 
-   a. Always required: [OpenSpecification](https://www.nuget.org/packages/OpenSpecification/)
+   - For EF Core 10 or 11, install [OpenSpecification.EntityFrameworkCore](https://www.nuget.org/packages/OpenSpecification.EntityFrameworkCore/). It brings in the matching version of [OpenSpecification](https://www.nuget.org/packages/OpenSpecification/).
+   - For in-memory use, install [OpenSpecification](https://www.nuget.org/packages/OpenSpecification/) alone.
 
-   b. For EF Core (10 or 11), also install [OpenSpecification.EntityFrameworkCore](https://www.nuget.org/packages/OpenSpecification.EntityFrameworkCore/)
+   If you reference both packages directly, upgrade them together to the same version.
 
    > **Entity Framework 6 and older target frameworks:** `OpenSpecification.EntityFramework6`, `netstandard2.0`, `net8.0`, and `net9.0` are frozen on the `10.x` line (`10.3.0`). EF6 consumers should stay on [OpenSpecification.EntityFramework6](https://www.nuget.org/packages/OpenSpecification.EntityFramework6/) `10.x`.
    

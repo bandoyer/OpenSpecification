@@ -3,7 +3,7 @@ A .NET library for building query specifications: reusable, testable query objec
 - `OpenSpecification`: specifications, the `Query` builder, repository interfaces, in-memory evaluation, `InMemoryRepository<T>` for tests, and build-time analyzers (OSPEC001 to OSPEC008). Trim- and NativeAOT-compatible (`IsTrimmable`, `IsAotCompatible`).
 - `OpenSpecification.EntityFrameworkCore`: `RepositoryBase<T>`, `ContextFactoryRepositoryBase<TEntity, TContext>` and `DbSet` extensions. Trim-compatible (`IsTrimmable`).
 - Targets `net10.0` (EF Core 10) and `net11.0` (EF Core 11). EF6 and older frameworks stay on 10.x.
-- Install with `dotnet add package OpenSpecification.EntityFrameworkCore` (it brings `OpenSpecification`). Namespaces: `OpenSpecification`, `OpenSpecification.EntityFrameworkCore`, `OpenSpecification.Paging`, `OpenSpecification.Testing`.
+- Install with `dotnet add package OpenSpecification.EntityFrameworkCore` (it brings `OpenSpecification`). If you reference both packages, keep their versions identical. Namespaces: `OpenSpecification`, `OpenSpecification.EntityFrameworkCore`, `OpenSpecification.Paging`, `OpenSpecification.Testing`.
 
 Docs: [bandoyer.github.io/OpenSpecification](https://bandoyer.github.io/OpenSpecification/) · Agent link map: [llms.txt](https://bandoyer.github.io/OpenSpecification/llms.txt) · Agent skill: [skills/openspecification/SKILL.md](https://github.com/bandoyer/OpenSpecification/blob/main/skills/openspecification/SKILL.md) · Changes and migrations: [CHANGELOG.md](https://github.com/bandoyer/OpenSpecification/blob/main/CHANGELOG.md)
 

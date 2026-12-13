@@ -3,7 +3,9 @@
 # --no-build. Each packable project under src/ must pack a package whose lib/<framework>/ folders hold only the
 # assembly and its .xml docs, each package must carry readme-nuget.md at its root as its NuGet readme,
 # OpenSpecification's package must carry OpenSpecification.Analyzers under analyzers/dotnet/cs/ and no other package an
-# analyzer, and no project's Release build may write a runtimeconfig.json, which only an app's host reads.
+# analyzer, OpenSpecification.EntityFrameworkCore must declare an exact same-version dependency on OpenSpecification on
+# every target framework it ships, and no project's Release build may write a runtimeconfig.json, which only an app's
+# host reads.
 set -euo pipefail
 
 # Disable MSBuild node reuse / build servers so packing into a private TMPDIR (e.g. inside a bwrap sandbox)
@@ -146,10 +148,43 @@ release_build_writes_no_runtimeconfig() {
   done < <(find "$root"/src/*/bin/Release -name '*.runtimeconfig.json')
 }
 
+# Compare the provider's actual NuGet dependency in each framework with the Core package we just built.
+efcore_pins_exact_core_version() {
+  python3 - "$feed" "$1" <<'PYTHON' || failed=1
+from pathlib import Path
+import sys
+import xml.etree.ElementTree as ET
+from zipfile import ZipFile
+
+feed = Path(sys.argv[1])
+frameworks = sys.argv[2].split(";")
+
+def metadata(package):
+    path, = feed.glob(f"{package}.[0-9]*.nupkg")
+    with ZipFile(path) as archive:
+        return ET.fromstring(archive.read(f"{package}.nuspec")).find("{*}metadata")
+
+core = metadata("OpenSpecification").findtext("{*}version")
+provider = metadata("OpenSpecification.EntityFrameworkCore")
+if not core or core != provider.findtext("{*}version"):
+    sys.exit("FAIL Core and EF Core package versions must match")
+
+expected = sorted((tfm, f"[{core}]") for tfm in frameworks)
+actual = sorted(
+    (group.get("targetFramework", ""), dep.get("version", ""))
+    for group in provider.findall("{*}dependencies/{*}group")
+    for dep in group.findall("{*}dependency[@id='OpenSpecification']")
+)
+if actual != expected:
+    sys.exit(f"FAIL EF Core dependencies on OpenSpecification: expected {expected}, found {actual}")
+print(f"ok EF Core requires OpenSpecification [{core}] on {', '.join(frameworks)}")
+PYTHON
+}
+
 # A consumer referencing only the packed OpenSpecification.EntityFrameworkCore .nupkg must receive
 # OpenSpecification.Analyzers transitively and emit OSPEC001 on a projection spec without a selector, while a valid
 # projection spec stays quiet, on every target framework the provider ships.
-packed_efcore_triggers_transitive_ospec001() {
+check_packed_efcore() {
   local efcore_nupkg version frameworks smoke tfm log
   efcore_nupkg=$(find "$feed" -maxdepth 1 -name 'OpenSpecification.EntityFrameworkCore.[0-9]*.nupkg' -print -quit)
   if [[ -z $efcore_nupkg ]]; then
@@ -158,6 +193,8 @@ packed_efcore_triggers_transitive_ospec001() {
   version=$(basename "$efcore_nupkg" .nupkg)
   version=${version#OpenSpecification.EntityFrameworkCore.}
   frameworks=$(dotnet msbuild "$root/src/OpenSpecification.EntityFrameworkCore/OpenSpecification.EntityFrameworkCore.csproj" -nr:false -getProperty:TargetFrameworks -nologo)
+
+  efcore_pins_exact_core_version "$frameworks"
 
   smoke="$feed/analyzer-smoke"
   mkdir -p "$smoke"
@@ -240,7 +277,7 @@ package_metadata_is_clean
 if (( missing_package )); then
   dump_missing_package_diagnostics
 else
-  packed_efcore_triggers_transitive_ospec001
+  check_packed_efcore
 fi
 release_build_writes_no_runtimeconfig
 exit $failed

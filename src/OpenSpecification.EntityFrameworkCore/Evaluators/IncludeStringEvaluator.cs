@@ -19,8 +19,9 @@ public sealed class IncludeStringEvaluator : IEvaluator
     /// <inheritdoc/>
     public IQueryable<T> GetQuery<T>(IQueryable<T> query, ISpecification<T> specification) where T : class
     {
-        if (Specification<T>.TryGetOwnIncludeStrings(specification, out var ownIncludeStrings, out var fallbackIncludeStrings))
+        if (specification is Specification<T> builtIn)
         {
+            var ownIncludeStrings = builtIn.OneOrManyIncludeStrings;
             if (ownIncludeStrings.IsEmpty) return query;
             if (ownIncludeStrings.SingleOrDefault is { } includeStr)
             {
@@ -34,6 +35,7 @@ public sealed class IncludeStringEvaluator : IEvaluator
             return query;
         }
 
+        var fallbackIncludeStrings = specification.IncludeStrings;
         if (fallbackIncludeStrings is null) return query;
 
         foreach (var includeString in fallbackIncludeStrings)
