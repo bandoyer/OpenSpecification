@@ -84,7 +84,7 @@ var customer = await customerRepo.SingleOrDefaultAsync(spec, cancellationToken);
 
 ### CountAsync and AnyAsync methods
 
-The `ISpecificationEvaluator.GetQuery()` method accepts an optional `SpecificationEvaluationStage stage = SpecificationEvaluationStage.Full` parameter (`Full`, `CriteriaOnly`, or `ProjectionInput`). Passing `SpecificationEvaluationStage.CriteriaOnly` omits `Take`, `Skip`, `OrderBy`, and `Include` evaluators. For paginated results, commonly we'd like to retrieve items in a given page, but also the total number of items. The `CountAsync` and `AnyAsync` repository methods evaluate the specification in `SpecificationEvaluationStage.CriteriaOnly`, therefore we can reuse the same specification and avoid having unnecessary duplicates (one with pagination and another one without it).
+The `ISpecificationEvaluator.GetQuery()` method accepts an optional `SpecificationEvaluationStage stage = SpecificationEvaluationStage.Full` parameter (`Full` or `CriteriaOnly`). Passing `SpecificationEvaluationStage.CriteriaOnly` omits `Take`, `Skip`, `OrderBy`, and `Include` evaluators. For paginated results, commonly we'd like to retrieve items in a given page, but also the total number of items. The `CountAsync` and `AnyAsync` repository methods evaluate the specification in `SpecificationEvaluationStage.CriteriaOnly`, therefore we can reuse the same specification and avoid having unnecessary duplicates (one with pagination and another one without it).
 
 ```csharp
 public class CustomerSpec : Specification<Customer>

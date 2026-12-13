@@ -2,9 +2,6 @@ namespace OpenSpecification;
 
 internal static class ResultOrderHelper
 {
-    internal static bool HasOrdering<TResult>(OneOrMany<OrderExpressionInfo<TResult>> steps)
-        => !steps.IsEmpty;
-
     internal static bool HasOrdering<T, TResult>(ISpecification<T, TResult> specification)
         => specification is Specification<T, TResult> builtIn
             ? !builtIn.OneOrManyResultOrderSteps.IsEmpty
@@ -26,7 +23,7 @@ internal static class ResultOrderHelper
     internal static bool HasResultPaging<T, TResult>(ISpecification<T, TResult> specification)
         => specification.GetResultSkip() >= 0 || specification.GetResultTake() >= 0;
 
-    internal static IQueryable<TResult> ApplyResultPaging<TResult>(IQueryable<TResult> projected, int resultSkip, int resultTake)
+    private static IQueryable<TResult> ApplyResultPaging<TResult>(IQueryable<TResult> projected, int resultSkip, int resultTake)
     {
         // If skip is 0, avoid adding to the IQueryable, as PaginationEvaluator does.
         if (resultSkip > 0)
@@ -42,7 +39,7 @@ internal static class ResultOrderHelper
         return projected;
     }
 
-    internal static IEnumerable<TResult> ApplyResultPaging<TResult>(IEnumerable<TResult> projected, int resultSkip, int resultTake)
+    private static IEnumerable<TResult> ApplyResultPaging<TResult>(IEnumerable<TResult> projected, int resultSkip, int resultTake)
     {
         if (resultSkip > 0)
         {

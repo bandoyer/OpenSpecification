@@ -16,7 +16,7 @@ public class IncludeEvaluator : IEvaluator
 
     /// <inheritdoc/>
     public bool AppliesTo(SpecificationEvaluationStage stage)
-        => stage is SpecificationEvaluationStage.Full or SpecificationEvaluationStage.ProjectionInput;
+        => stage == SpecificationEvaluationStage.Full;
 
     /// <inheritdoc/>
     public IQueryable<T> GetQuery<T>(IQueryable<T> query, ISpecification<T> specification) where T : class

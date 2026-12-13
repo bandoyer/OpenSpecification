@@ -7,11 +7,11 @@ public class WhereEvaluatorTests
     public record Customer(int Id);
 
     [Fact]
-    public void AppliesTo_MatchesAllThreeStagesOnly()
+    public void AppliesTo_MatchesFullAndCriteriaOnly()
     {
         _evaluator.AppliesTo(SpecificationEvaluationStage.Full).Should().BeTrue();
         _evaluator.AppliesTo(SpecificationEvaluationStage.CriteriaOnly).Should().BeTrue();
-        _evaluator.AppliesTo(SpecificationEvaluationStage.ProjectionInput).Should().BeTrue();
+        _evaluator.AppliesTo((SpecificationEvaluationStage)2).Should().BeFalse();
         _evaluator.AppliesTo((SpecificationEvaluationStage)99).Should().BeFalse();
     }
 

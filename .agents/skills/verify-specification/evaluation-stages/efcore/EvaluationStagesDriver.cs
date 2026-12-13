@@ -1,4 +1,4 @@
-// Self-checking driver for #126's SpecificationEvaluationStage enum and IEvaluator / IInMemoryEvaluator stage
+// Self-checking driver for SpecificationEvaluationStage (Full / CriteriaOnly) and IEvaluator / IInMemoryEvaluator stage
 // participation across EF Core (SQL Server) and In-Memory evaluation.
 // Prints deterministic "label: result" lines and exits non-zero on any assertion mismatch.
 using System.Data.Common;
@@ -96,10 +96,9 @@ static class StageDriver
             && enumType.IsEnum
             && enumType.Namespace == "OpenSpecification"
             && enumType.GetCustomAttribute<FlagsAttribute>() is null
-            && Enum.GetNames<SpecificationEvaluationStage>().SequenceEqual(["Full", "CriteriaOnly", "ProjectionInput"])
+            && Enum.GetNames<SpecificationEvaluationStage>().SequenceEqual(["Full", "CriteriaOnly"])
             && (int)SpecificationEvaluationStage.Full == 0
-            && (int)SpecificationEvaluationStage.CriteriaOnly == 1
-            && (int)SpecificationEvaluationStage.ProjectionInput == 2;
+            && (int)SpecificationEvaluationStage.CriteriaOnly == 1;
 
         static bool HasStageParam(MethodInfo? method, int index)
         {
@@ -133,38 +132,37 @@ static class StageDriver
             && typeof(IEvaluator).GetProperty("IsCriteriaEvaluator") is null;
         var iMemApplies = typeof(IInMemoryEvaluator).GetMethod("AppliesTo", [typeof(SpecificationEvaluationStage)])?.ReturnType == typeof(bool);
 
-        var iMemSpecMethods = typeof(IInMemorySpecificationEvaluator).GetMethods();
-        var iMemSpecUnchanged = iMemSpecMethods.Length == 2
-            && iMemSpecMethods.All(m => m.Name == "Evaluate" && m.GetParameters().Length == 2);
-
-        var allFlags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance;
-        var noThreadStatic = typeof(SpecificationEvaluator).GetFields(allFlags)
-            .All(f => f.GetCustomAttribute<ThreadStaticAttribute>() is null && f.Name != "_projectionInputSpecification");
-        var noShims = typeof(SpecificationEvaluator).GetMethods(allFlags)
-            .All(m => m.Name is not ("EvaluateProjectionInput" or "IsDeferredProjectionTailEvaluator"));
+        var iMemSpecEvaluateMethods = typeof(IInMemorySpecificationEvaluator)
+            .GetMethods()
+            .Where(m => m.Name == "Evaluate")
+            .ToArray();
+        var iMemSpecUnchanged = iMemSpecEvaluateMethods.Length == 2
+            && iMemSpecEvaluateMethods.All(m => m.GetParameters().Length == 2);
 
         Check(
             "contract-surface",
-            $"enum={enumOk}; sigs={sigsOk}; iEval={iEvalApplies}; iMem={iMemApplies}; iMemSpecUnchanged={iMemSpecUnchanged}; noThreadStatic={noThreadStatic}; noShims={noShims}",
-            "enum=True; sigs=True; iEval=True; iMem=True; iMemSpecUnchanged=True; noThreadStatic=True; noShims=True");
+            $"enum={enumOk}; sigs={sigsOk}; iEval={iEvalApplies}; iMem={iMemApplies}; iMemSpecEvaluate={iMemSpecUnchanged}",
+            "enum=True; sigs=True; iEval=True; iMem=True; iMemSpecEvaluate=True");
     }
 
     private static void RunBuiltInMatrixChecks()
     {
-        static string Bits(bool full, bool criteria, bool projInput)
-            => $"{(full ? '1' : '0')}{(criteria ? '1' : '0')}{(projInput ? '1' : '0')}";
+        static string Bits(bool full, bool criteria, bool former2, bool unknown99)
+            => $"{(full ? '1' : '0')}{(criteria ? '1' : '0')}{(former2 ? '1' : '0')}{(unknown99 ? '1' : '0')}";
 
         static string EvalBits(IEvaluator e) => Bits(
             e.AppliesTo(SpecificationEvaluationStage.Full),
             e.AppliesTo(SpecificationEvaluationStage.CriteriaOnly),
-            e.AppliesTo(SpecificationEvaluationStage.ProjectionInput));
+            e.AppliesTo((SpecificationEvaluationStage)2),
+            e.AppliesTo((SpecificationEvaluationStage)99));
 
         static string MemBits(IInMemoryEvaluator e) => Bits(
             e.AppliesTo(SpecificationEvaluationStage.Full),
             e.AppliesTo(SpecificationEvaluationStage.CriteriaOnly),
-            e.AppliesTo(SpecificationEvaluationStage.ProjectionInput));
+            e.AppliesTo((SpecificationEvaluationStage)2),
+            e.AppliesTo((SpecificationEvaluationStage)99));
 
-        var allThreeEf = new IEvaluator[]
+        var bothStagesEf = new IEvaluator[]
         {
             WhereEvaluator.Instance,
             SearchEvaluator.Instance,
@@ -177,17 +175,17 @@ static class StageDriver
             QueryTagEvaluator.Instance,
         };
 
-        var allThreeOk = allThreeEf.All(e => EvalBits(e) == "111")
-            && MemBits(WhereEvaluator.Instance) == "111"
-            && MemBits(SearchMemoryEvaluator.Instance) == "111";
+        var bothStagesOk = bothStagesEf.All(e => EvalBits(e) == "1100")
+            && MemBits(WhereEvaluator.Instance) == "1100"
+            && MemBits(SearchMemoryEvaluator.Instance) == "1100";
         var distinctBits = $"{EvalBits(DistinctEvaluator.Instance)}/{MemBits(DistinctEvaluator.Instance)}";
         var includeBits = $"{EvalBits(IncludeEvaluator.Instance)}/{EvalBits(IncludeStringEvaluator.Instance)}";
         var orderPageBits = $"{EvalBits(OrderEvaluator.Instance)}/{MemBits(OrderEvaluator.Instance)}/{EvalBits(PaginationEvaluator.Instance)}/{MemBits(PaginationEvaluator.Instance)}";
 
         Check(
             "builtin-stage-matrix",
-            $"all3={allThreeOk}; distinct={distinctBits}; include={includeBits}; orderPage={orderPageBits}",
-            "all3=True; distinct=110/110; include=101/101; orderPage=100/100/100/100");
+            $"both={bothStagesOk}; distinct={distinctBits}; include={includeBits}; orderPage={orderPageBits}",
+            "both=True; distinct=1100/1100; include=1000/1000; orderPage=1000/1000/1000/1000");
     }
 
     private static async Task RunEfCoreStageQueryChecks(DbContextOptions<StageContext> options)
@@ -216,7 +214,7 @@ static class StageDriver
             .Select(g => new CategoryCount(g.Key, g.Count()));
         var groups = await factoryRepo.ListAsync(groupSpec);
 
-        // Identity projection with Include + post-projection OrderBy verifies ProjectionInput keeps Include while deferring Order/Pagination.
+        // Identity projection with Include + post-projection OrderBy verifies Full keeps Include while applying post-projection ordering and paging after Select.
         var identitySpec = new Specification<Product, Product>();
         identitySpec.Query
             .Where(p => p.Price >= 20)
@@ -249,10 +247,9 @@ static class StageDriver
         var efEvaluator = new SpecificationEvaluator(
         [
             WhereEvaluator.Instance,
-            new StageRecordingEvaluator("all", static _ => true, efCalls),
+            new StageRecordingEvaluator("all", static s => s is SpecificationEvaluationStage.Full or SpecificationEvaluationStage.CriteriaOnly, efCalls),
             new StageRecordingEvaluator("full", static s => s == SpecificationEvaluationStage.Full, efCalls),
             new StageRecordingEvaluator("criteria", static s => s == SpecificationEvaluationStage.CriteriaOnly, efCalls),
-            new StageRecordingEvaluator("projInput", static s => s == SpecificationEvaluationStage.ProjectionInput, efCalls),
             IncludeEvaluator.Instance,
             OrderEvaluator.Instance,
             PaginationEvaluator.Instance,
@@ -269,9 +266,17 @@ static class StageDriver
         _ = efEvaluator.GetQuery(db.Products, plainSpec, SpecificationEvaluationStage.CriteriaOnly).ToQueryString();
         var efCriteria = string.Join(",", efCalls);
 
+        var plainProjSpec = new Specification<Product, string>();
+        plainProjSpec.Query.Select(p => p.Name);
         efCalls.Clear();
-        _ = efEvaluator.GetQuery(db.Products, plainSpec, SpecificationEvaluationStage.ProjectionInput).ToQueryString();
-        var efProjInput = string.Join(",", efCalls);
+        _ = efEvaluator.GetQuery(db.Products, plainProjSpec).ToQueryString();
+        var efPlainProj = string.Join(",", efCalls);
+
+        var distinctProjSpec = new Specification<Product, string>();
+        distinctProjSpec.Query.Select(p => p.Category).Distinct();
+        efCalls.Clear();
+        _ = efEvaluator.GetQuery(db.Products, distinctProjSpec).ToQueryString();
+        var efDistinct = string.Join(",", efCalls);
 
         var orderResultSpec = new Specification<Product, string>();
         orderResultSpec.Query.Select(p => p.Name).OrderBy(n => n);
@@ -287,18 +292,17 @@ static class StageDriver
 
         Check(
             "custom-ef-evaluators",
-            $"full=[{efFull}]; criteria=[{efCriteria}]; projInput=[{efProjInput}]; orderResult=[{efOrderResult}]; group=[{efGroup}]",
-            "full=[all,full]; criteria=[all,criteria]; projInput=[all,projInput]; orderResult=[all,projInput]; group=[all,criteria]");
+            $"full=[{efFull}]; criteria=[{efCriteria}]; plainProj=[{efPlainProj}]; distinct=[{efDistinct}]; orderResult=[{efOrderResult}]; group=[{efGroup}]",
+            "full=[all,full]; criteria=[all,criteria]; plainProj=[all,full]; distinct=[all,full]; orderResult=[all,full]; group=[all,criteria]");
 
-        // 2. Custom IInMemoryEvaluator stage participation across Evaluate and EvaluatePaged
+        // 2. Custom IInMemoryEvaluator stage participation and virtual Evaluate<T> interception
         var memCalls = new List<string>();
         var memEvaluator = new InMemorySpecificationEvaluator(
         [
             WhereEvaluator.Instance,
-            new StageRecordingMemoryEvaluator("all", static _ => true, memCalls),
+            new StageRecordingMemoryEvaluator("all", static s => s is SpecificationEvaluationStage.Full or SpecificationEvaluationStage.CriteriaOnly, memCalls),
             new StageRecordingMemoryEvaluator("full", static s => s == SpecificationEvaluationStage.Full, memCalls),
             new StageRecordingMemoryEvaluator("criteria", static s => s == SpecificationEvaluationStage.CriteriaOnly, memCalls),
-            new StageRecordingMemoryEvaluator("projInput", static s => s == SpecificationEvaluationStage.ProjectionInput, memCalls),
             DistinctEvaluator.Instance,
             OrderEvaluator.Instance,
             PaginationEvaluator.Instance,
@@ -308,6 +312,14 @@ static class StageDriver
         memCalls.Clear();
         _ = memEvaluator.Evaluate(memItems, plainSpec).ToList();
         var memFull = string.Join(",", memCalls);
+
+        memCalls.Clear();
+        _ = memEvaluator.Evaluate(memItems, plainProjSpec).ToList();
+        var memPlainProj = string.Join(",", memCalls);
+
+        memCalls.Clear();
+        _ = memEvaluator.Evaluate(memItems, distinctProjSpec).ToList();
+        var memDistinct = string.Join(",", memCalls);
 
         memCalls.Clear();
         _ = memEvaluator.Evaluate(memItems, orderResultSpec).ToList();
@@ -325,12 +337,17 @@ static class StageDriver
         _ = memEvaluator.EvaluatePaged(memItems, groupSpec, new PagingFilter { Page = 1, PageSize = 2 });
         var memPagedGroup = string.Join(",", memCalls);
 
+        var interceptingMem = new InterceptingMemoryEvaluator();
+        var interceptedPlain = interceptingMem.Evaluate(memItems, plainProjSpec).ToList();
+        var interceptedDistinct = interceptingMem.Evaluate(memItems, distinctProjSpec).ToList();
+        var interceptedOrdered = interceptingMem.Evaluate(memItems, orderResultSpec).ToList();
+
         Check(
             "custom-inmemory-evaluators",
-            $"full=[{memFull}]; orderResult=[{memOrderResult}]; group=[{memGroup}]; pagedOrderResult=[{memPagedOrderResult}]; pagedGroup=[{memPagedGroup}]",
-            "full=[all,full]; orderResult=[all,projInput]; group=[all,criteria]; pagedOrderResult=[all,projInput]; pagedGroup=[all,criteria]");
+            $"full=[{memFull}]; plainProj=[{memPlainProj}]; distinct=[{memDistinct}]; orderResult=[{memOrderResult}]; group=[{memGroup}]; pagedOrderResult=[{memPagedOrderResult}]; pagedGroup=[{memPagedGroup}]; virtualOverride={interceptingMem.EntityCalls}/{interceptedPlain.Count}/{interceptedDistinct.Count}/[{string.Join(",", interceptedOrdered)}]",
+            "full=[all,full]; plainProj=[all,full]; distinct=[all,full]; orderResult=[all,full]; group=[all,criteria]; pagedOrderResult=[all,full]; pagedGroup=[all,criteria]; virtualOverride=3/4/3/[P02,P03,P04,P05]");
 
-        // 3. Re-entrant/nested SpecificationEvaluator.GetQuery override with zero thread-static interference
+        // 3. Re-entrant/nested SpecificationEvaluator.GetQuery override preserves outer Full stage
         var nestedEvaluator = new ReentrantStageEvaluator();
         var nestedSpec = new Specification<Product, string>();
         nestedSpec.Query.Select(p => p.Name).OrderBy(n => n).Skip(1).Take(2);
@@ -342,7 +359,7 @@ static class StageDriver
         Check(
             "reentrant-getquery-override",
             $"stages=[{observedOuterAndInner}]; names=[{string.Join(",", nestedNames)}]; skipAfterProj={nestedSqlHasSkipAfterProjection}",
-            "stages=[ProjectionInput,Full,CriteriaOnly]; names=[P02,P03]; skipAfterProj=True");
+            "stages=[Full,CriteriaOnly]; names=[P02,P03]; skipAfterProj=True");
 
         // 4. RepositoryBase<T> and ContextFactoryRepositoryBase ApplySpecification overrides observe exact stages
         var alphaRepo = new StageTrackingRepository(db);
@@ -353,18 +370,16 @@ static class StageDriver
         var repoCount = await alphaRepo.CountAsync(pagedSpec);
         var repoAny = await alphaRepo.AnyAsync(pagedSpec);
         var repoPage = await alphaRepo.PagedListAsync(pagedSpec, new PagingFilter { Page = 1, PageSize = 2 });
-        _ = alphaRepo.InvokeApply(pagedSpec, SpecificationEvaluationStage.ProjectionInput).ToQueryString();
 
         var factoryRepo = new StageTrackingFactoryRepository(new SimpleContextFactory(options));
         var fList = await factoryRepo.ListAsync(pagedSpec);
         var fCount = await factoryRepo.CountAsync(pagedSpec);
         var fPage = await factoryRepo.PagedListAsync(pagedSpec, new PagingFilter { Page = 1, PageSize = 2 });
-        var fProjCount = await factoryRepo.InvokeApplyCount(pagedSpec, SpecificationEvaluationStage.ProjectionInput);
 
         Check(
             "repository-apply-overrides",
-            $"repoStages=[{string.Join(",", alphaRepo.Stages)}]; repoAlpha={repoList.Count}/{repoCount}/{repoAny}/{repoPage.Pagination.TotalItems}; factoryStages=[{string.Join(",", factoryRepo.Stages)}]; factoryAlpha={fList.Count}/{fCount}/{fPage.Pagination.TotalItems}/{fProjCount}",
-            "repoStages=[Full,CriteriaOnly,CriteriaOnly,CriteriaOnly,Full,ProjectionInput]; repoAlpha=3/3/True/3; factoryStages=[Full,CriteriaOnly,CriteriaOnly,Full,ProjectionInput]; factoryAlpha=3/3/3/3");
+            $"repoStages=[{string.Join(",", alphaRepo.Stages)}]; repoAlpha={repoList.Count}/{repoCount}/{repoAny}/{repoPage.Pagination.TotalItems}; factoryStages=[{string.Join(",", factoryRepo.Stages)}]; factoryAlpha={fList.Count}/{fCount}/{fPage.Pagination.TotalItems}",
+            "repoStages=[Full,CriteriaOnly,CriteriaOnly,CriteriaOnly,Full]; repoAlpha=3/3/True/3; factoryStages=[Full,CriteriaOnly,CriteriaOnly,Full]; factoryAlpha=3/3/3");
     }
 
     private static async Task RunInvalidStageFailureChecks(DbContextOptions<StageContext> options, SqlCaptureInterceptor sqlCapture)
@@ -373,7 +388,6 @@ static class StageDriver
         var repo = new StageTrackingRepository(db);
         var factoryRepo = new StageTrackingFactoryRepository(new SimpleContextFactory(options));
         var spec = new Specification<Product>();
-        const SpecificationEvaluationStage badStage = (SpecificationEvaluationStage)99;
 
         sqlCapture.Reset();
 
@@ -390,22 +404,34 @@ static class StageDriver
             }
         }
 
-        var evalThrew = ThrowsStageOutOfRange(() => _ = SpecificationEvaluator.Default.GetQuery(db.Products, spec, badStage));
-        var repoThrew = ThrowsStageOutOfRange(() => _ = repo.InvokeApply(spec, badStage));
-        var factoryThrew = false;
-        try
+        static async Task<bool> ThrowsStageOutOfRangeAsync(Func<Task> action)
         {
-            _ = await factoryRepo.InvokeApplyCount(spec, badStage);
+            try
+            {
+                await action();
+                return false;
+            }
+            catch (ArgumentOutOfRangeException ex) when (ex.ParamName == "stage")
+            {
+                return true;
+            }
         }
-        catch (ArgumentOutOfRangeException ex) when (ex.ParamName == "stage")
-        {
-            factoryThrew = true;
-        }
+
+        const SpecificationEvaluationStage former2 = (SpecificationEvaluationStage)2;
+        const SpecificationEvaluationStage badStage = (SpecificationEvaluationStage)99;
+
+        var eval2 = ThrowsStageOutOfRange(() => _ = SpecificationEvaluator.Default.GetQuery(db.Products, spec, former2));
+        var repo2 = ThrowsStageOutOfRange(() => _ = repo.InvokeApply(spec, former2));
+        var factory2 = await ThrowsStageOutOfRangeAsync(() => factoryRepo.InvokeApplyCount(spec, former2));
+
+        var eval99 = ThrowsStageOutOfRange(() => _ = SpecificationEvaluator.Default.GetQuery(db.Products, spec, badStage));
+        var repo99 = ThrowsStageOutOfRange(() => _ = repo.InvokeApply(spec, badStage));
+        var factory99 = await ThrowsStageOutOfRangeAsync(() => factoryRepo.InvokeApplyCount(spec, badStage));
 
         Check(
             "invalid-stage-failure",
-            $"eval={evalThrew}; repo={repoThrew}; factory={factoryThrew}; sqlCommands={sqlCapture.Commands.Count}",
-            "eval=True; repo=True; factory=True; sqlCommands=0");
+            $"eval2={eval2}; repo2={repo2}; factory2={factory2}; eval99={eval99}; repo99={repo99}; factory99={factory99}; sqlCommands={sqlCapture.Commands.Count}",
+            "eval2=True; repo2=True; factory2=True; eval99=True; repo99=True; factory99=True; sqlCommands=0");
     }
 }
 
@@ -466,6 +492,22 @@ public sealed class StageRecordingMemoryEvaluator(string name, Func<Specificatio
     }
 }
 
+public sealed class InterceptingMemoryEvaluator : InMemorySpecificationEvaluator
+{
+    public int EntityCalls { get; private set; }
+
+    public override IEnumerable<T> Evaluate<T>(IEnumerable<T> source, ISpecification<T> specification)
+    {
+        EntityCalls++;
+        if (typeof(T) == typeof(Product))
+        {
+            source = ((IEnumerable<Product>)source).Where(p => p.Price >= 20).Cast<T>();
+        }
+
+        return base.Evaluate(source, specification);
+    }
+}
+
 public sealed class ReentrantStageEvaluator : SpecificationEvaluator
 {
     private bool _nestedDone;
@@ -474,11 +516,10 @@ public sealed class ReentrantStageEvaluator : SpecificationEvaluator
     public override IQueryable<T> GetQuery<T>(IQueryable<T> query, ISpecification<T> specification, SpecificationEvaluationStage stage = SpecificationEvaluationStage.Full)
     {
         ObservedStages.Add(stage);
-        if (!_nestedDone && stage == SpecificationEvaluationStage.ProjectionInput)
+        if (!_nestedDone && stage == SpecificationEvaluationStage.Full)
         {
             _nestedDone = true;
-            // Perform nested GetQuery calls for the SAME specification in other stages; outer ProjectionInput must stay intact.
-            _ = GetQuery(query, specification, SpecificationEvaluationStage.Full);
+            // Perform a nested GetQuery call for the SAME specification in CriteriaOnly; outer Full must stay intact.
             _ = GetQuery(query, specification, SpecificationEvaluationStage.CriteriaOnly);
         }
 

@@ -383,46 +383,11 @@ public class InMemorySpecificationEvaluatorTests
     }
 
     [Fact]
-    public void Evaluate_RunsCustomNonCriteriaEvaluator_ForPostProjectionOrderingAndDistinct()
-    {
-        var calls = new List<string>();
-        var customNonCriteria = new RecordingNonCriteriaMemoryEvaluator("custom", calls);
-        var evaluator = new InMemorySpecificationEvaluator(
-        [
-            WhereEvaluator.Instance,
-            DistinctEvaluator.Instance,
-            customNonCriteria,
-            OrderEvaluator.Instance,
-            PaginationEvaluator.Instance,
-        ]);
-
-        var customers = new List<Customer>
-        {
-            new(2, "B", "Last"),
-            new(1, "A", "Last"),
-            new(3, "A", "Last"),
-        };
-
-        var orderedSpec = new Specification<Customer, string>();
-        orderedSpec.Query.Select(x => x.FirstName).OrderBy(x => x);
-
-        evaluator.Evaluate(customers, orderedSpec).Should().Equal("A", "A", "B");
-        calls.Should().Equal("custom");
-
-        calls.Clear();
-        var distinctSpec = new Specification<Customer, string>();
-        distinctSpec.Query.Distinct().Select(x => x.FirstName);
-
-        evaluator.Evaluate(customers, distinctSpec).Should().Equal("B", "A");
-        calls.Should().Equal("custom");
-    }
-
-    [Fact]
-    public void SearchMemoryEvaluator_AppliesToAllThreeStagesOnly()
+    public void SearchMemoryEvaluator_AppliesToFullAndCriteriaOnly()
     {
         SearchMemoryEvaluator.Instance.AppliesTo(SpecificationEvaluationStage.Full).Should().BeTrue();
         SearchMemoryEvaluator.Instance.AppliesTo(SpecificationEvaluationStage.CriteriaOnly).Should().BeTrue();
-        SearchMemoryEvaluator.Instance.AppliesTo(SpecificationEvaluationStage.ProjectionInput).Should().BeTrue();
+        SearchMemoryEvaluator.Instance.AppliesTo((SpecificationEvaluationStage)2).Should().BeFalse();
         SearchMemoryEvaluator.Instance.AppliesTo((SpecificationEvaluationStage)99).Should().BeFalse();
     }
 
@@ -433,10 +398,9 @@ public class InMemorySpecificationEvaluatorTests
         var evaluator = new InMemorySpecificationEvaluator(
         [
             WhereEvaluator.Instance,
-            new StageRecordingMemoryEvaluator("all", static _ => true, calls),
+            new StageRecordingMemoryEvaluator("all", static s => s is SpecificationEvaluationStage.Full or SpecificationEvaluationStage.CriteriaOnly, calls),
             new StageRecordingMemoryEvaluator("full", static s => s == SpecificationEvaluationStage.Full, calls),
             new StageRecordingMemoryEvaluator("criteria", static s => s == SpecificationEvaluationStage.CriteriaOnly, calls),
-            new StageRecordingMemoryEvaluator("projInput", static s => s == SpecificationEvaluationStage.ProjectionInput, calls),
             DistinctEvaluator.Instance,
             OrderEvaluator.Instance,
             PaginationEvaluator.Instance,
@@ -455,6 +419,40 @@ public class InMemorySpecificationEvaluatorTests
         evaluator.Evaluate(customers, entitySpec).Should().HaveCount(3);
         calls.Should().Equal("all", "full");
 
+        calls.Clear();
+        evaluator.EvaluatePaged(customers, entitySpec, new OpenSpecification.Paging.PagingFilter { Page = 1, PageSize = 2 }).Items.Should().HaveCount(2);
+        calls.Should().Equal("all", "full");
+
+        var plainProjSpec = new Specification<Customer, string>();
+        plainProjSpec.Query.Select(x => x.FirstName);
+        calls.Clear();
+        evaluator.Evaluate(customers, plainProjSpec).Should().Equal("B", "A", "A");
+        calls.Should().Equal("all", "full");
+
+        calls.Clear();
+        evaluator.EvaluatePaged(customers, plainProjSpec, new OpenSpecification.Paging.PagingFilter { Page = 1, PageSize = 2 }).Items.Should().Equal("B", "A");
+        calls.Should().Equal("all", "full");
+
+        var distinctSpec = new Specification<Customer, string>();
+        distinctSpec.Query.Distinct().Select(x => x.FirstName);
+        calls.Clear();
+        evaluator.Evaluate(customers, distinctSpec).Should().Equal("B", "A");
+        calls.Should().Equal("all", "full");
+
+        calls.Clear();
+        evaluator.EvaluatePaged(customers, distinctSpec, new OpenSpecification.Paging.PagingFilter { Page = 1, PageSize = 10 }).Items.Should().Equal("B", "A");
+        calls.Should().Equal("all", "full");
+
+        var orderResultSpec = new Specification<Customer, string>();
+        orderResultSpec.Query.Select(x => x.FirstName).OrderBy(x => x);
+        calls.Clear();
+        evaluator.Evaluate(customers, orderResultSpec).Should().Equal("A", "A", "B");
+        calls.Should().Equal("all", "full");
+
+        calls.Clear();
+        evaluator.EvaluatePaged(customers, orderResultSpec, new OpenSpecification.Paging.PagingFilter { Page = 1, PageSize = 10 }).Items.Should().Equal("A", "A", "B");
+        calls.Should().Equal("all", "full");
+
         var groupSpec = new Specification<Customer, string>();
         groupSpec.Query.GroupBy(x => x.FirstName).Select(g => g.Key);
         calls.Clear();
@@ -465,30 +463,54 @@ public class InMemorySpecificationEvaluatorTests
         evaluator.EvaluatePaged(customers, groupSpec, new OpenSpecification.Paging.PagingFilter { Page = 1, PageSize = 10 }).Items.Should().HaveCount(2);
         calls.Should().Equal("all", "criteria");
 
+        calls.Clear();
+        evaluator.CountProjected(customers, distinctSpec).Should().Be(2);
+        calls.Should().Equal("all", "criteria");
+    }
+
+    [Fact]
+    public void DerivedEvaluatorOverride_InterceptsOrdinaryAndShapedNonGroupedProjections_AndRunsActionsOnceInOrder()
+    {
+        var evaluator = new InterceptingInMemoryEvaluator();
+        List<Customer> customers =
+        [
+            new(2, "B", "Last"),
+            new(1, "A", "Last"),
+            new(3, "A", "Last"),
+            new(99, "Excluded", "Last"),
+        ];
+
+        var plainSpec = new Specification<Customer, string>();
+        plainSpec.Query.Select(c => c.FirstName);
+        evaluator.Evaluate(customers, plainSpec).Should().Equal("B", "A", "A");
+        evaluator.EntityEvaluateCalls.Should().Be(1);
+
         var distinctSpec = new Specification<Customer, string>();
-        distinctSpec.Query.Distinct().Select(x => x.FirstName);
-        calls.Clear();
+        distinctSpec.Query.Distinct().Select(c => c.FirstName);
         evaluator.Evaluate(customers, distinctSpec).Should().Equal("B", "A");
-        calls.Should().Equal("all", "projInput");
+        evaluator.EntityEvaluateCalls.Should().Be(2);
 
-        calls.Clear();
-        evaluator.EvaluatePaged(customers, distinctSpec, new OpenSpecification.Paging.PagingFilter { Page = 1, PageSize = 10 }).Items.Should().Equal("B", "A");
-        calls.Should().Equal("all", "projInput");
+        var actionLog = new List<string>();
+        var entityBase = new Specification<Customer>();
+        entityBase.Query.PostProcessingAction(items =>
+        {
+            actionLog.Add("entity");
+            return items.Where(c => c.Id != 2);
+        });
+        var shapedProjection = new Specification<Customer, string>();
+        shapedProjection.Query
+            .Select(c => c.FirstName)
+            .OrderBy(n => n)
+            .PostProcessingAction(items =>
+            {
+                actionLog.Add("result");
+                return items.Select(n => n.ToLowerInvariant());
+            });
+        var composed = entityBase.WithProjectionOf(shapedProjection);
 
-        var orderResultSpec = new Specification<Customer, string>();
-        orderResultSpec.Query.Select(x => x.FirstName).OrderBy(x => x);
-        calls.Clear();
-        evaluator.Evaluate(customers, orderResultSpec).Should().Equal("A", "A", "B");
-        calls.Should().Equal("all", "projInput");
-
-        calls.Clear();
-        evaluator.EvaluatePaged(customers, orderResultSpec, new OpenSpecification.Paging.PagingFilter { Page = 1, PageSize = 10 }).Items.Should().Equal("A", "A", "B");
-        calls.Should().Equal("all", "projInput");
-
-        // Plain entity EvaluatePaged runs Full stage evaluators (PaginationEvaluator is a no-op after EnsurePageable).
-        calls.Clear();
-        evaluator.EvaluatePaged(customers, entitySpec, new OpenSpecification.Paging.PagingFilter { Page = 1, PageSize = 2 }).Items.Should().HaveCount(2);
-        calls.Should().Equal("all", "full");
+        evaluator.Evaluate(customers, composed).Should().Equal("a", "a");
+        evaluator.EntityEvaluateCalls.Should().Be(3);
+        actionLog.Should().Equal("entity", "result");
     }
 
     [Fact]
@@ -560,20 +582,19 @@ public class InMemorySpecificationEvaluatorTests
         }
     }
 
-    private sealed class RecordingNonCriteriaMemoryEvaluator(string name, List<string> calls) : IEvaluator, IInMemoryEvaluator
+    private sealed class InterceptingInMemoryEvaluator : InMemorySpecificationEvaluator
     {
-        public bool AppliesTo(SpecificationEvaluationStage stage) => stage is SpecificationEvaluationStage.Full or SpecificationEvaluationStage.ProjectionInput;
+        public int EntityEvaluateCalls { get; private set; }
 
-        public IQueryable<T> GetQuery<T>(IQueryable<T> query, ISpecification<T> specification) where T : class
+        public override IEnumerable<T> Evaluate<T>(IEnumerable<T> source, ISpecification<T> specification)
         {
-            calls.Add(name);
-            return query;
-        }
+            EntityEvaluateCalls++;
+            if (typeof(T) == typeof(Customer))
+            {
+                source = ((IEnumerable<Customer>)source).Where(c => c.Id != 99).Cast<T>();
+            }
 
-        public IEnumerable<T> Evaluate<T>(IEnumerable<T> query, ISpecification<T> specification)
-        {
-            calls.Add(name);
-            return query;
+            return base.Evaluate(source, specification);
         }
     }
 

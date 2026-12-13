@@ -1,6 +1,6 @@
 # Separate entity, group, and projected stages and reject conflicting clauses
 
-A **Projection Specification** stores **Clauses** separately for the entity, group, and projected **Pipeline Stages**. For example, entity paging uses `Skip` and `Take`, while post-projection paging uses `ResultSkip` and `ResultTake`. **Evaluators** accept an explicit **Evaluation Stage** (`Full`, `CriteriaOnly`, or `ProjectionInput`).
+A **Projection Specification** stores **Clauses** separately for the entity, group, and projected **Pipeline Stages**. For example, entity paging uses `Skip` and `Take`, while post-projection paging uses `ResultSkip` and `ResultTake`. **Evaluators** accept an explicit **Evaluation Stage** (`Full` or `CriteriaOnly`).
 
 - Entity ordering can accompany post-projection paging, as in `OrderBy(x => x.Id).Select(x => x.Name).Take(10)`. It conflicts with projected `Distinct` and post-projection ordering.
 - Entity paging, including `Skip(0)`, conflicts with projected `Distinct`, post-projection ordering, and post-projection paging.
@@ -19,4 +19,5 @@ Evaluation throws `NotSupportedException` for conflicting stages, including conf
 
 - `Skip` and `Take` before `Select` or `SelectMany` slice entities. After projection they slice projected rows.
 - Every `IEvaluator` and `IInMemoryEvaluator` declares its stage participation through `AppliesTo(SpecificationEvaluationStage)`.
+- Non-grouped **Projection Specifications** (including `Distinct` and post-projection ordering) evaluate their entity **Clauses** through `SpecificationEvaluationStage.Full` because stage conflict validation already prevents entity ordering and entity paging alongside projected `Distinct` or post-projection ordering, and `DistinctEvaluator` skips projection specifications. **Grouped Projections** evaluate entity **Criteria** through `SpecificationEvaluationStage.CriteriaOnly`.
 - The **Paging Filter** controls paging for `PagedListAsync`, `ToPagedListAsync`, and `EvaluatePaged`. These operations reject a positive `Skip` or any `Take`, including `Take(0)`, at any applicable stage. A lone `Skip(0)` is allowed because it leaves the offset unchanged.

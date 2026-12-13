@@ -27,22 +27,19 @@ public class Repository_EvaluationStageTests(TestFactory factory) : IntegrationT
         var count = await repo.CountAsync(spec);
         var any = await repo.AnyAsync(spec);
         var page = await repo.PagedListAsync(spec, new PagingFilter { Page = 1, PageSize = 1 });
-        var projectionInputCount = await repo.InvokeApply(spec, SpecificationEvaluationStage.ProjectionInput).CountAsync();
 
         list.Select(c => c.Name).Should().Equal("Alpha-1", "Alpha-2");
         count.Should().Be(2);
         any.Should().BeTrue();
         page.Pagination.TotalItems.Should().Be(2);
         page.Items.Select(c => c.Name).Should().Equal("Alpha-1");
-        projectionInputCount.Should().Be(2);
 
         repo.ObservedStages.Should().Equal(
             SpecificationEvaluationStage.Full,
             SpecificationEvaluationStage.CriteriaOnly,
             SpecificationEvaluationStage.CriteriaOnly,
             SpecificationEvaluationStage.CriteriaOnly,
-            SpecificationEvaluationStage.Full,
-            SpecificationEvaluationStage.ProjectionInput);
+            SpecificationEvaluationStage.Full);
     }
 
     [Fact]
@@ -63,26 +60,25 @@ public class Repository_EvaluationStageTests(TestFactory factory) : IntegrationT
         var count = await repo.CountAsync(spec);
         var any = await repo.AnyAsync(spec);
         var page = await repo.PagedListAsync(spec, new PagingFilter { Page = 1, PageSize = 1 });
-        var projectionInputCount = await repo.InvokeApplyCountAsync(spec, SpecificationEvaluationStage.ProjectionInput);
 
         list.Select(c => c.Name).Should().Equal("Alpha-1", "Alpha-2");
         count.Should().Be(2);
         any.Should().BeTrue();
         page.Pagination.TotalItems.Should().Be(2);
         page.Items.Select(c => c.Name).Should().Equal("Alpha-1");
-        projectionInputCount.Should().Be(2);
 
         repo.ObservedStages.Should().Equal(
             SpecificationEvaluationStage.Full,
             SpecificationEvaluationStage.CriteriaOnly,
             SpecificationEvaluationStage.CriteriaOnly,
             SpecificationEvaluationStage.CriteriaOnly,
-            SpecificationEvaluationStage.Full,
-            SpecificationEvaluationStage.ProjectionInput);
+            SpecificationEvaluationStage.Full);
     }
 
-    [Fact]
-    public async Task ApplySpecification_ThrowsArgumentOutOfRangeExceptionWithZeroSql_GivenInvalidStage()
+    [Theory]
+    [InlineData((SpecificationEvaluationStage)2)]
+    [InlineData((SpecificationEvaluationStage)99)]
+    public async Task ApplySpecification_ThrowsArgumentOutOfRangeExceptionWithZeroSql_GivenInvalidStage(SpecificationEvaluationStage badStage)
     {
         var capture = new SqlCaptureInterceptor();
         var options = new DbContextOptionsBuilder<TestDbContext>(_factory.DbContextOptions)
@@ -93,7 +89,6 @@ public class Repository_EvaluationStageTests(TestFactory factory) : IntegrationT
         var repo = new StageTrackingRepository(db);
         var factoryRepo = new StageTrackingFactoryRepository(new SimpleContextFactory(options));
         var spec = new Specification<Country>();
-        const SpecificationEvaluationStage badStage = (SpecificationEvaluationStage)99;
 
         var repoAct = () => _ = repo.InvokeApply(spec, badStage);
         repoAct.Should().Throw<ArgumentOutOfRangeException>().WithParameterName("stage");

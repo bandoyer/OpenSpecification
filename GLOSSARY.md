@@ -73,7 +73,7 @@ One of the three ordered phases in which **Clauses** execute: the entity stage b
 _Avoid_: Query phase, builder stage, evaluation phase
 
 **Evaluation Stage**:
-The subset of a **Specification**'s **Clauses** an **Evaluator** applies for a given operation: full query, criteria-only (for counts, existence checks, and pre-group input), or projection input (before post-projection shaping).
+The subset of a **Specification**'s **Clauses** an **Evaluator** applies for a given operation: full query (including non-grouped projection inputs) or criteria-only (for counts, existence checks, and pre-group input).
 _Avoid_: Evaluation mode, criteria-only flag, partial evaluation
 
 **Evaluator**:
