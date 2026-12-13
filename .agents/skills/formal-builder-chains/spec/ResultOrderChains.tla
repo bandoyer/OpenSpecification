@@ -12,9 +12,9 @@
 \*   - src/OpenSpecification/Builders/Builder_GroupBy.cs (1-arg GroupBy -> Select, 2-arg GroupBy, post-select OrderBy / ThenBy, StripOrderedResultBuilder)
 \*   - src/OpenSpecification/Specification.cs (Query factory, _resultOrderSteps / AddResultOrderStep:
 \*     one OrderExpressionInfo<TResult> appended per emitted OrderBy / ThenBy)
-\*   - src/OpenSpecification/Internals/ResultOrderPlan.cs (ResultOrderHelper.GetSteps / Apply: consumer of
-\*     _resultOrderSteps; a hand-written or re-implemented ResultOrderExpressions bypasses the builders
-\*     and is not modeled)
+\*   - src/OpenSpecification/Internals/ResultOrderPlan.cs (ResultOrderHelper.GetSteps reads the builder's
+\*     _resultOrderSteps. Custom Specifications bypass the builders and are outside this model.)
+\*   - src/OpenSpecification/Internals/OrderChain.cs (applies steps in the recorded order)
 \*   - src/OpenSpecification/Internals/GroupByPlan.cs (consumer of _resultOrderSteps in grouped Apply)
 \*
 \* Sync commit: 75334aafe389ca650339c36763ddd2dee1d9f45d

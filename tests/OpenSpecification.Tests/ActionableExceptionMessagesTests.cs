@@ -341,11 +341,6 @@ public class ActionableExceptionMessagesTests
         (await FluentActions.Awaiting(() => repo.ListAsync(spec)).Should().ThrowAsync<ArgumentException>()
                 .WithParameterName("specification").WithMessage(expected))
             .Which.GetType().Should().Be<ArgumentException>();
-
-        var oneOrMany = ResultOrderHelper.GetSteps(spec);
-        FluentActions.Invoking(() => ResultOrderHelper.Apply(_customers.Select(c => c.Name).AsQueryable(), oneOrMany, spec))
-            .Should().Throw<ArgumentException>()
-            .Where(ex => ex.GetType() == typeof(ArgumentException)).WithParameterName("specification").WithMessage(expected);
     }
 
     [Theory]
@@ -361,9 +356,6 @@ public class ActionableExceptionMessagesTests
         FluentActions.Invoking(() => spec.Evaluate(_customers).ToList()).Should().Throw<ArgumentException>()
             .Where(ex => ex.GetType() == typeof(ArgumentException)).WithParameterName("specification").WithMessage(expected);
         FluentActions.Invoking(() => spec.EvaluatePaged(_customers, filter)).Should().Throw<ArgumentException>()
-            .Where(ex => ex.GetType() == typeof(ArgumentException)).WithParameterName("specification").WithMessage(expected);
-        FluentActions.Invoking(() => ResultOrderHelper.Apply(_customers.Select(c => c.Name).AsQueryable(), ResultOrderHelper.GetSteps(spec), spec))
-            .Should().Throw<ArgumentException>()
             .Where(ex => ex.GetType() == typeof(ArgumentException)).WithParameterName("specification").WithMessage(expected);
     }
 
