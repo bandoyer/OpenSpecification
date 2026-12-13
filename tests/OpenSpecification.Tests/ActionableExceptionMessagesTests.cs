@@ -135,7 +135,7 @@ public class ActionableExceptionMessagesTests
         bool isDistinct,
         OrderExpressionInfo<Customer>[] entityOrders,
         IEnumerable<OrderExpressionInfo<string>> resultOrders,
-        int skip = -1) : ISpecification<Customer, string>
+        int skip = -1, int resultTake = -1) : ISpecification<Customer, string>
     {
         public Expression<Func<Customer, string>>? Selector => c => c.Name;
         public Expression<Func<Customer, IEnumerable<string>>>? SelectorMany => null;
@@ -143,7 +143,7 @@ public class ActionableExceptionMessagesTests
         Func<IEnumerable<Customer>, IEnumerable<Customer>>? ISpecification<Customer>.PostProcessingAction => null;
         public IEnumerable<OrderExpressionInfo<string>> ResultOrderExpressions => resultOrders;
         public int ResultSkip => -1;
-        public int ResultTake => -1;
+        public int ResultTake => resultTake;
         public bool IsGrouped => false;
         public Dictionary<string, object> Items { get; } = [];
         public IEnumerable<WhereExpressionInfo<Customer>> WhereExpressions => [];
@@ -215,17 +215,55 @@ public class ActionableExceptionMessagesTests
         }
     }
 
-    [Fact]
-    public void ResultOrderExpressions_AreReadOnce_SoASinglePassSequenceStillOrders()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ReusingCustomProjection_PreservesOrderingAcrossOperations(bool orderEntities)
     {
-        var steps = new Queue<OrderExpressionInfo<string>>([OrderExpressionInfo<string>.Create(n => n, OrderTypeEnum.OrderByDescending)]);
-        var spec = new CustomProjectedOrder(true, [], ReadSteps());
-        InMemorySpecificationEvaluator.Default.Evaluate(_customers, spec).Should().Equal("bob", "ann");
+        var spec = orderEntities
+            ? new CustomProjectedOrder(false, [OrderExpressionInfo<Customer>.Create(c => c.Id, OrderTypeEnum.OrderByDescending)], [], skip: 0)
+            : new CustomProjectedOrder(true, [], ReadSteps());
+        var repo = new InMemoryRepository<Customer>(_customers);
+        var filter = new PagingFilter { Page = 1, PageSize = 1 };
 
-        IEnumerable<OrderExpressionInfo<string>> ReadSteps()
+        spec.Describe().Should().Contain(orderEntities ? "Skip(0)" : "ResultOrderBy(1)");
+        (await repo.CountAsync(spec)).Should().Be(2);
+        (await repo.AnyAsync(spec)).Should().BeTrue();
+        (await repo.ListAsync(spec)).Should().Equal("bob", "ann");
+        (await repo.PagedListAsync(spec, filter)).Items.Should().Equal("bob");
+        spec.Evaluate(_customers).Should().Equal("bob", "ann");
+
+        static IEnumerable<OrderExpressionInfo<string>> ReadSteps()
         {
-            while (steps.TryDequeue(out var step)) yield return step;
+            yield return OrderExpressionInfo<string>.Create(n => n, OrderTypeEnum.OrderByDescending);
         }
+    }
+
+    [Fact]
+    public void CustomEntityOrder_AppliesBeforeProjectedTake()
+    {
+        var order = OrderExpressionInfo<Customer>.Create(c => c.Id, OrderTypeEnum.OrderByDescending);
+        var spec = new CustomProjectedOrder(false, [order], [], resultTake: 1);
+        spec.Evaluate(_customers).Should().Equal("bob");
+    }
+
+    [Fact]
+    public async Task PagedListAsync_RejectsCustomProjectionConflictBeforeCallingEvaluator()
+    {
+        var repo = new InMemoryRepository<Customer>(_customers, evaluator: new UnexpectedEvaluator());
+        var spec = new CustomProjectedOrder(false,
+            [OrderExpressionInfo<Customer>.Create(c => c.Id, OrderTypeEnum.OrderBy)],
+            [OrderExpressionInfo<string>.Create(n => n, OrderTypeEnum.OrderBy)], skip: 0);
+
+        await FluentActions.Awaiting(() => repo.PagedListAsync(spec, new PagingFilter { Page = 1, PageSize = 1 }))
+            .Should().ThrowAsync<NotSupportedException>().WithMessage("*applies entity Skip or Take before post-projection OrderBy*");
+    }
+
+    private sealed class UnexpectedEvaluator : InMemorySpecificationEvaluator
+    {
+        public override PagedResult<TResult> EvaluatePaged<T, TResult>(
+            IEnumerable<T> source, ISpecification<T, TResult> specification, IPagingFilter filter, PaginationSettings settings)
+            => throw new InvalidOperationException("An invalid projection reached the evaluator.");
     }
 
     [Fact]

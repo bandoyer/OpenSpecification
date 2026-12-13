@@ -1,12 +1,14 @@
-using System.Collections;
 using System.Linq.Expressions;
 using OpenSpecification.Paging;
+using OpenSpecification.Testing;
 
 namespace Tests.Evaluators;
 
 [Collection("SharedCollection")]
 public class SpecificationEvaluatorReimplementedMembersTests(TestFactory factory) : IntegrationTest(factory)
 {
+    private readonly TestFactory _factory = factory;
+
     private async Task SeedNamesAsync() => await SeedRangeAsync<Country>([new() { Name = "Z" }, new() { Name = "A" }, new() { Name = "A" }]);
 
     [Fact]
@@ -57,34 +59,48 @@ public class SpecificationEvaluatorReimplementedMembersTests(TestFactory factory
     }
 
     [Fact]
-    public async Task SinglePassOrdering_Custom_EnumeratedAtMostOnceAcrossListAndPaged()
+    public async Task ReusableCustomProjectionSpecs_GiveStableResultsAcrossScopedFactoryDbSetAndMemory()
     {
         await SeedRangeAsync<Country>([new() { Name = "A" }, new() { Name = "B" }, new() { Name = "C" }]);
         var repo = new Repository<Country>(DbContext);
+        var factoryRepo = new CustomFactoryRepository(new RecordingContextFactory(_factory.DbContextOptions));
+        var inMemory = await DbContext.Countries.AsNoTracking().ToListAsync();
+        var memoryRepo = new InMemoryRepository<Country>(inMemory);
         var filter = new PagingFilter { Page = 1, PageSize = 2 };
 
-        var customList = new CustomSinglePassProjectedSpec(skip: -1, isDistinct: false, entityOrder: true, resultOrder: false);
-        (await repo.ListAsync(customList)).Should().Equal("C", "B", "A");
-        customList.OrderEnumerations.Should().Be(1);
+        var entityOrder = new CustomProjectedCountrySpec(skip: 0, isDistinct: false, entityOrder: true, resultOrder: false);
+        var resultOrder = new CustomProjectedCountrySpec(skip: -1, isDistinct: false, entityOrder: false, resultOrder: true);
+        entityOrder.Describe().Should().Contain("OrderBy(1)").And.Contain("Skip(0)");
+        resultOrder.Describe().Should().Contain("ResultOrderBy(1)");
 
-        var customSkipZero = new CustomSinglePassProjectedSpec(skip: 0, isDistinct: false, entityOrder: true, resultOrder: false);
-        (await repo.PagedListAsync(customSkipZero, filter)).Items.Should().Equal("C", "B");
-        customSkipZero.OrderEnumerations.Should().Be(1);
-        customSkipZero.ResultOrderEnumerations.Should().BeLessThanOrEqualTo(1);
+        await CheckOrder(repo, entityOrder);
+        await CheckOrder(factoryRepo, resultOrder);
+        await CheckOrder(memoryRepo, resultOrder);
 
-        var customDistinct = new CustomSinglePassProjectedSpec(skip: -1, isDistinct: true, entityOrder: false, resultOrder: false);
-        (await repo.PagedListAsync(customDistinct, filter)).Items.Should().HaveCount(2);
-        customDistinct.OrderEnumerations.Should().BeLessThanOrEqualTo(1);
-        customDistinct.ResultOrderEnumerations.Should().BeLessThanOrEqualTo(1);
+        async Task CheckOrder(IReadRepositoryBase<Country> repository, CustomProjectedCountrySpec spec)
+        {
+            (await repository.CountAsync(spec)).Should().Be(3);
+            (await repository.AnyAsync(spec)).Should().BeTrue();
+            (await repository.ListAsync(spec)).Should().Equal("C", "B", "A");
+            var page = await repository.PagedListAsync(spec, filter);
+            page.Items.Should().Equal("C", "B");
+            page.Pagination.TotalItems.Should().Be(3);
+            (await repository.ListAsync(spec)).Should().Equal("C", "B", "A");
+        }
 
-        var customResultOrder = new CustomSinglePassProjectedSpec(skip: -1, isDistinct: false, entityOrder: false, resultOrder: true);
-        (await repo.PagedListAsync(customResultOrder, filter)).Items.Should().Equal("C", "B");
-        customResultOrder.OrderEnumerations.Should().BeLessThanOrEqualTo(1);
-        customResultOrder.ResultOrderEnumerations.Should().Be(1);
+        var customDistinct = new CustomProjectedCountrySpec(skip: -1, isDistinct: true, entityOrder: false, resultOrder: false);
+        customDistinct.Describe().Should().Contain("Select").And.Contain("Distinct");
+        (await DbContext.Countries.CountAsync(customDistinct)).Should().Be(3);
+        (await DbContext.Countries.AnyAsync(customDistinct)).Should().BeTrue();
+        (await DbContext.Countries.ToListAsync(customDistinct)).Should().BeEquivalentTo(["A", "B", "C"]);
+        var distinctPage = await DbContext.Countries.ToPagedListAsync(customDistinct, filter);
+        distinctPage.Items.Should().HaveCount(2);
+        distinctPage.Pagination.TotalItems.Should().Be(3);
+        (await DbContext.Countries.ToListAsync(customDistinct)).Should().BeEquivalentTo(["A", "B", "C"]);
     }
 
     [Fact]
-    public async Task PagedListAsync_WithCustomApplySpecificationOrNonValidatingEvaluator_StillValidatesBuiltInOrderingConflicts()
+    public async Task PagedListAsync_WithCustomApplySpecificationOrNonValidatingEvaluator_ValidatesBuiltInAndCustomProjectionConflicts()
     {
         await SeedRangeAsync<Country>([new() { Name = "A" }, new() { Name = "B" }, new() { Name = "C" }]);
         var filter = new PagingFilter { Page = 1, PageSize = 2 };
@@ -92,10 +108,16 @@ public class SpecificationEvaluatorReimplementedMembersTests(TestFactory factory
         var orderDistinct = Specification.For<Country, string?>(q => q.OrderBy(c => c.Name).Select(c => c.Name).Distinct());
         var orderGroupBy = Specification.For<Country, string?>(q => q.OrderBy(c => c.Name).GroupBy(c => c.Name).Select(g => g.Key));
         var skipZeroDistinct = Specification.For<Country, string?>(q => q.Skip(0).Select(c => c.Name).Distinct());
+        var customOrderDistinct = new CustomProjectedCountrySpec(skip: -1, isDistinct: true, entityOrder: true, resultOrder: false);
+        var customSkipZeroResultOrder = new CustomProjectedCountrySpec(skip: 0, isDistinct: false, entityOrder: true, resultOrder: true);
 
         var directRepo = new DirectProjectionRepository(DbContext);
         await FluentActions.Awaiting(() => directRepo.PagedListAsync(orderDistinct, filter))
             .Should().ThrowAsync<NotSupportedException>().WithMessage("*orders entities before a distinct projection*");
+        await FluentActions.Awaiting(() => directRepo.PagedListAsync(customOrderDistinct, filter))
+            .Should().ThrowAsync<NotSupportedException>().WithMessage("*orders entities before a distinct projection*");
+        await FluentActions.Awaiting(() => directRepo.PagedListAsync(customSkipZeroResultOrder, filter))
+            .Should().ThrowAsync<NotSupportedException>().WithMessage("*applies entity Skip or Take before post-projection OrderBy*");
 
         var nonValidatingRepo = new CustomEvaluatorRepository(DbContext, new NonValidatingProjectionEvaluator());
         await FluentActions.Awaiting(() => nonValidatingRepo.PagedListAsync(orderDistinct, filter))
@@ -104,6 +126,16 @@ public class SpecificationEvaluatorReimplementedMembersTests(TestFactory factory
             .Should().ThrowAsync<NotSupportedException>().WithMessage("*orders entities before GroupBy*");
         await FluentActions.Awaiting(() => nonValidatingRepo.PagedListAsync(skipZeroDistinct, filter))
             .Should().ThrowAsync<NotSupportedException>().WithMessage("*applies entity Skip or Take before a distinct projection*");
+        await FluentActions.Awaiting(() => nonValidatingRepo.PagedListAsync(customOrderDistinct, filter))
+            .Should().ThrowAsync<NotSupportedException>().WithMessage("*orders entities before a distinct projection*");
+        await FluentActions.Awaiting(() => nonValidatingRepo.PagedListAsync(customSkipZeroResultOrder, filter))
+            .Should().ThrowAsync<NotSupportedException>().WithMessage("*applies entity Skip or Take before post-projection OrderBy*");
+
+        var contextFactory = new RecordingContextFactory(_factory.DbContextOptions);
+        var nonValidatingFactoryRepo = new CustomFactoryRepository(contextFactory, new NonValidatingProjectionEvaluator());
+        await FluentActions.Awaiting(() => nonValidatingFactoryRepo.PagedListAsync(customSkipZeroResultOrder, filter))
+            .Should().ThrowAsync<NotSupportedException>().WithMessage("*applies entity Skip or Take before post-projection OrderBy*");
+        contextFactory.Made.Should().BeEmpty();
     }
 
     [Fact]
@@ -180,6 +212,15 @@ public class SpecificationEvaluatorReimplementedMembersTests(TestFactory factory
     private sealed class CustomEvaluatorRepository(DbContext dbContext, ISpecificationEvaluator evaluator)
         : RepositoryBase<Country>(dbContext, evaluator);
 
+    private sealed class CustomFactoryRepository : ContextFactoryRepositoryBase<Country, TestDbContext>
+    {
+        public CustomFactoryRepository(IDbContextFactory<TestDbContext> contextFactory)
+            : base(contextFactory) { }
+
+        public CustomFactoryRepository(IDbContextFactory<TestDbContext> contextFactory, ISpecificationEvaluator evaluator)
+            : base(contextFactory, evaluator) { }
+    }
+
     private sealed class NonValidatingProjectionEvaluator : SpecificationEvaluator
     {
         public override IQueryable<TResult> GetQuery<T, TResult>(IQueryable<T> query, ISpecification<T, TResult> specification)
@@ -189,23 +230,6 @@ public class SpecificationEvaluatorReimplementedMembersTests(TestFactory factory
                 ? query.Select(specification.Selector)
                 : query.SelectMany(specification.SelectorMany!);
         }
-    }
-
-    private sealed class StrictSinglePassEnumerable<T>(params T[] items) : IEnumerable<T>
-    {
-        public int Enumerations { get; private set; }
-
-        public IEnumerator<T> GetEnumerator()
-        {
-            Enumerations++;
-            if (Enumerations > 1)
-                throw new InvalidOperationException($"Enumerated {Enumerations} times.");
-
-            foreach (var item in items)
-                yield return item;
-        }
-
-        IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
     }
 
     private sealed class ReimplementedOrdering : Specification<Country, string?>, ISpecification<Country, string?>
@@ -230,29 +254,19 @@ public class SpecificationEvaluatorReimplementedMembersTests(TestFactory factory
         bool ISpecification<Country, string?>.IsGrouped => true;
     }
 
-    private sealed class CustomSinglePassProjectedSpec(int skip, bool isDistinct, bool entityOrder, bool resultOrder) : ISpecification<Country, string?>
+    private sealed class CustomProjectedCountrySpec(int skip, bool isDistinct, bool entityOrder, bool resultOrder) : ISpecification<Country, string?>
     {
-        private readonly StrictSinglePassEnumerable<OrderExpressionInfo<Country>> _orders = entityOrder
-            ? new(OrderExpressionInfo<Country>.Create(c => c.Name, OrderTypeEnum.OrderByDescending))
-            : new();
-        private readonly StrictSinglePassEnumerable<OrderExpressionInfo<string?>> _resultOrders = resultOrder
-            ? new(OrderExpressionInfo<string?>.Create(n => n, OrderTypeEnum.OrderByDescending))
-            : new();
-
-        public int OrderEnumerations => _orders.Enumerations;
-        public int ResultOrderEnumerations => _resultOrders.Enumerations;
-
         public Expression<Func<Country, string?>>? Selector => c => c.Name;
         public Expression<Func<Country, IEnumerable<string?>>>? SelectorMany => null;
         public Func<IEnumerable<string?>, IEnumerable<string?>>? PostProcessingAction => null;
         Func<IEnumerable<Country>, IEnumerable<Country>>? ISpecification<Country>.PostProcessingAction => null;
-        public IEnumerable<OrderExpressionInfo<string?>> ResultOrderExpressions => _resultOrders;
+        public IEnumerable<OrderExpressionInfo<string?>> ResultOrderExpressions => ReadResultOrders();
         public int ResultSkip => -1;
         public int ResultTake => -1;
         public bool IsGrouped => false;
         public Dictionary<string, object> Items { get; } = [];
         public IEnumerable<WhereExpressionInfo<Country>> WhereExpressions => [];
-        public IEnumerable<OrderExpressionInfo<Country>> OrderExpressions => _orders;
+        public IEnumerable<OrderExpressionInfo<Country>> OrderExpressions => ReadEntityOrders();
         public IEnumerable<IncludeExpressionInfo<Country>> IncludeExpressions => [];
         public IEnumerable<string> IncludeStrings => [];
         public IEnumerable<SearchExpressionInfo<Country>> SearchCriterias => [];
@@ -274,5 +288,17 @@ public class SpecificationEvaluatorReimplementedMembersTests(TestFactory factory
         public PagedResult<string?> EvaluatePaged(IEnumerable<Country> entities, IPagingFilter filter, PaginationSettings settings) => InMemorySpecificationEvaluator.Default.EvaluatePaged(entities, this, filter, settings);
         PagedResult<Country> ISpecification<Country>.EvaluatePaged(IEnumerable<Country> entities, IPagingFilter filter) => InMemorySpecificationEvaluator.Default.EvaluatePaged(entities, (ISpecification<Country>)this, filter);
         PagedResult<Country> ISpecification<Country>.EvaluatePaged(IEnumerable<Country> entities, IPagingFilter filter, PaginationSettings settings) => InMemorySpecificationEvaluator.Default.EvaluatePaged(entities, (ISpecification<Country>)this, filter, settings);
+
+        private IEnumerable<OrderExpressionInfo<Country>> ReadEntityOrders()
+        {
+            if (entityOrder)
+                yield return OrderExpressionInfo<Country>.Create(c => c.Name, OrderTypeEnum.OrderByDescending);
+        }
+
+        private IEnumerable<OrderExpressionInfo<string?>> ReadResultOrders()
+        {
+            if (resultOrder)
+                yield return OrderExpressionInfo<string?>.Create(n => n, OrderTypeEnum.OrderByDescending);
+        }
     }
 }

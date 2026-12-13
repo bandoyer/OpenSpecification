@@ -1,5 +1,7 @@
 using System.Collections;
+using System.Threading.Tasks;
 using OpenSpecification.Paging;
+using OpenSpecification.Testing;
 
 namespace Tests.Evaluators;
 
@@ -944,26 +946,10 @@ public class InMemorySpecificationEvaluatorPagedTests
     }
 
     [Fact]
-    public void SinglePassOrdering_EvaluatePaged_EnumeratedAtMostOnce()
-    {
-        var source = new Customer[]
-        {
-            new(1, "A", "x", "G1"),
-            new(2, "B", "y", "G1"),
-            new(3, "C", "z", "G2"),
-        };
-        var filter = new PagingFilter { Page = 1, PageSize = 2 };
-
-        var customSkipZero = new CustomSinglePassSkipZeroPagedSpec();
-        customSkipZero.EvaluatePaged(source, filter).Items.Should().Equal(3, 2);
-        customSkipZero.OrderEnumerations.Should().Be(1);
-        customSkipZero.ResultOrderEnumerations.Should().BeLessThanOrEqualTo(1);
-    }
-
-    [Fact]
-    public void SkipZero_InvalidNormalSpecs_PreserveValidationPrecedence()
+    public async Task SkipZero_InvalidNormalSpecs_PreserveValidationPrecedenceAcrossListCountAnyAndPage()
     {
         var source = new Customer[] { new(1, "A", "x", "G1"), new(2, "B", "y", "G2") };
+        var repo = new InMemoryRepository<Customer>(source);
         var filter = new PagingFilter { Page = 1, PageSize = 2 };
 
         var skipZeroDistinctNoSelect = Specification.For<Customer, int>(q =>
@@ -989,67 +975,18 @@ public class InMemorySpecificationEvaluatorPagedTests
             q.Skip(0);
             q.Select(c => c.Id).OrderBy(x => x);
         });
+        const string expected = "*applies entity Skip or Take before post-projection OrderBy*";
+        FluentActions.Invoking(() => orderSkipZeroResultOrder.Evaluate(source).ToList())
+            .Should().Throw<NotSupportedException>().WithMessage(expected);
+        await FluentActions.Awaiting(() => repo.ListAsync(orderSkipZeroResultOrder))
+            .Should().ThrowAsync<NotSupportedException>().WithMessage(expected);
+        await FluentActions.Awaiting(() => repo.CountAsync(orderSkipZeroResultOrder))
+            .Should().ThrowAsync<NotSupportedException>().WithMessage(expected);
+        await FluentActions.Awaiting(() => repo.AnyAsync(orderSkipZeroResultOrder))
+            .Should().ThrowAsync<NotSupportedException>().WithMessage(expected);
         FluentActions.Invoking(() => orderSkipZeroResultOrder.EvaluatePaged(source, filter))
-            .Should().Throw<NotSupportedException>().WithMessage("*applies entity Skip or Take before post-projection OrderBy*");
-    }
-
-    private sealed class StrictOnceEnumerable<T>(params T[] items) : IEnumerable<T>
-    {
-        public int Enumerations { get; private set; }
-
-        public IEnumerator<T> GetEnumerator()
-        {
-            Enumerations++;
-            if (Enumerations > 1)
-                throw new InvalidOperationException($"Enumerated {Enumerations} times.");
-
-            foreach (var item in items)
-                yield return item;
-        }
-
-        IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
-    }
-
-    private sealed class CustomSinglePassSkipZeroPagedSpec : ISpecification<Customer, int>
-    {
-        private readonly StrictOnceEnumerable<OrderExpressionInfo<Customer>> _orders =
-            new(OrderExpressionInfo<Customer>.Create(c => c.Id, OrderTypeEnum.OrderByDescending));
-        private readonly StrictOnceEnumerable<OrderExpressionInfo<int>> _resultOrders = new();
-
-        public int OrderEnumerations => _orders.Enumerations;
-        public int ResultOrderEnumerations => _resultOrders.Enumerations;
-
-        public Expression<Func<Customer, int>>? Selector => c => c.Id;
-        public Expression<Func<Customer, IEnumerable<int>>>? SelectorMany => null;
-        public Func<IEnumerable<int>, IEnumerable<int>>? PostProcessingAction => null;
-        Func<IEnumerable<Customer>, IEnumerable<Customer>>? ISpecification<Customer>.PostProcessingAction => null;
-        public IEnumerable<OrderExpressionInfo<int>> ResultOrderExpressions => _resultOrders;
-        public int ResultSkip => -1;
-        public int ResultTake => -1;
-        public bool IsGrouped => false;
-        public Dictionary<string, object> Items { get; } = [];
-        public IEnumerable<WhereExpressionInfo<Customer>> WhereExpressions => [];
-        public IEnumerable<OrderExpressionInfo<Customer>> OrderExpressions => _orders;
-        public IEnumerable<IncludeExpressionInfo<Customer>> IncludeExpressions => [];
-        public IEnumerable<string> IncludeStrings => [];
-        public IEnumerable<SearchExpressionInfo<Customer>> SearchCriterias => [];
-        public int Take => -1;
-        public int Skip => 0;
-        public IEnumerable<string> QueryTags => [];
-        public bool AsTracking => false;
-        public bool AsNoTracking => false;
-        public bool AsSplitQuery => false;
-        public bool AsNoTrackingWithIdentityResolution => false;
-        public bool IgnoreQueryFilters => false;
-        public bool IgnoreAutoIncludes => false;
-        public IEnumerable<string> IgnoredQueryFilters => [];
-        public bool IsDistinct => false;
-        public IEnumerable<int> Evaluate(IEnumerable<Customer> entities) => InMemorySpecificationEvaluator.Default.Evaluate(entities, this);
-        IEnumerable<Customer> ISpecification<Customer>.Evaluate(IEnumerable<Customer> entities) => InMemorySpecificationEvaluator.Default.Evaluate(entities, (ISpecification<Customer>)this);
-        public bool IsSatisfiedBy(Customer entity) => true;
-        public PagedResult<int> EvaluatePaged(IEnumerable<Customer> entities, IPagingFilter filter) => InMemorySpecificationEvaluator.Default.EvaluatePaged(entities, this, filter);
-        public PagedResult<int> EvaluatePaged(IEnumerable<Customer> entities, IPagingFilter filter, PaginationSettings settings) => InMemorySpecificationEvaluator.Default.EvaluatePaged(entities, this, filter, settings);
-        PagedResult<Customer> ISpecification<Customer>.EvaluatePaged(IEnumerable<Customer> entities, IPagingFilter filter) => InMemorySpecificationEvaluator.Default.EvaluatePaged(entities, (ISpecification<Customer>)this, filter);
-        PagedResult<Customer> ISpecification<Customer>.EvaluatePaged(IEnumerable<Customer> entities, IPagingFilter filter, PaginationSettings settings) => InMemorySpecificationEvaluator.Default.EvaluatePaged(entities, (ISpecification<Customer>)this, filter, settings);
+            .Should().Throw<NotSupportedException>().WithMessage(expected);
+        await FluentActions.Awaiting(() => repo.PagedListAsync(orderSkipZeroResultOrder, filter))
+            .Should().ThrowAsync<NotSupportedException>().WithMessage(expected);
     }
 }

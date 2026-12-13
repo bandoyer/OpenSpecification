@@ -27,12 +27,4 @@ internal static class SpecificationValues
 
     internal static Expression<Func<T, IEnumerable<TResult>>>? GetSelectorMany<T, TResult>(this ISpecification<T, TResult> spec)
         => spec is Specification<T, TResult> builtIn ? builtIn.SelectorMany : spec.SelectorMany;
-
-    internal static void ValidateSelectors<T, TResult>(this ISpecification<T, TResult> specification)
-    {
-        var hasSelector = specification.GetSelector() is not null;
-        var hasMany = specification.GetSelectorMany() is not null;
-        if (!hasSelector && !hasMany) throw SpecificationErrors.SelectorNotFound(specification);
-        if (hasSelector && hasMany) throw SpecificationErrors.ConcurrentSelectors(specification);
-    }
 }

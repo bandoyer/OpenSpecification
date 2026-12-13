@@ -120,4 +120,10 @@ Clauses appear in a fixed pipeline order, each only when set, with counts rather
 
 When a specification is built wrongly, such as calling `Skip` twice or projecting without a `Select`, the exception names the specification type and says how to fix it.
 
+## Custom specifications
+
+If you implement `ISpecification<T>` or `ISpecification<T, TResult>` directly, every clause collection must be repeatable. For example, `Describe()` can read `ResultOrderExpressions` before a repository reads it again to order the results. An iterator that dequeues each clause would silently lose the ordering. Return an array, a list or a lazy iterator that yields equivalent clauses on every read.
+
+You can change the specification between operations. Keep it stable during each operation. The source rows passed to in-memory evaluation can still come from a single-pass sequence.
+
 From here, additional operators can be used to further refine the Specification. These operators follow LINQ syntax and are described in more detail in the [Features](../features/index.md) section.

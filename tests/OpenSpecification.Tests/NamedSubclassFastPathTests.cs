@@ -72,10 +72,9 @@ public class NamedSubclassFastPathTests
         var sample = new[] { new Customer { Id = 1, Name = "Ada" } };
         InMemorySpecificationEvaluator.Default.Evaluate(sample, entitySpec).Should().ContainSingle();
         InMemorySpecificationEvaluator.Default.Evaluate(sample, projectedSpec).Should().Equal("Ada");
+        InMemorySpecificationEvaluator.Default.Evaluate(sample, entityOrderProj).Should().Equal("Ada");
         entitySpec.IsSatisfiedBy(sample[0]).Should().BeTrue();
         Specification.For<Customer>(q => q.ApplyCriteria(entitySpec)).Evaluate(sample).Should().ContainSingle();
-        ResultOrderHelper.HasOwnOrdering(entityOrderProj).Should().BeTrue();
-        ResultOrderHelper.HasOwnOrdering(projectedSpec).Should().BeTrue();
 
         // Every single-clause OneOrMany<T> field must remain a bare T (NOT materialized to T[1]).
         entitySpec.OneOrManyWhereExpressions.RawValue.Should().BeOfType<WhereExpressionInfo<Customer>>();

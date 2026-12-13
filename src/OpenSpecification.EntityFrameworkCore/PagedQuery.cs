@@ -30,7 +30,7 @@ internal static class PagedQuery
       CancellationToken cancellationToken)
     {
         return ToPagedResultAsync(
-            CountCoreAsync(criteriaQuery, specification, validateOrdering: ResultOrderHelper.HasOwnOrdering(specification), cancellationToken),
+            CountAsync(criteriaQuery, specification, cancellationToken),
             pageQuery, filter, settings, cancellationToken);
     }
 
@@ -59,21 +59,9 @@ internal static class PagedQuery
       IQueryable<T> criteriaQuery,
       ISpecification<T, TResult> specification,
       CancellationToken cancellationToken)
-        => CountCoreAsync(criteriaQuery, specification, validateOrdering: true, cancellationToken);
-
-    private static Task<int> CountCoreAsync<T, TResult>(
-      IQueryable<T> criteriaQuery,
-      ISpecification<T, TResult> specification,
-      bool validateOrdering,
-      CancellationToken cancellationToken)
     {
-        if (GroupByHelper.GetPlan(specification) is { } groupByPlan)
+        if (ProjectionValidation.Validate(specification) is { } groupByPlan)
         {
-            if (validateOrdering)
-            {
-                GroupByHelper.Validate(specification, groupByPlan);
-            }
-
             if (DistinctEvaluator.IsDistinctSpecification(specification))
             {
                 var projectedGroupQuery = groupByPlan.ApplyGroupProjection(criteriaQuery, specification);
@@ -85,15 +73,6 @@ internal static class PagedQuery
             }
 
             return groupByPlan.ApplyCount(criteriaQuery).CountAsync(cancellationToken);
-        }
-
-        if (validateOrdering)
-        {
-            ValidateProjection(specification);
-        }
-        else
-        {
-            specification.ValidateSelectors();
         }
 
         if (DistinctEvaluator.IsDistinctSpecification(specification))
@@ -122,25 +101,14 @@ internal static class PagedQuery
       ISpecification<T, TResult> specification,
       CancellationToken cancellationToken)
     {
-        if (GroupByHelper.GetPlan(specification) is { } groupByPlan)
+        if (ProjectionValidation.Validate(specification) is { } groupByPlan)
         {
-            GroupByHelper.Validate(specification, groupByPlan);
             return groupByPlan.ApplyCount(criteriaQuery).AnyAsync(cancellationToken);
         }
-
-        ValidateProjection(specification);
 
         return specification.GetSelectorMany() is not { } selectorMany
             ? criteriaQuery.AnyAsync(cancellationToken)
             : criteriaQuery.SelectMany(selectorMany).AnyAsync(cancellationToken);
-    }
-
-    // The checks SpecificationEvaluator.GetQuery runs on a non-grouped projection, so a count fails as a list would.
-    private static void ValidateProjection<T, TResult>(ISpecification<T, TResult> specification)
-    {
-        specification.ValidateSelectors();
-
-        ResultOrderHelper.ValidateNonGroupedProjection(specification);
     }
 
 #if NET10_0

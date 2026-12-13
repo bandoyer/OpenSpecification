@@ -65,9 +65,9 @@ public class SpecificationEvaluator : ISpecificationEvaluator
         ArgumentNullException.ThrowIfNull(query);
         ArgumentNullException.ThrowIfNull(specification);
 
-        if (GroupByHelper.GetPlan(specification) is { } groupByPlan)
+        if (ProjectionValidation.Validate(specification) is { } groupByPlan)
         {
-            var resultOrderSteps = GroupByHelper.ValidateAndGetResultOrderSteps(specification, groupByPlan);
+            var resultOrderSteps = ResultOrderHelper.GetSteps(specification);
             query = GetQuery(query, (ISpecification<T>)specification, SpecificationEvaluationStage.CriteriaOnly);
             return groupByPlan.Apply(
                 query,
@@ -76,11 +76,8 @@ public class SpecificationEvaluator : ISpecificationEvaluator
                 specification);
         }
 
-        specification.ValidateSelectors();
-
         var orderSteps = ResultOrderHelper.GetSteps(specification);
         var hasResultOrdering = ResultOrderHelper.HasOrdering(orderSteps);
-        ResultOrderHelper.ValidateNonGroupedProjection(specification, hasResultOrdering);
 
         if (DistinctEvaluator.IsDistinctSpecification(specification) || hasResultOrdering)
         {

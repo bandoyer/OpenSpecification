@@ -187,7 +187,7 @@ Built-in evaluation, validation, copying, `WithProjectionOf` and `Describe()` us
 
 For a projection, derive from `Specification<T, TResult>` and configure `Query.Select(...)`, `Query.SelectMany(...)` or `Query.GroupBy(...)`. Projected execution rejects a projection interface added to `Specification<T>` for the same entity. Passing a projection as `ISpecification<T>` still prevents bulk updates and deletes.
 
-To supply your own property getters, implement `ISpecification<T>` or `ISpecification<T, TResult>` directly. Grouping and `WithProjectionOf` require the built-in types. Use separate classes for different result types of the same entity, including on direct implementations. Combining both result types in one class can cause compiler error CS8705. A projection of a different entity has no effect on this query.
+To supply your own property getters, implement `ISpecification<T>` or `ISpecification<T, TResult>` directly. Grouping and `WithProjectionOf` require the built-in types. Make each [custom clause collection](create-specifications.md#custom-specifications) repeatable. Use separate classes for different result types of the same entity, including on direct implementations. Combining both result types in one class can cause compiler error CS8705. A projection of a different entity has no effect on this query.
 
 The analyzer reports one warning on the class that changes an inherited specification property mapping or adds a projection interface outside its base hierarchy. Both explicit implementations and public properties that replace an interface implementation count. Hiding a property with `new` alone, repeating an unchanged interface, and inheriting an existing mapping stay quiet.
 
