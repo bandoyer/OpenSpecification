@@ -20,85 +20,11 @@ internal static class ResultOrderHelper
             ? !builtIn.OneOrManyOrderExpressions.IsEmpty
             : specification.OrderExpressions?.Any() == true;
 
-    // Only built-in ordering can be inspected repeatedly without consuming a custom sequence.
-    internal static bool HasOwnOrdering<T, TResult>(ISpecification<T, TResult> specification)
-        => specification is Specification<T, TResult>;
-
     internal static bool HasEntityPaging<T>(ISpecification<T> specification)
         => specification.GetSkip() >= 0 || specification.GetTake() >= 0;
 
     internal static bool HasResultPaging<T, TResult>(ISpecification<T, TResult> specification)
         => specification.GetResultSkip() >= 0 || specification.GetResultTake() >= 0;
-
-    internal static void ValidateNonGroupedProjection<T, TResult>(ISpecification<T, TResult> specification, bool hasResultOrdering)
-    {
-        var isDistinct = DistinctEvaluator.IsDistinctSpecification(specification);
-
-        if ((isDistinct || hasResultOrdering) && HasEntityOrdering(specification))
-        {
-            if (isDistinct)
-            {
-                throw SpecificationErrors.NotSupported(specification, "orders entities before a distinct projection", "Remove OrderBy from the specification.");
-            }
-
-            throw SpecificationErrors.NotSupported(specification, "combines entity OrderBy with post-projection OrderBy", "Remove either entity OrderBy or post-projection OrderBy from the specification.");
-        }
-
-        if (HasEntityPaging(specification))
-        {
-            if (isDistinct)
-            {
-                throw SpecificationErrors.NotSupported(specification, "applies entity Skip or Take before a distinct projection", "Move Skip and Take after Select(...).Distinct() or SelectMany(...).Distinct().");
-            }
-
-            if (hasResultOrdering)
-            {
-                throw SpecificationErrors.NotSupported(specification, "applies entity Skip or Take before post-projection OrderBy", "Move Skip and Take after Select(...).OrderBy(...) or SelectMany(...).OrderBy(...).");
-            }
-
-            if (HasResultPaging(specification))
-            {
-                throw SpecificationErrors.NotSupported(specification, "combines entity Skip or Take with post-projection Skip or Take", "Use either entity Skip/Take before Select/SelectMany or post-projection Skip/Take after it, not both.");
-            }
-        }
-    }
-
-    internal static void ValidateNonGroupedProjection<T, TResult>(ISpecification<T, TResult> specification)
-    {
-        var isDistinct = DistinctEvaluator.IsDistinctSpecification(specification);
-        var hasEntityPaging = HasEntityPaging(specification);
-
-        if (isDistinct)
-        {
-            if (HasEntityOrdering(specification))
-            {
-                throw SpecificationErrors.NotSupported(specification, "orders entities before a distinct projection", "Remove OrderBy from the specification.");
-            }
-
-            if (hasEntityPaging)
-            {
-                throw SpecificationErrors.NotSupported(specification, "applies entity Skip or Take before a distinct projection", "Move Skip and Take after Select(...).Distinct() or SelectMany(...).Distinct().");
-            }
-        }
-
-        if (hasEntityPaging)
-        {
-            if (HasOrdering(specification))
-            {
-                throw SpecificationErrors.NotSupported(specification, "applies entity Skip or Take before post-projection OrderBy", "Move Skip and Take after Select(...).OrderBy(...) or SelectMany(...).OrderBy(...).");
-            }
-
-            if (HasResultPaging(specification))
-            {
-                throw SpecificationErrors.NotSupported(specification, "combines entity Skip or Take with post-projection Skip or Take", "Use either entity Skip/Take before Select/SelectMany or post-projection Skip/Take after it, not both.");
-            }
-        }
-
-        if (!isDistinct && !hasEntityPaging && HasOrdering(specification) && HasEntityOrdering(specification))
-        {
-            throw SpecificationErrors.NotSupported(specification, "combines entity OrderBy with post-projection OrderBy", "Remove either entity OrderBy or post-projection OrderBy from the specification.");
-        }
-    }
 
     internal static IQueryable<TResult> ApplyResultPaging<TResult>(IQueryable<TResult> projected, int resultSkip, int resultTake)
     {

@@ -1,10 +1,10 @@
-// Verify builder ownership on named specifications and single-pass ordering on direct custom specifications.
-using System.Collections;
+// Verify builder ownership on named specifications and reusable ordering on direct custom specifications.
 using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using OpenSpecification;
 using OpenSpecification.EntityFrameworkCore;
 using OpenSpecification.Paging;
+using OpenSpecification.Testing;
 
 var connectionString = Environment.GetEnvironmentVariable("SPECIFICATION_TEST_SQL_SERVER")
     ?? "Server=localhost,1433;User ID=sa;Password=P@ssword1;TrustServerCertificate=True;Encrypt=False;";
@@ -28,7 +28,7 @@ await using (var setup = new ReimplDbContext(options))
 try
 {
     await SeedAsync();
-    await VerifySinglePassOrderingOwnershipAsync();
+    await VerifyReusableCustomSpecificationsAsync();
     await VerifyBuilderCollectionsAsync();
 }
 finally
@@ -92,29 +92,46 @@ async Task VerifyBuilderCollectionsAsync()
     Check("builder-delete", removed == 1 && remaining.SequenceEqual([1, 3]), string.Join(",", remaining));
 }
 
-async Task VerifySinglePassOrderingOwnershipAsync()
+async Task VerifyReusableCustomSpecificationsAsync()
 {
     await using var db = new ReimplDbContext(options);
     var repo = new ReimplRepository<Row>(db);
     var factoryRepo = new ReimplFactoryRepository<Row>(new SimpleDbContextFactory(options));
     var inMemory = await db.Rows.AsNoTracking().OrderBy(r => r.Code).ToListAsync();
+    var memoryRepo = new InMemoryRepository<Row>(inMemory);
     var filter = new PageFilter(1, 2);
 
-    var custom = new CustomSinglePassProjectedSpec(0, false, true, false);
-    var page = await repo.PagedListAsync(custom, filter);
-    Check("custom-entity-order", page.Items.SequenceEqual([3, 2]) && custom.OrderEnumerations == 1, "repository");
+    var entityOrder = new CustomProjectedSpec(skip: 0, isDistinct: false, entityOrder: true, resultOrder: false);
+    var resultOrder = new CustomProjectedSpec(skip: -1, isDistinct: false, entityOrder: false, resultOrder: true);
+    await CheckOrder("custom-entity-order", repo, entityOrder, "Skip(0)");
+    await CheckOrder("custom-result-order", factoryRepo, resultOrder, "ResultOrderBy(1)");
+    await CheckOrder("custom-in-memory", memoryRepo, resultOrder, "ResultOrderBy(1)");
 
-    var result = new CustomSinglePassProjectedSpec(-1, false, false, true);
-    var resultPage = await factoryRepo.PagedListAsync(result, filter);
-    Check("custom-result-order", resultPage.Items.SequenceEqual([3, 2]) && result.ResultOrderEnumerations == 1, "factory");
+    async Task CheckOrder(string label, IReadRepositoryBase<Row> repository, CustomProjectedSpec spec, string clause)
+    {
+        var description = spec.Describe();
+        var count = await repository.CountAsync(spec);
+        var any = await repository.AnyAsync(spec);
+        var first = await repository.ListAsync(spec);
+        var page = await repository.PagedListAsync(spec, filter);
+        var second = await repository.ListAsync(spec);
+        Check(label, description.Contains(clause) && count == 3 && any
+            && first.SequenceEqual([3, 2, 1]) && second.SequenceEqual(first)
+            && page.Items.SequenceEqual([3, 2]) && page.Pagination.TotalItems == count, description);
+    }
 
-    var memory = new CustomSinglePassProjectedSpec(-1, false, false, true);
-    Check("custom-in-memory", memory.Evaluate(inMemory).SequenceEqual([3, 2, 1]) && memory.ResultOrderEnumerations == 1, "memory");
-
-    var distinct = new CustomSinglePassProjectedSpec(-1, true, false, false);
+    var distinct = new CustomProjectedSpec(-1, true, false, false);
+    var distinctDesc = distinct.Describe();
+    var distinctCount = await db.Rows.CountAsync(distinct);
+    var distinctAny = await db.Rows.AnyAsync(distinct);
+    var distinctList1 = await db.Rows.ToListAsync(distinct);
     var distinctPage = await db.Rows.ToPagedListAsync(distinct, filter);
-    Check("custom-distinct", distinctPage.Items.Count == 2 && distinct.OrderEnumerations <= 1
-        && distinct.ResultOrderEnumerations <= 1, "DbSet");
+    var distinctList2 = await db.Rows.ToListAsync(distinct);
+    Check("custom-distinct", distinctDesc.Contains("Distinct")
+        && distinctCount == 3 && distinctAny
+        && distinctList1.OrderBy(x => x).SequenceEqual([1, 2, 3])
+        && distinctPage.Items.Count == 2 && distinctPage.Pagination.TotalItems == 3
+        && distinctList2.OrderBy(x => x).SequenceEqual([1, 2, 3]), distinctDesc);
 }
 
 #pragma warning disable OSPEC008 // Intentional hybrid fixture
@@ -157,50 +174,19 @@ public sealed class ReimplFactoryRepository<T>(IDbContextFactory<ReimplDbContext
 
 public sealed record PageFilter(int? Page, int? PageSize) : IPagingFilter;
 
-public sealed class SinglePassEnumerable<T>(params T[] items) : IEnumerable<T>
+sealed class CustomProjectedSpec(int skip, bool isDistinct, bool entityOrder, bool resultOrder) : ISpecification<Row, int>
 {
-    public int Enumerations { get; private set; }
-
-    public IEnumerator<T> GetEnumerator()
-    {
-        Enumerations++;
-        if (Enumerations > 1)
-        {
-            throw new InvalidOperationException($"Sequence was enumerated {Enumerations} times (expected single-pass).");
-        }
-
-        foreach (var item in items)
-        {
-            yield return item;
-        }
-    }
-
-    IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
-}
-
-sealed class CustomSinglePassProjectedSpec(int skip, bool isDistinct, bool entityOrder, bool resultOrder) : ISpecification<Row, int>
-{
-    private readonly SinglePassEnumerable<OrderExpressionInfo<Row>> _orders = entityOrder
-        ? new(OrderExpressionInfo<Row>.Create(r => r.Code, OrderTypeEnum.OrderByDescending))
-        : new();
-    private readonly SinglePassEnumerable<OrderExpressionInfo<int>> _resultOrders = resultOrder
-        ? new(OrderExpressionInfo<int>.Create(x => x, OrderTypeEnum.OrderByDescending))
-        : new();
-
-    public int OrderEnumerations => _orders.Enumerations;
-    public int ResultOrderEnumerations => _resultOrders.Enumerations;
-
     public Expression<Func<Row, int>>? Selector => r => r.Code;
     public Expression<Func<Row, IEnumerable<int>>>? SelectorMany => null;
     public Func<IEnumerable<int>, IEnumerable<int>>? PostProcessingAction => null;
     Func<IEnumerable<Row>, IEnumerable<Row>>? ISpecification<Row>.PostProcessingAction => null;
-    public IEnumerable<OrderExpressionInfo<int>> ResultOrderExpressions => _resultOrders;
+    public IEnumerable<OrderExpressionInfo<int>> ResultOrderExpressions => ReadResultOrders();
     public int ResultSkip => -1;
     public int ResultTake => -1;
     public bool IsGrouped => false;
     public Dictionary<string, object> Items { get; } = [];
     public IEnumerable<WhereExpressionInfo<Row>> WhereExpressions => [];
-    public IEnumerable<OrderExpressionInfo<Row>> OrderExpressions => _orders;
+    public IEnumerable<OrderExpressionInfo<Row>> OrderExpressions => ReadEntityOrders();
     public IEnumerable<IncludeExpressionInfo<Row>> IncludeExpressions => [];
     public IEnumerable<string> IncludeStrings => [];
     public IEnumerable<SearchExpressionInfo<Row>> SearchCriterias => [];
@@ -222,4 +208,16 @@ sealed class CustomSinglePassProjectedSpec(int skip, bool isDistinct, bool entit
     public PagedResult<int> EvaluatePaged(IEnumerable<Row> entities, IPagingFilter filter, PaginationSettings settings) => InMemorySpecificationEvaluator.Default.EvaluatePaged(entities, this, filter, settings);
     PagedResult<Row> ISpecification<Row>.EvaluatePaged(IEnumerable<Row> entities, IPagingFilter filter) => InMemorySpecificationEvaluator.Default.EvaluatePaged(entities, (ISpecification<Row>)this, filter);
     PagedResult<Row> ISpecification<Row>.EvaluatePaged(IEnumerable<Row> entities, IPagingFilter filter, PaginationSettings settings) => InMemorySpecificationEvaluator.Default.EvaluatePaged(entities, (ISpecification<Row>)this, filter, settings);
+
+    private IEnumerable<OrderExpressionInfo<Row>> ReadEntityOrders()
+    {
+        if (entityOrder)
+            yield return OrderExpressionInfo<Row>.Create(r => r.Code, OrderTypeEnum.OrderByDescending);
+    }
+
+    private IEnumerable<OrderExpressionInfo<int>> ReadResultOrders()
+    {
+        if (resultOrder)
+            yield return OrderExpressionInfo<int>.Create(x => x, OrderTypeEnum.OrderByDescending);
+    }
 }

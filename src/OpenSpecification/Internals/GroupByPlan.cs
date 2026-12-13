@@ -263,46 +263,4 @@ internal static class GroupByHelper
 
         return null;
     }
-
-    internal static void Validate<T, TResult>(ISpecification<T, TResult> specification, IGroupByPlan<T, TResult> plan)
-    {
-        ValidateBeforeResultOrder(specification, plan);
-
-        if (plan.HasOrdering && ResultOrderHelper.HasOrdering(specification))
-            throw SpecificationErrors.NotSupported(specification, "combines group OrderBy with post-select OrderBy", "Remove either group OrderBy or post-select OrderBy from the specification.");
-    }
-
-    internal static OneOrMany<OrderExpressionInfo<TResult>> ValidateAndGetResultOrderSteps<T, TResult>(
-        ISpecification<T, TResult> specification,
-        IGroupByPlan<T, TResult> plan)
-    {
-        ValidateBeforeResultOrder(specification, plan);
-
-        var resultOrderSteps = ResultOrderHelper.GetSteps(specification);
-        if (plan.HasOrdering && ResultOrderHelper.HasOrdering(resultOrderSteps))
-            throw SpecificationErrors.NotSupported(specification, "combines group OrderBy with post-select OrderBy", "Remove either group OrderBy or post-select OrderBy from the specification.");
-
-        return resultOrderSteps;
-    }
-
-    private static void ValidateBeforeResultOrder<T, TResult>(ISpecification<T, TResult> specification, IGroupByPlan<T, TResult> plan)
-    {
-        if (specification.GetSelector() is not null || specification.GetSelectorMany() is not null)
-            throw SpecificationErrors.ConcurrentSelectors(specification);
-
-        if (!plan.HasResultSelector)
-            throw SpecificationErrors.SelectorNotFound(specification);
-
-        if (ResultOrderHelper.HasEntityOrdering(specification))
-            throw SpecificationErrors.NotSupported(specification, "orders entities before GroupBy", "Remove entity OrderBy from the specification.");
-
-        if (specification.GetSkip() >= 0 || specification.GetTake() >= 0)
-            throw SpecificationErrors.NotSupported(specification, "applies entity Skip or Take before GroupBy", "Remove entity Skip and Take from the specification.");
-
-        if (ResultOrderHelper.HasResultPaging(specification))
-            throw SpecificationErrors.NotSupported(specification, "applies post-projection ResultSkip or ResultTake on a GroupBy specification", "Use group-stage Skip or Take on GroupBy(...).Select(...) instead.");
-
-        if (DistinctEvaluator.IsDistinctSpecification(specification) && plan.HasOrdering)
-            throw SpecificationErrors.NotSupported(specification, "orders groups before a distinct grouped projection", "Remove group OrderBy from the specification.");
-    }
 }

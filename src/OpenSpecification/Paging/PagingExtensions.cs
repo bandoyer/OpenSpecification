@@ -24,30 +24,15 @@ internal static class PagingExtensions
 
         PostProcessingGuard.EnsureNotSet(specification, operationName);
 
-        if (GroupByHelper.GetPlan(specification) is { } plan)
+        if (ProjectionValidation.Validate(specification) is { } plan)
         {
-            var hasResultPaging = ResultOrderHelper.HasResultPaging(specification);
-            var willThrowGroupPaging = plan.Skip > 0 || plan.Take >= 0;
-            if (willThrowGroupPaging || hasResultPaging || specification.GetSkip() >= 0 || specification.GetTake() >= 0 || ResultOrderHelper.HasOwnOrdering(specification))
-            {
-                GroupByHelper.Validate(specification, plan);
-            }
-
-            if (willThrowGroupPaging)
+            if (plan.Skip > 0 || plan.Take >= 0)
                 throw SpecificationErrors.PagedWithSkipOrTake(specification);
 
             return;
         }
 
-        specification.ValidateSelectors();
-
-        var willThrowPaging = specification.GetSkip() > 0 || specification.GetTake() >= 0 || specification.GetResultSkip() > 0 || specification.GetResultTake() >= 0;
-        if (willThrowPaging || (specification.GetSkip() == 0 && ResultOrderHelper.HasOwnOrdering(specification)))
-        {
-            ResultOrderHelper.ValidateNonGroupedProjection(specification);
-        }
-
-        if (willThrowPaging)
+        if (specification.GetSkip() > 0 || specification.GetTake() >= 0 || specification.GetResultSkip() > 0 || specification.GetResultTake() >= 0)
             throw SpecificationErrors.PagedWithSkipOrTake(specification);
     }
 

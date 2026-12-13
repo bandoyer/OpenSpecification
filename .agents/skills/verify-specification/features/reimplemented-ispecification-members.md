@@ -1,11 +1,11 @@
-# Builder collections and single-pass ordering
+# Builder collections and reusable custom specifications
 
-The driver retains the original folder name so existing verification commands still work. It checks the contract introduced when built-in collection probing was removed.
+The driver retains the original folder name so existing verification commands still work. It checks builder ownership on named specifications and repeatable clause evaluation on direct Custom Specifications.
 
 - A named subclass filters on code 2 through the builder and supplies code 1 through an explicit interface property. SQL Server, in-memory evaluation and validation must select only code 2.
 - `WithProjectionOf` copies the builder filter, tags and items.
 - `ExecuteDeleteAsync` removes code 2. A fresh context must find exactly codes 1 and 3.
-- A direct Custom Specification supplies single-use entity or result ordering. Verify paging through a scoped repository, a factory repository and a DbSet, and check in-memory ordering. A second enumeration throws.
+- Direct Custom Specifications with repeatable lazy ordering iterators (entity ordering with `Skip(0)`, post-projection ordering, and `Distinct`) produce stable results when the same instance is described, counted, queried for existence, listed, paged, and listed again across a scoped repository, a factory repository, a `DbSet`, and in-memory evaluation.
 
 ## Running the driver
 

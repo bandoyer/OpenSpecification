@@ -232,6 +232,42 @@ public class ActionableExceptionMessagesTests(TestFactory factory) : Integration
         commands.Count.Should().Be(0);
     }
 
+    [Fact]
+    public async Task OrderBySkipZeroSelectOrderBy_ConsistentlyReportsEntityPagingBeforeResultOrder_BeforeAnySql()
+    {
+        var (repo, context, commands) = CreateRepository();
+        await using var _ = context;
+        var filter = new PagingFilter { Page = 1, PageSize = 2 };
+        var spec = Specification.For<Country, int>(q =>
+        {
+            q.OrderBy(c => c.Id);
+            q.Skip(0);
+            q.Select(c => c.Id).OrderBy(x => x);
+        });
+        const string expected = "*applies entity Skip or Take before post-projection OrderBy*";
+
+        FluentActions.Invoking(() => SpecificationEvaluator.Default.GetQuery(context.Countries, spec))
+            .Should().Throw<NotSupportedException>().WithMessage(expected);
+        await FluentActions.Awaiting(() => repo.ListAsync(spec))
+            .Should().ThrowAsync<NotSupportedException>().WithMessage(expected);
+        await FluentActions.Awaiting(() => repo.CountAsync(spec))
+            .Should().ThrowAsync<NotSupportedException>().WithMessage(expected);
+        await FluentActions.Awaiting(() => repo.AnyAsync(spec))
+            .Should().ThrowAsync<NotSupportedException>().WithMessage(expected);
+        await FluentActions.Awaiting(() => repo.PagedListAsync(spec, filter))
+            .Should().ThrowAsync<NotSupportedException>().WithMessage(expected);
+        await FluentActions.Awaiting(() => context.Countries.ToListAsync(spec))
+            .Should().ThrowAsync<NotSupportedException>().WithMessage(expected);
+        await FluentActions.Awaiting(() => context.Countries.CountAsync(spec))
+            .Should().ThrowAsync<NotSupportedException>().WithMessage(expected);
+        await FluentActions.Awaiting(() => context.Countries.AnyAsync(spec))
+            .Should().ThrowAsync<NotSupportedException>().WithMessage(expected);
+        await FluentActions.Awaiting(() => context.Countries.ToPagedListAsync(spec, filter))
+            .Should().ThrowAsync<NotSupportedException>().WithMessage(expected);
+
+        commands.Count.Should().Be(0);
+    }
+
     [Theory]
     [InlineData(false, new[] { OrderTypeEnum.ThenBy })]
     [InlineData(false, new[] { OrderTypeEnum.ThenByDescending })]

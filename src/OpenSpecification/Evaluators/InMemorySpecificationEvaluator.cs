@@ -64,7 +64,8 @@ public class InMemorySpecificationEvaluator : IInMemorySpecificationEvaluator
         if (GroupByHelper.GetPlan(specification) is { } groupByPlan)
         {
             PostProcessingGuard.EnsureEntityActionNotSet(specification, nameof(Evaluate));
-            var resultOrderSteps = GroupByHelper.ValidateAndGetResultOrderSteps(specification, groupByPlan);
+            ProjectionValidation.ValidateGrouped(specification, groupByPlan);
+            var resultOrderSteps = ResultOrderHelper.GetSteps(specification);
 
             var criteriaSource = EvaluateStage(source, specification, SpecificationEvaluationStage.CriteriaOnly);
 
@@ -77,11 +78,10 @@ public class InMemorySpecificationEvaluator : IInMemorySpecificationEvaluator
             return specification.GetAction() is { } groupAction ? groupAction(groupedQuery) : groupedQuery;
         }
 
-        specification.ValidateSelectors();
+        ProjectionValidation.ValidateNonGrouped(specification);
 
         var orderSteps = ResultOrderHelper.GetSteps(specification);
         var hasResultOrdering = ResultOrderHelper.HasOrdering(orderSteps);
-        ResultOrderHelper.ValidateNonGroupedProjection(specification, hasResultOrdering);
 
         if (DistinctEvaluator.IsDistinctSpecification(specification) || hasResultOrdering)
         {
@@ -169,9 +169,9 @@ public class InMemorySpecificationEvaluator : IInMemorySpecificationEvaluator
 
     internal PagedResult<TResult> EvaluatePagedCore<T, TResult>(IEnumerable<T> source, ISpecification<T, TResult> specification, IPagingFilter filter, PaginationSettings settings)
     {
-        if (GroupByHelper.GetPlan(specification) is { } groupByPlan)
+        if (ProjectionValidation.Validate(specification) is { } groupByPlan)
         {
-            var resultOrderSteps = GroupByHelper.ValidateAndGetResultOrderSteps(specification, groupByPlan);
+            var resultOrderSteps = ResultOrderHelper.GetSteps(specification);
 
             var criteriaSource = EvaluateStage(source, specification, SpecificationEvaluationStage.CriteriaOnly);
 
@@ -184,11 +184,8 @@ public class InMemorySpecificationEvaluator : IInMemorySpecificationEvaluator
             return SlicePage(groupedQuery, filter, settings);
         }
 
-        specification.ValidateSelectors();
-
         var orderSteps = ResultOrderHelper.GetSteps(specification);
         var hasResultOrdering = ResultOrderHelper.HasOrdering(orderSteps);
-        ResultOrderHelper.ValidateNonGroupedProjection(specification, hasResultOrdering);
 
         if (DistinctEvaluator.IsDistinctSpecification(specification) || hasResultOrdering)
         {
@@ -280,13 +277,10 @@ public class InMemorySpecificationEvaluator : IInMemorySpecificationEvaluator
         var criteria = EvaluateCriteria(source, specification);
         var isDistinct = DistinctEvaluator.IsDistinctSpecification(specification);
 
-        if (GroupByHelper.GetPlan(specification) is { } groupByPlan)
+        if (ProjectionValidation.Validate(specification) is { } groupByPlan)
         {
-            GroupByHelper.Validate(specification, groupByPlan);
             return groupByPlan.Count(criteria, isDistinct, specification);
         }
-
-        ValidateProjection(specification);
 
         if (isDistinct)
         {
@@ -307,25 +301,14 @@ public class InMemorySpecificationEvaluator : IInMemorySpecificationEvaluator
     {
         var criteria = EvaluateCriteria(source, specification);
 
-        if (GroupByHelper.GetPlan(specification) is { } groupByPlan)
+        if (ProjectionValidation.Validate(specification) is { } groupByPlan)
         {
-            GroupByHelper.Validate(specification, groupByPlan);
             return groupByPlan.Any(criteria);
         }
-
-        ValidateProjection(specification);
 
         return specification.GetSelectorMany() is null
             ? criteria.Any()
             : criteria.SelectMany(ProjectionSelectors.SelectorMany(specification)).Any();
-    }
-
-    // The checks a non-grouped projection's evaluation runs, so a count fails as a list would.
-    private static void ValidateProjection<T, TResult>(ISpecification<T, TResult> specification)
-    {
-        specification.ValidateSelectors();
-
-        ResultOrderHelper.ValidateNonGroupedProjection(specification);
     }
 
     private static PagedResult<TItem> SlicePage<TItem>(IEnumerable<TItem> sequence, IPagingFilter filter, PaginationSettings settings)

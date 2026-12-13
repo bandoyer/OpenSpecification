@@ -10,6 +10,8 @@ namespace OpenSpecification;
 /// interface directly. Adding a projection interface to a different specification base triggers OSPEC008.
 /// The projection contract retains its result type for guards and description even when passed
 /// as <see cref="ISpecification{T}"/>. Implement one projection result type per entity type.
+/// Custom implementations must return repeatable <see cref="ResultOrderExpressions"/> under the
+/// same rules as the clause collections on <see cref="ISpecification{T}"/>.
 /// </remarks>
 /// <typeparam name="T">The type being queried against.</typeparam>
 /// <typeparam name="TResult">The type of the result.</typeparam>
@@ -103,6 +105,10 @@ public interface ISpecification<T, TResult> : ISpecification<T>
 /// Use the builder on <see cref="Specification{T}"/> for named specifications. To supply your own property
 /// implementations, implement this interface directly. Reimplementing inherited specification properties
 /// in a subclass triggers migration warning OSPEC008. Built-in evaluators use the builder state for every clause.
+/// Evaluators and diagnostics may read and enumerate any clause collection more than once.
+/// Custom implementations must supply equivalent clauses on each read until explicitly modified.
+/// Keep the specification stable throughout each operation. Repeatable lazy iterators are supported.
+/// The input rows for in-memory evaluation may still come from a single-pass sequence.
 /// </remarks>
 /// <typeparam name="T">The type being queried against.</typeparam>
 public interface ISpecification<T>

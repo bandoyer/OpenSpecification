@@ -206,7 +206,7 @@ Each line: what fails, what it throws, the build warning the bundled analyzer (`
 6. Combining any two of `Query.Select(...)`, `Query.SelectMany(...)`, and `Query.GroupBy(...)` in one spec: `ConcurrentSelectorsException`, OSPEC006. Keep one selector.
 7. Passing a projection spec (`ISpecification<Customer, string>`) to `DeleteRangeAsync(spec)`, `ExecuteDeleteAsync(spec)`, or `ExecuteUpdateAsync(spec, ...)`: `NotSupportedException`, OSPEC007. Pass an entity specification (`ISpecification<Customer>`).
 
-OSPEC008 is a migration warning. Configure a `Specification<T>` or `Specification<T, TResult>` subclass through `Query`. For custom getters, implement the interface directly. When migrating a subclass that reimplements properties or adds a projection interface, preserve the effective filters and projection. Built-in evaluators read builder collections. Check the rows selected for both reads and writes before upgrading.
+OSPEC008 is a migration warning. Configure a `Specification<T>` or `Specification<T, TResult>` subclass through `Query`. For custom getters, implement the interface directly. Each clause collection must yield equivalent clauses on repeated reads. When migrating a subclass that reimplements properties or adds a projection interface, preserve the effective filters and projection. Built-in evaluators read builder collections. Check the rows selected for both reads and writes before upgrading.
 
 From Ardalis.Specification (each fails to compile, or names a removed API):
 
@@ -246,7 +246,7 @@ Docs: [bandoyer.github.io/OpenSpecification](https://bandoyer.github.io/OpenSpec
 
 ## Define a specification
 
-Configure subclasses through `Query`. If you need custom getters, implement the specification interface directly. [OSPEC008](https://bandoyer.github.io/OpenSpecification/usage/analyzers.html#ospec008) warns about subclasses that replace inherited specification properties or add a projection interface. Built-in evaluators now use the builder collections. Migrate interface filters before upgrading to avoid reading or modifying unintended rows.
+Configure subclasses through `Query`. If you need custom getters, implement the specification interface directly. Each clause collection must yield equivalent clauses on repeated reads. [OSPEC008](https://bandoyer.github.io/OpenSpecification/usage/analyzers.html#ospec008) warns about subclasses that replace inherited specification properties or add a projection interface. Built-in evaluators now use the builder collections. Migrate interface filters before upgrading to avoid reading or modifying unintended rows.
 
 ```csharp
 using OpenSpecification;
@@ -607,6 +607,12 @@ Specification.For<Customer, string>(q => q.GroupBy(c => c.City).Having(g => g.Co
 Clauses appear in a fixed pipeline order, each only when set, with counts rather than expression text: `Where`, `Search`, `Include`, `ThenInclude`, `IncludeString`, `OrderBy`, then for entity specifications `Distinct`, `Skip`, `Take`, and for projection specifications entity `Skip`, `Take`, then `Select`, `SelectMany` or `GroupBy(Having, OrderBy, Select, Skip, Take)`, then `Distinct`, `ResultOrderBy` (ordering after `Select`), `ResultSkip`, `ResultTake` (paging after `Select`/`SelectMany`), then `PostProcessingAction(entity)`, `PostProcessingAction(result)`, the tracking and query-filter flags, `TagWith` and `Items`. A specification with no clauses reads `<TypeName>: (empty)`. `Describe()` never evaluates an expression, never allocates `Items` on `Specification<T>`, and never touches a database; `ToString()` still returns the type name.
 
 When a specification is built wrongly, such as calling `Skip` twice or projecting without a `Select`, the exception names the specification type and says how to fix it.
+
+## Custom specifications
+
+If you implement `ISpecification<T>` or `ISpecification<T, TResult>` directly, every clause collection must be repeatable. For example, `Describe()` can read `ResultOrderExpressions` before a repository reads it again to order the results. An iterator that dequeues each clause would silently lose the ordering. Return an array, a list or a lazy iterator that yields equivalent clauses on every read.
+
+You can change the specification between operations. Keep it stable during each operation. The source rows passed to in-memory evaluation can still come from a single-pass sequence.
 
 From here, additional operators can be used to further refine the Specification. These operators follow LINQ syntax and are described in more detail in the [Features](../features/index.md) section.
 
@@ -1617,7 +1623,7 @@ Built-in evaluation, validation, copying, `WithProjectionOf` and `Describe()` us
 
 For a projection, derive from `Specification<T, TResult>` and configure `Query.Select(...)`, `Query.SelectMany(...)` or `Query.GroupBy(...)`. Projected execution rejects a projection interface added to `Specification<T>` for the same entity. Passing a projection as `ISpecification<T>` still prevents bulk updates and deletes.
 
-To supply your own property getters, implement `ISpecification<T>` or `ISpecification<T, TResult>` directly. Grouping and `WithProjectionOf` require the built-in types. Use separate classes for different result types of the same entity, including on direct implementations. Combining both result types in one class can cause compiler error CS8705. A projection of a different entity has no effect on this query.
+To supply your own property getters, implement `ISpecification<T>` or `ISpecification<T, TResult>` directly. Grouping and `WithProjectionOf` require the built-in types. Make each [custom clause collection](create-specifications.md#custom-specifications) repeatable. Use separate classes for different result types of the same entity, including on direct implementations. Combining both result types in one class can cause compiler error CS8705. A projection of a different entity has no effect on this query.
 
 The analyzer reports one warning on the class that changes an inherited specification property mapping or adds a projection interface outside its base hierarchy. Both explicit implementations and public properties that replace an interface implementation count. Hiding a property with `new` alone, repeating an unchanged interface, and inheriting an existing mapping stay quiet.
 
