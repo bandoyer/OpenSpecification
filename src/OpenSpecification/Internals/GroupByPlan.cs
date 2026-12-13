@@ -131,43 +131,7 @@ internal sealed class GroupingStagePlan<T, TKey, TResult> : IGroupByPlan<T, TRes
     public IQueryable<TResult> Apply(IQueryable<T> criteriaSource, bool isDistinct, OneOrMany<OrderExpressionInfo<TResult>> resultOrderSteps, object specification)
     {
         var resultSelector = _resultSelector ?? throw SpecificationErrors.SelectorNotFound(specification);
-        var grouped = ApplyGroupAndHaving(criteriaSource);
-
-        if (_orderSteps.SingleOrDefault is { } singleOrder)
-        {
-            if (singleOrder.IsPrimary)
-            {
-                grouped = singleOrder.ApplyPrimary(grouped);
-            }
-            else if (singleOrder.IsSecondary)
-            {
-                throw SpecificationErrors.LeadingThenBy(specification, "group ordering");
-            }
-        }
-        else if (!_orderSteps.IsEmpty)
-        {
-            IOrderedQueryable<IGrouping<TKey, T>>? ordered = null;
-            var chainCount = 0;
-            foreach (var step in _orderSteps.List)
-            {
-                if (step.IsPrimary)
-                {
-                    chainCount++;
-                    if (chainCount == 2) throw SpecificationErrors.DuplicateOrderChain(specification);
-                    ordered = step.ApplyPrimary(grouped);
-                }
-                else if (step.IsSecondary)
-                {
-                    ordered = step.ApplyThen(ordered ?? throw SpecificationErrors.LeadingThenBy(specification, "group ordering"));
-                }
-            }
-
-            if (ordered is not null)
-            {
-                grouped = ordered;
-            }
-        }
-
+        var grouped = OrderChain.Apply(ApplyGroupAndHaving(criteriaSource), _orderSteps, specification, "group ordering");
         var projected = grouped.Select(resultSelector);
 
         if (isDistinct)
@@ -175,10 +139,7 @@ internal sealed class GroupingStagePlan<T, TKey, TResult> : IGroupByPlan<T, TRes
             projected = projected.Distinct();
         }
 
-        if (!resultOrderSteps.IsEmpty)
-        {
-            projected = ResultOrderHelper.Apply(projected, resultOrderSteps, specification);
-        }
+        projected = OrderChain.Apply(projected, resultOrderSteps, specification, "ResultOrderExpressions");
 
         // If skip is 0, avoid adding to the IQueryable, as PaginationEvaluator does.
         if (Skip > 0)
@@ -218,43 +179,7 @@ internal sealed class GroupingStagePlan<T, TKey, TResult> : IGroupByPlan<T, TRes
     {
         var resultSelector = _resultSelector ?? throw SpecificationErrors.SelectorNotFound(specification);
         var resultFunc = _compiledResultSelector ??= resultSelector.Compile();
-        var grouped = ApplyGroupAndHaving(criteriaSource);
-
-        if (_orderSteps.SingleOrDefault is { } singleOrder)
-        {
-            if (singleOrder.IsPrimary)
-            {
-                grouped = singleOrder.ApplyPrimary(grouped);
-            }
-            else if (singleOrder.IsSecondary)
-            {
-                throw SpecificationErrors.LeadingThenBy(specification, "group ordering");
-            }
-        }
-        else if (!_orderSteps.IsEmpty)
-        {
-            IOrderedEnumerable<IGrouping<TKey, T>>? ordered = null;
-            var chainCount = 0;
-            foreach (var step in _orderSteps.List)
-            {
-                if (step.IsPrimary)
-                {
-                    chainCount++;
-                    if (chainCount == 2) throw SpecificationErrors.DuplicateOrderChain(specification);
-                    ordered = step.ApplyPrimary(grouped);
-                }
-                else if (step.IsSecondary)
-                {
-                    ordered = step.ApplyThen(ordered ?? throw SpecificationErrors.LeadingThenBy(specification, "group ordering"));
-                }
-            }
-
-            if (ordered is not null)
-            {
-                grouped = ordered;
-            }
-        }
-
+        var grouped = OrderChain.Apply(ApplyGroupAndHaving(criteriaSource), _orderSteps, specification, "group ordering");
         var projected = grouped.Select(resultFunc);
 
         if (isDistinct)
@@ -262,10 +187,7 @@ internal sealed class GroupingStagePlan<T, TKey, TResult> : IGroupByPlan<T, TRes
             projected = projected.Distinct();
         }
 
-        if (!resultOrderSteps.IsEmpty)
-        {
-            projected = ResultOrderHelper.Apply(projected, resultOrderSteps, specification);
-        }
+        projected = OrderChain.Apply(projected, resultOrderSteps, specification, "ResultOrderExpressions");
 
         if (Skip > 0)
         {

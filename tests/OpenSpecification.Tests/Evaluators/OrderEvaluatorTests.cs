@@ -4,7 +4,7 @@ public class OrderEvaluatorTests
 {
     private static readonly OrderEvaluator _evaluator = OrderEvaluator.Instance;
 
-    public record Customer(int Id, string? Name = null);
+    public record Customer(int Id, string? Name = null, int Rank = 0);
 
     [Fact]
     public void AppliesTo_MatchesFullOnly()
@@ -120,14 +120,30 @@ public class OrderEvaluatorTests
     [Fact]
     public void OrdersItems_GivenThreeClauseOrderChain()
     {
-        List<Customer> input = [new(2, "a"), new(1, "b"), new(1, "a"), new(2, "b")];
-        List<Customer> expected = [new(1, "a"), new(1, "b"), new(2, "a"), new(2, "b")];
+        List<Customer> input =
+        [
+            new(2, "a", 1),
+            new(1, "b", 1),
+            new(1, "a", 1),
+            new(1, "a", 3),
+            new(1, "a", 2),
+            new(2, "b", 1),
+        ];
+        List<Customer> expected =
+        [
+            new(1, "a", 3),
+            new(1, "a", 2),
+            new(1, "a", 1),
+            new(1, "b", 1),
+            new(2, "a", 1),
+            new(2, "b", 1),
+        ];
 
         var spec = new Specification<Customer>();
         spec.Query
             .OrderBy(x => x.Id)
             .ThenBy(x => x.Name)
-            .ThenByDescending(x => x.Id);
+            .ThenByDescending(x => x.Rank);
 
         Assert(spec, input, expected);
     }

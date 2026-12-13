@@ -11,17 +11,9 @@ internal static class ResultOrderHelper
             : specification.ResultOrderExpressions?.Any() == true;
 
     internal static OneOrMany<OrderExpressionInfo<TResult>> GetSteps<T, TResult>(ISpecification<T, TResult> specification)
-    {
-        if (specification is Specification<T, TResult> builtIn) return builtIn.OneOrManyResultOrderSteps;
-
-        var steps = new OneOrMany<OrderExpressionInfo<TResult>>();
-        if (specification.ResultOrderExpressions is { } expressions)
-        {
-            foreach (var step in expressions) steps.Add(step);
-        }
-
-        return steps;
-    }
+        => specification is Specification<T, TResult> builtIn
+            ? builtIn.OneOrManyResultOrderSteps
+            : OrderChain.Collect(specification.ResultOrderExpressions);
 
     internal static bool HasEntityOrdering<T>(ISpecification<T> specification)
         => specification is Specification<T> builtIn
@@ -108,88 +100,6 @@ internal static class ResultOrderHelper
         }
     }
 
-    internal static IQueryable<TResult> Apply<TResult>(IQueryable<TResult> source, OneOrMany<OrderExpressionInfo<TResult>> steps, object specification)
-    {
-        if (steps.SingleOrDefault is { } singleOrder)
-        {
-            if (singleOrder.IsPrimary)
-            {
-                return singleOrder.ApplyPrimary(source);
-            }
-
-            if (singleOrder.IsSecondary)
-            {
-                throw SpecificationErrors.LeadingThenBy(specification, "ResultOrderExpressions");
-            }
-
-            return source;
-        }
-
-        if (steps.IsEmpty)
-        {
-            return source;
-        }
-
-        IOrderedQueryable<TResult>? ordered = null;
-        var chainCount = 0;
-        foreach (var step in steps.List)
-        {
-            if (step.IsPrimary)
-            {
-                chainCount++;
-                if (chainCount == 2) throw SpecificationErrors.DuplicateOrderChain(specification);
-                ordered = step.ApplyPrimary(source);
-            }
-            else if (step.IsSecondary)
-            {
-                ordered = step.ApplyThen(ordered ?? throw SpecificationErrors.LeadingThenBy(specification, "ResultOrderExpressions"));
-            }
-        }
-
-        return ordered ?? source;
-    }
-
-    internal static IEnumerable<TResult> Apply<TResult>(IEnumerable<TResult> source, OneOrMany<OrderExpressionInfo<TResult>> steps, object specification)
-    {
-        if (steps.SingleOrDefault is { } singleOrder)
-        {
-            if (singleOrder.IsPrimary)
-            {
-                return singleOrder.ApplyPrimary(source);
-            }
-
-            if (singleOrder.IsSecondary)
-            {
-                throw SpecificationErrors.LeadingThenBy(specification, "ResultOrderExpressions");
-            }
-
-            return source;
-        }
-
-        if (steps.IsEmpty)
-        {
-            return source;
-        }
-
-        IOrderedEnumerable<TResult>? ordered = null;
-        var chainCount = 0;
-        foreach (var step in steps.List)
-        {
-            if (step.IsPrimary)
-            {
-                chainCount++;
-                if (chainCount == 2) throw SpecificationErrors.DuplicateOrderChain(specification);
-                ordered = step.ApplyPrimary(source);
-            }
-            else if (step.IsSecondary)
-            {
-                ordered = step.ApplyThen(ordered ?? throw SpecificationErrors.LeadingThenBy(specification, "ResultOrderExpressions"));
-            }
-        }
-
-        return ordered ?? source;
-    }
-
     internal static IQueryable<TResult> ApplyResultPaging<TResult>(IQueryable<TResult> projected, int resultSkip, int resultTake)
     {
         // If skip is 0, avoid adding to the IQueryable, as PaginationEvaluator does.
@@ -235,10 +145,7 @@ internal static class ResultOrderHelper
             projected = projected.Distinct();
         }
 
-        if (!orderSteps.IsEmpty)
-        {
-            projected = Apply(projected, orderSteps, specification);
-        }
+        projected = OrderChain.Apply(projected, orderSteps, specification, "ResultOrderExpressions");
 
         return ApplyResultPaging(projected, specification.GetResultSkip(), specification.GetResultTake());
     }
@@ -257,10 +164,7 @@ internal static class ResultOrderHelper
             projected = projected.Distinct();
         }
 
-        if (!orderSteps.IsEmpty)
-        {
-            projected = Apply(projected, orderSteps, specification);
-        }
+        projected = OrderChain.Apply(projected, orderSteps, specification, "ResultOrderExpressions");
 
         return ApplyResultPaging(projected, specification.GetResultSkip(), specification.GetResultTake());
     }

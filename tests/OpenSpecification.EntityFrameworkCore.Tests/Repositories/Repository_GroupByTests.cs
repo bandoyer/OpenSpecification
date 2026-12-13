@@ -366,12 +366,24 @@ public class Repository_GroupByTests(TestFactory factory) : IntegrationTest(fact
             .ThenBy(g => g.Key)
             .Select(g => g.Key!);
 
+        var aggQuery = DbContext.Stores.WithSpecification(unprojectedAggOrderSpec);
+        var aggSql = aggQuery.ToQueryString();
+        aggSql.Should().Contain("ORDER BY");
+        aggSql.Should().Be(
+            DbContext.Stores
+                .GroupBy(s => new { s.CompanyId, s.City })
+                .OrderByDescending(g => g.Count())
+                .ThenBy(g => g.Key.CompanyId)
+                .ThenByDescending(g => g.Max(s => s.Id))
+                .Select(g => g.Key.City!)
+                .ToQueryString());
+
         var havingList = await repo.ListAsync(havingSpec);
         var orderThenHavingList = await repo.ListAsync(orderThenHavingSpec);
         var aggList = await repo.ListAsync(unprojectedAggOrderSpec);
         var aggDbSetList = await DbContext.Stores.ToListAsync(unprojectedAggOrderSpec);
         var aggDbSetEnum = (await DbContext.Stores.ToEnumerableAsync(unprojectedAggOrderSpec)).ToList();
-        var aggWithSpec = await DbContext.Stores.WithSpecification(unprojectedAggOrderSpec).ToListAsync();
+        var aggWithSpec = await aggQuery.ToListAsync();
         var aggFirst = await repo.FirstOrDefaultAsync(unprojectedAggOrderSpec);
         var aggStream = new List<string>();
         await foreach (var item in repo.AsAsyncEnumerable(unprojectedAggOrderSpec)) aggStream.Add(item);
